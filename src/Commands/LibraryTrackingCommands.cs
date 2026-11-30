@@ -80,10 +80,22 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			modalBuilder.AddLabelComponent(new("Version", "The version number releasing the change / feature", new DiscordTextInputComponent(TextComponentStyle.Small, "version", "Released Version", null, null, false, version)));
 			modalBuilder.AddLabelComponent(new("Details", "Additional notes (like delays, etc)", new DiscordTextInputComponent(TextComponentStyle.Paragraph, "notes", "Notes", null, null, false, notes)));
 			//modalBuilder.AddLabelComponent(new("Discord.builders Support", "Whether the implementation is added to discord.builder", new DiscordCheckboxComponent("discord_builders", discordBuildersSupport))); // Disabled until we can add more than 5 modal components
-			await result.Result.Interaction.CreateInteractionModalResponseAsync(modalBuilder);
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Currently modifying {selectedLibrary.Name}.\nPlease fill out the modal to update the status.")], accentColor: DiscordColor.Orange)));
+			using var modalCancellation = new CancellationTokenSource();
+			var modalWait = interactivity.WaitForModalAsync(modalBuilder.CustomId, modalCancellation.Token);
+			try
+			{
+				await result.Result.Interaction.CreateInteractionModalResponseAsync(modalBuilder);
+				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Currently modifying {selectedLibrary.Name}.\nPlease fill out the modal to update the status.")], accentColor: DiscordColor.Orange)));
+			}
+			catch
+			{
+				await modalCancellation.CancelAsync();
+				await modalWait;
+				throw;
+			}
 
-			var modalResult = await interactivity.WaitForModalAsync(modalBuilder.CustomId);
+			modalCancellation.CancelAfter(DiscordBot.InteractivityTimeout);
+			var modalResult = await modalWait;
 			if (modalResult.TimedOut)
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You took too long to respond. Please try again.")], accentColor: DiscordColor.Red)));

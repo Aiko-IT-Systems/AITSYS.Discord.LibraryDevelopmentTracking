@@ -40,6 +40,7 @@ public sealed class DiscordBot
 	internal InteractivityExtension InteractivityExtension { get; private set; }
 
 	internal static CancellationTokenSource Shutdown { get; } = new();
+	internal static TimeSpan InteractivityTimeout { get; } = TimeSpan.FromMinutes(5);
 
 	internal WebApplication WebApplication { get; private set; }
 
@@ -95,7 +96,7 @@ public sealed class DiscordBot
 			PaginationDeletion = PaginationDeletion.DeleteMessage,
 			PollBehaviour = PollBehaviour.DeleteEmojis,
 			AckPaginationButtons = true,
-			Timeout = TimeSpan.FromMinutes(5)
+			Timeout = InteractivityTimeout
 		});
 		this.Setup(config);
 	}
