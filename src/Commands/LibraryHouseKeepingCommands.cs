@@ -66,7 +66,7 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 	[SlashCommand("remove_library", "Remove a library from active tracking while preserving its history")]
 	public async Task RemoveLibraryAsync(
 		InteractionContext ctx,
-		[Autocomplete(typeof(TrackedLibraryListProvider)), Option("library", "The tracked library to remove")] string libraryKey)
+		[Autocomplete(typeof(TrackedLibraryListProvider)), Option("library", "The tracked library to remove", true)] string libraryKey)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
 		if (!ctx.User.IsStaff && ctx.UserId is not 856780995629154305)

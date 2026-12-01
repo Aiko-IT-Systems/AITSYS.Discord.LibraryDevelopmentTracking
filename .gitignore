@@ -122,3 +122,4 @@ src/wwwroot/public/site.js.map
 /src/vendor/embedded-app-sdk
 /src/artifacts
 /docs
+/.vscode
