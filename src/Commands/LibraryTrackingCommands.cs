@@ -71,7 +71,6 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				throw new InvalidOperationException("The selected implementation is invalid.");
 			var implementation = selectableImplementations.First(item => item.Id == implementationId);
 			var modalBuilder = new DiscordInteractionModalBuilder("Update library implementation");
-			modalBuilder.AddTextDisplayComponent(new($"## {feature.Title}\nThis will update **{implementation.Name}**. Add a pull request for automatic tracking, or enter a manual status and optional commit reference."));
 			modalBuilder.AddLabelComponent(new("GitHub pull request", "Add a pull request to track", new DiscordTextInputComponent(TextComponentStyle.Small, "pr_url", "https://github.com/owner/repo/pull/123", null, null, false, null)));
 			modalBuilder.AddLabelComponent(new("Released version", "Only enter a version when all tracked PRs are merged", new DiscordTextInputComponent(TextComponentStyle.Small, "version", "e.g. 1.2.3", null, null, false, null)));
 			modalBuilder.AddLabelComponent(new("Manual status", "Optional: Not Started, In Progress, In Review, Ready For Release, Released", new DiscordTextInputComponent(TextComponentStyle.Small, "manual_status", "e.g. In Review", null, null, false, null)));
