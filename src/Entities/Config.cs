@@ -20,6 +20,8 @@ public class Config
 
 public sealed class TrackerConfig
 {
+	public const int DefaultGitHubPollIntervalSeconds = 3600;
+
 	[JsonIgnore]
 	public string DatabaseConnectionString { get; set; } = string.Empty;
 
@@ -30,7 +32,7 @@ public sealed class TrackerConfig
 	public string? GitHubToken { get; set; }
 
 	[JsonProperty("github_poll_interval_seconds")]
-	public int GitHubPollIntervalSeconds { get; set; } = 300;
+	public int GitHubPollIntervalSeconds { get; set; } = DefaultGitHubPollIntervalSeconds;
 }
 
 public class DiscordConfig

@@ -22,7 +22,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 [SlashCommandGroup("library_tracking", "Commands for tracking library development", integrationTypes: [ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall], allowedContexts: [InteractionContextType.Guild, InteractionContextType.BotDm, InteractionContextType.PrivateChannel])]
 public class LibraryTrackingCommands : ApplicationCommandsModule
 {
-	[SlashCommand("update_status", "Update a feature implementation using a pull request or manual status"), SlashCommandCooldown(1, 60, CooldownBucketType.User, typeof(CooldownResponder))]
+	[SlashCommand("update_status", "Update a feature implementation using a pull request or manual status")]
 	public async Task UpdateLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(FeatureTrackingListProvider)), Option("feature", "The feature to update", true)] string featureId, [Option("ephemeral", "Whether to hide the output from public (only you can see it). Defaults to true.")] bool ephemeral = true)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, ephemeral ? new DiscordInteractionResponseBuilder().AsEphemeral() : null);
@@ -154,7 +154,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			_ => throw new ArgumentException("Enter one of: Not Started, In Progress, In Review, Ready For Release, Released.", nameof(status))
 		};
 
-	[SlashCommand("get_status", "Get the status of a library across tracked features"), SlashCommandCooldown(5, 60, CooldownBucketType.Global, typeof(CooldownResponder))]
+	[SlashCommand("get_status", "Get the status of a library across tracked features")]
 	public async Task GetLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(DiscordLibraryListProvider)), Option("library", "The library to get the status from", true)] string library)
 	{
 		try

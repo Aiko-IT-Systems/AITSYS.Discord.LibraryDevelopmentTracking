@@ -14,7 +14,7 @@ public sealed class GitHubPullRequestPollingService(IServiceScopeFactory scopeFa
 {
 	private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
 	private readonly GitHubPullRequestClient _gitHub = gitHub;
-	private readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(Math.Clamp(config.TrackerConfig?.GitHubPollIntervalSeconds ?? 300, 60, 86_400));
+	private readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(Math.Clamp(config.TrackerConfig?.GitHubPollIntervalSeconds ?? TrackerConfig.DefaultGitHubPollIntervalSeconds, 60, 86_400));
 	private readonly ILogger<GitHubPullRequestPollingService> _logger = logger;
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
