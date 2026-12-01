@@ -312,7 +312,7 @@ public sealed class DiscordBot
 		this.WebApplication.Use(async (context, next) =>
 		{
 			if (!PublicSiteRoutes.IsPublicPath(context.Request.Path))
-				EnsureBootMarker(context, bootState);
+				EnsureBootMarker(context, bootState, HostAllowlist.IsDiscordWorkerRequest(context.Request));
 			await next();
 		});
 		this.WebApplication.MapHealthChecks("/health");
@@ -561,7 +561,10 @@ public sealed class DiscordBot
 				var ttl = TimeSpan.FromMinutes(Math.Max(5, config.DiscordConfig.SessionTtlMinutes));
 				var session = sessions.CreateSession(exchange.User, exchange.Authorization, exchange.Guilds.Select(g => g.Id), exchange.Token, ttl, exchange.LaunchContext, exchange.Type, exchange.Libraries);
 				var sessionResponse = session.ToResponse();
-				context.Response.Cookies.Append(ActivityAuthService.SessionCookieName, session.SessionId, CreateSessionCookieOptions(ttl));
+				context.Response.Cookies.Append(
+					ActivityAuthService.SessionCookieName,
+					session.SessionId,
+					CreateSessionCookieOptions(ttl, HostAllowlist.IsDiscordWorkerRequest(context.Request)));
 				return Results.Json(new AuthExchangeResponse(sessionResponse));
 			}
 			catch (UnauthorizedAccessException ex)
@@ -1252,7 +1255,9 @@ public sealed class DiscordBot
 		this.WebApplication.MapPost("/api/auth/logout", (HttpContext context, ActivitySessionStore sessions) =>
 		{
 			sessions.RemoveSession(context.Request.Cookies[ActivityAuthService.SessionCookieName]);
-			context.Response.Cookies.Delete(ActivityAuthService.SessionCookieName, CreateSessionCookieOptions(TimeSpan.Zero));
+			context.Response.Cookies.Delete(
+				ActivityAuthService.SessionCookieName,
+				CreateSessionCookieOptions(TimeSpan.Zero, HostAllowlist.IsDiscordWorkerRequest(context.Request)));
 			return Results.Ok();
 		});
 
@@ -1286,8 +1291,9 @@ public sealed class DiscordBot
 			|| path.Equals("/style.css")
 			|| path.Equals("/health");
 
-	private static CookieOptions CreateSessionCookieOptions(TimeSpan ttl)
-		=> new()
+	private static CookieOptions CreateSessionCookieOptions(TimeSpan ttl, bool partitioned = false)
+	{
+		var options = new CookieOptions
 		{
 			HttpOnly = true,
 			Secure = true,
@@ -1295,6 +1301,12 @@ public sealed class DiscordBot
 			Path = "/",
 			Expires = ttl <= TimeSpan.Zero ? DateTimeOffset.UtcNow.AddDays(-1) : DateTimeOffset.UtcNow.Add(ttl)
 		};
+
+		if (partitioned)
+			options.Extensions.Add("Partitioned");
+
+		return options;
+	}
 
 	private static SessionResponse BuildLocalDevSession()
 		=> new(
@@ -1311,10 +1323,10 @@ public sealed class DiscordBot
 
 		context.Response.Cookies.Delete(
 			ActivityAuthService.SessionCookieName,
-			CreateSessionCookieOptions(TimeSpan.Zero));
+			CreateSessionCookieOptions(TimeSpan.Zero, HostAllowlist.IsDiscordWorkerRequest(context.Request)));
 	}
 
-	private static void EnsureBootMarker(HttpContext context, ActivityBootState bootState)
+	private static void EnsureBootMarker(HttpContext context, ActivityBootState bootState, bool partitioned)
 	{
 		var currentMarker = context.Request.Cookies[ActivityBootState.CookieName];
 		if (!string.Equals(currentMarker, bootState.BootId, StringComparison.Ordinal))
@@ -1327,7 +1339,7 @@ public sealed class DiscordBot
 		context.Response.Cookies.Append(
 			ActivityBootState.CookieName,
 			bootState.BootId,
-			CreateSessionCookieOptions(TimeSpan.FromDays(30)));
+			CreateSessionCookieOptions(TimeSpan.FromDays(30), partitioned));
 	}
 
 	private static void AddPublicApiRateLimitHeaders(HttpContext context, PartitionedRateLimiter<HttpContext> clientLimiter)

@@ -47,7 +47,7 @@ internal static class HostAllowlist
 			return (false, $"Host '{host}' did not match activity.public_host.");
 
 		var cfWorker = request.Headers["Cf-Worker"].ToString();
-		if (!string.Equals(cfWorker, DiscordWorkerName, StringComparison.OrdinalIgnoreCase))
+		if (!IsDiscordWorkerRequest(request))
 			return (false, $"Cf-Worker was '{cfWorker}', expected '{DiscordWorkerName}'.");
 
 		if (!proxyAuthSuccess)
@@ -85,6 +85,9 @@ internal static class HostAllowlist
 
 	internal static bool IsLocalHost(string? host)
 		=> !string.IsNullOrWhiteSpace(host) && s_localHosts.Contains(host);
+
+	internal static bool IsDiscordWorkerRequest(HttpRequest request)
+		=> string.Equals(request.Headers["Cf-Worker"].ToString(), DiscordWorkerName, StringComparison.OrdinalIgnoreCase);
 
 	internal static bool IsDiscordProxyHost(string? host, Config config)
 		=> !string.IsNullOrWhiteSpace(host)
