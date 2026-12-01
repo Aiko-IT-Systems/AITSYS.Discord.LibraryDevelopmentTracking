@@ -2,9 +2,11 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using System.Globalization;
 using System.Net;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
@@ -23,15 +25,31 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
+using IPNetwork = System.Net.IPNetwork;
+
 namespace AITSYS.Discord.LibraryDevelopmentTracking;
 
 public sealed class DiscordBot
 {
+	// Official Cloudflare proxy networks: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6.
+	private static readonly IPNetwork[] s_cloudflareProxyNetworks =
+	[
+		IPNetwork.Parse("173.245.48.0/20"), IPNetwork.Parse("103.21.244.0/22"), IPNetwork.Parse("103.22.200.0/22"),
+		IPNetwork.Parse("103.31.4.0/22"), IPNetwork.Parse("141.101.64.0/18"), IPNetwork.Parse("108.162.192.0/18"),
+		IPNetwork.Parse("190.93.240.0/20"), IPNetwork.Parse("188.114.96.0/20"), IPNetwork.Parse("197.234.240.0/22"),
+		IPNetwork.Parse("198.41.128.0/17"), IPNetwork.Parse("162.158.0.0/15"), IPNetwork.Parse("104.16.0.0/13"),
+		IPNetwork.Parse("104.24.0.0/14"), IPNetwork.Parse("172.64.0.0/13"), IPNetwork.Parse("131.0.72.0/22"),
+		IPNetwork.Parse("2400:cb00::/32"), IPNetwork.Parse("2606:4700::/32"), IPNetwork.Parse("2803:f800::/32"),
+		IPNetwork.Parse("2405:b500::/32"), IPNetwork.Parse("2405:8100::/32"), IPNetwork.Parse("2a06:98c0::/29"),
+		IPNetwork.Parse("2c0f:f248::/32")
+	];
+
 	internal static Config Configuration { get; private set; }
 
 	internal static NotionRestClient NotionRestClient { get; private set; }
@@ -178,6 +196,37 @@ public sealed class DiscordBot
 		builder.Services.AddSingleton(NotionRestClient);
 		builder.Services.AddMemoryCache();
 		builder.Services.AddHttpClient();
+		builder.Services.AddRateLimiter(options =>
+		{
+			options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+			options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+				PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path)
+					? RateLimitPartition.GetSlidingWindowLimiter("public-api-global", _ => new SlidingWindowRateLimiterOptions
+					{
+						PermitLimit = 6000,
+						Window = TimeSpan.FromMinutes(1),
+						SegmentsPerWindow = 6,
+						QueueLimit = 0,
+						AutoReplenishment = true
+					})
+					: RateLimitPartition.GetNoLimiter("not-public-api"));
+			options.AddPolicy(PublicSiteRoutes.RateLimitPolicyName, context => RateLimitPartition.GetSlidingWindowLimiter(
+				partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+				factory: _ => new SlidingWindowRateLimiterOptions
+				{
+					PermitLimit = 120,
+					Window = TimeSpan.FromMinutes(1),
+					SegmentsPerWindow = 6,
+					QueueLimit = 0,
+					AutoReplenishment = true
+				}));
+			options.OnRejected = (context, _) =>
+			{
+				if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+					context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+				return ValueTask.CompletedTask;
+			};
+		});
 		if (string.IsNullOrWhiteSpace(config.TrackerConfig?.DatabaseConnectionString))
 			throw new InvalidOperationException("TRACKER_DATABASE_CONNECTION_STRING must be configured.");
 		builder.Services.AddDbContext<TrackerDbContext>(options => options.UseNpgsql(config.TrackerConfig.DatabaseConnectionString));
@@ -215,8 +264,19 @@ public sealed class DiscordBot
 		builder.Services.Configure<ForwardedHeadersOptions>(o =>
 		{
 			o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+			o.ForwardedForHeaderName = "CF-Connecting-IP";
+			o.ForwardLimit = 1;
 			o.KnownIPNetworks.Clear();
 			o.KnownProxies.Clear();
+			foreach (var network in s_cloudflareProxyNetworks)
+				o.KnownIPNetworks.Add(network);
+
+			var additionalProxyNetworks = Environment.GetEnvironmentVariable("TRACKER_TRUSTED_PROXY_NETWORKS");
+			if (!string.IsNullOrWhiteSpace(additionalProxyNetworks))
+			{
+				foreach (var network in additionalProxyNetworks.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+					o.KnownIPNetworks.Add(IPNetwork.Parse(network));
+			}
 		});
 
 		this.WebApplication = builder.Build();
@@ -234,6 +294,8 @@ public sealed class DiscordBot
 		this.WebApplication.Logger.LogInformation("Initialized activity services.");
 
 		this.WebApplication.UseForwardedHeaders();
+		this.WebApplication.UseRouting();
+		this.WebApplication.UseRateLimiter();
 		PublicSiteRoutes.UseStaticFiles(this.WebApplication);
 		this.WebApplication.Use(async (context, next) =>
 		{
@@ -244,7 +306,7 @@ public sealed class DiscordBot
 		this.WebApplication.MapHealthChecks("/health");
 		this.WebApplication.Use(async (context, next) =>
 		{
-			if (PublicSiteRoutes.IsPublicPath(context.Request.Path))
+			if (PublicSiteRoutes.IsPublicRequest(context.Request))
 			{
 				await next();
 				return;
@@ -319,7 +381,7 @@ public sealed class DiscordBot
 		});
 		this.WebApplication.Use(async (context, next) =>
 		{
-			if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || IsAnonymousApiPath(context.Request.Path))
+			if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || IsAnonymousApiPath(context.Request))
 			{
 				await next();
 				return;
@@ -1188,11 +1250,13 @@ public sealed class DiscordBot
 		await this.WebApplication.StartAsync();
 	}
 
-	private static bool IsAnonymousApiPath(PathString path)
-		=> path.StartsWithSegments("/api/auth/config", StringComparison.OrdinalIgnoreCase)
-			|| path.StartsWithSegments("/api/auth/exchange", StringComparison.OrdinalIgnoreCase)
-			|| path.StartsWithSegments("/api/auth/session", StringComparison.OrdinalIgnoreCase)
-			|| path.StartsWithSegments("/api/auth/logout", StringComparison.OrdinalIgnoreCase);
+	private static bool IsAnonymousApiPath(HttpRequest request)
+		=> request.Path.StartsWithSegments("/api/auth/config", StringComparison.OrdinalIgnoreCase)
+			|| request.Path.StartsWithSegments("/api/auth/exchange", StringComparison.OrdinalIgnoreCase)
+			|| request.Path.StartsWithSegments("/api/auth/session", StringComparison.OrdinalIgnoreCase)
+			|| request.Path.StartsWithSegments("/api/auth/logout", StringComparison.OrdinalIgnoreCase)
+			|| (request.Path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase)
+				&& HttpMethods.IsGet(request.Method));
 
 	private static async Task<bool> CanManageNotionsAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageNotionsAsync(session));

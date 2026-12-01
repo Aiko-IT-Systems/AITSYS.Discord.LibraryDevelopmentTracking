@@ -5,6 +5,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 
@@ -15,6 +16,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public static class PublicSiteRoutes
 {
+	public const string RateLimitPolicyName = "public-tracker-api";
 	private const string PublicContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.discordapp.com; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 	public static async Task WriteIndexAsync(HttpContext context)
@@ -53,7 +55,16 @@ public static class PublicSiteRoutes
 		=> path.Equals("/public", StringComparison.OrdinalIgnoreCase)
 			|| path.StartsWithSegments("/public", StringComparison.OrdinalIgnoreCase)
 			|| path.Equals("/features", StringComparison.OrdinalIgnoreCase)
-			|| path.StartsWithSegments("/features", StringComparison.OrdinalIgnoreCase);
+			|| path.StartsWithSegments("/features", StringComparison.OrdinalIgnoreCase)
+			|| path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase);
+
+	public static bool IsPublicRequest(HttpRequest request)
+		=> IsPublicPath(request.Path)
+			&& (!IsRateLimitedApiPath(request.Path) || HttpMethods.IsGet(request.Method));
+
+	public static bool IsRateLimitedApiPath(PathString path)
+		=> path.StartsWithSegments("/public/api", StringComparison.OrdinalIgnoreCase)
+			|| path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase);
 
 	public static void UseStaticFiles(WebApplication app)
 	{
@@ -113,19 +124,30 @@ public static class PublicSiteRoutes
 		MapPublicAsset(app, "/public/site.css", "site.css", "text/css; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css.map", "site.css.map", "application/json; charset=utf-8");
 		app.MapGet("/public/api/summary", async (PublicTrackerService tracker, CancellationToken token) =>
-		{
-			var overview = await tracker.GetOverviewAsync(token);
-			return Results.Json(new { overview.Features, overview.FeatureCount, overview.LibraryCount, overview.ImplementationCount });
-		});
+			await GetSummaryAsync(tracker, token))
+			.RequireRateLimiting(RateLimitPolicyName);
 		app.MapGet("/public/api/branding", (DiscordClient discordClient) =>
-			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }));
+			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }))
+			.RequireRateLimiting(RateLimitPolicyName);
 		app.MapGet("/public/api/stats", async (PublicTrackerService tracker, CancellationToken token) =>
-			Results.Json((await tracker.GetOverviewAsync(token)).Stats));
+			await GetStatsAsync(tracker, token))
+			.RequireRateLimiting(RateLimitPolicyName);
 		app.MapGet("/public/api/features/{key}", async (string key, PublicTrackerService tracker, CancellationToken token) =>
 		{
 			var feature = await tracker.GetFeatureDetailsAsync(key, token);
 			return feature is null ? Results.NotFound() : Results.Json(feature);
-		});
+		}).RequireRateLimiting(RateLimitPolicyName);
+		app.MapGet("/api/v1/trackers", async (PublicTrackerService tracker, CancellationToken token) =>
+			await GetSummaryAsync(tracker, token))
+			.RequireRateLimiting(RateLimitPolicyName);
+		app.MapGet("/api/v1/trackers/stats", async (PublicTrackerService tracker, CancellationToken token) =>
+			await GetStatsAsync(tracker, token))
+			.RequireRateLimiting(RateLimitPolicyName);
+		app.MapGet("/api/v1/trackers/{id}", async (string id, PublicTrackerService tracker, CancellationToken token) =>
+		{
+			var feature = await tracker.GetFeatureDetailsAsync(id, token);
+			return feature is null ? Results.NotFound() : Results.Json(feature);
+		}).RequireRateLimiting(RateLimitPolicyName);
 		app.MapFallback("/public/{**path}", async (HttpContext context, string? path) =>
 		{
 			if (string.Equals(path, "api", StringComparison.OrdinalIgnoreCase)
@@ -155,6 +177,15 @@ public static class PublicSiteRoutes
 			context.Response.Redirect(featurePath + context.Request.QueryString);
 		});
 	}
+
+	private static async Task<IResult> GetSummaryAsync(PublicTrackerService tracker, CancellationToken token)
+	{
+		var overview = await tracker.GetOverviewAsync(token);
+		return Results.Json(new { overview.Features, overview.FeatureCount, overview.LibraryCount, overview.ImplementationCount });
+	}
+
+	private static async Task<IResult> GetStatsAsync(PublicTrackerService tracker, CancellationToken token)
+		=> Results.Json((await tracker.GetOverviewAsync(token)).Stats);
 
 	private static void MapPublicAsset(WebApplication app, string route, string fileName, string contentType)
 	{

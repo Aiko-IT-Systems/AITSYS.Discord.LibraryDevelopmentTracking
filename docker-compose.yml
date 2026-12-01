@@ -16,6 +16,7 @@ services:
       TZ: ${TZ:-UTC}
       TRACKER_DATABASE_CONNECTION_STRING: Host=tracker-db;Database=librarytracking;Username=tracker;Password=${TRACKER_DB_PASSWORD:?Set TRACKER_DB_PASSWORD in .env}
       TRACKER_REDIS_CONNECTION_STRING: tracker-redis:6379,abortConnect=false
+      TRACKER_TRUSTED_PROXY_NETWORKS: ${TRACKER_TRUSTED_PROXY_NETWORKS:-}
       DCS_OAUTH_RSA_KEY_PATH: /var/lib/library-tracker/oauth/dcs_oauth_rsa.sdcs
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       PUBLIC_TRACKER_DATABASE_CONNECTION_STRING: Host=tracker-db;Database=librarytracking;Username=tracker_public;Password=${PUBLIC_DB_PASSWORD:?Set PUBLIC_DB_PASSWORD in .env};Application Name=LibraryTrackerPublicSite;Include Error Detail=false
