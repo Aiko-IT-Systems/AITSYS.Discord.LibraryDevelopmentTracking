@@ -117,44 +117,22 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents([container.AddComponent(new DiscordTextDisplayComponent("Creating invite.."))]).DisableAllComponents());
 				var invite = await ctx.Guild!.GetDefaultChannel()!.CreateInviteAsync(maxAge: 0, reason: $"Invited created by {ctx.User.Username}", unique: true, targetUserIds: [user.Id]);
-				while (!processed)
-				{
-					var jobStatus = await ctx.Client.GetInviteTargetUsersJobStatusAsync(invite.Code);
-					if (jobStatus.Status is InviteTargetUsersJobStatus.Completed)
-					{
-						processed = true;
-						break;
-					}
-					else if (jobStatus.Status is InviteTargetUsersJobStatus.Failed)
-					{
-						await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to create an invite for {user.Mention()}: {jobStatus.ErrorMessage!.BlockCode("json")}.")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
-						return;
-					}
-					await Task.Delay(5000);
-				}
-				await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Here is their invite link: {invite.Url}")], accentColor: DiscordColor.Green)).WithAllowedMentions(Mentions.None));
+				var res = await ctx.Client.GetInviteTargetUsersAsync(invite.Code);
+				if (res.Count is not 0)
+					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Here is their invite link: {invite.Url}")], accentColor: DiscordColor.Green)).WithAllowedMentions(Mentions.None));
+				else
+					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to create an invite for {user.Mention()}.")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
 			}
 			else
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents([container.AddComponent(new DiscordTextDisplayComponent("Creating invite.."))]).DisableAllComponents());
 				var selectedRoleIds = result.Result.Values.Select(x => Convert.ToUInt64(x));
 				var invite = await ctx.Guild!.GetDefaultChannel()!.CreateInviteAsync(unique: true, roleIds: [.. selectedRoleIds], targetUserIds: [user.Id]);
-				while (!processed)
-				{
-					var jobStatus = await ctx.Client.GetInviteTargetUsersJobStatusAsync(invite.Code);
-					if (jobStatus.Status is InviteTargetUsersJobStatus.Completed)
-					{
-						processed = true;
-						break;
-					}
-					else if (jobStatus.Status is InviteTargetUsersJobStatus.Failed)
-					{
-						await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to create an invite for {user.Mention()}: {jobStatus.ErrorMessage!.BlockCode("json")}.")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
-						return;
-					}
-					await Task.Delay(5000);
-				}
-				await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"You have selected the roles <@&{string.Join(">, <@&", selectedRoleIds)}>\nHere is their invite link: {invite.Url}")], accentColor: DiscordColor.Green)).WithAllowedMentions(Mentions.None));
+				var res = await ctx.Client.GetInviteTargetUsersAsync(invite.Code);
+				if (res.Count is not 0)
+					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"You have selected the roles <@&{string.Join(">, <@&", selectedRoleIds)}>\nHere is their invite link: {invite.Url}")], accentColor: DiscordColor.Green)).WithAllowedMentions(Mentions.None));
+				else
+					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to create an invite for {user.Mention()}.")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
 			}
 		}
 
