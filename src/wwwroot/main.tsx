@@ -2334,7 +2334,7 @@ function ViewerAvatar({ viewer }: { viewer: ViewerIdentity }) {
 	const extension = viewer.avatarHash.startsWith("a_") ? "gif" : "webp";
 	return (
 		<button
-			className="audit-actor"
+			className="self-actor"
 			type="button"
 			aria-label={`Open ${name || `Discord user ${viewer.id}`} profile`}
 			onClick={(event) => {

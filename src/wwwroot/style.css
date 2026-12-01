@@ -1180,6 +1180,22 @@ button {
 	margin: 0;
 }
 
+.self-actor {
+	justify-self: start;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	max-width: 100%;
+	border: 1px solid var(--border-subtle, #3f4147);
+	border-radius: 999px;
+	padding: 4px 4px 4px 4px;
+	background: var(--background-secondary, #2b2d31);
+	color: var(--text-default, #dbdee1);
+	font: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
 .audit-actor {
 	justify-self: start;
 	display: inline-flex;
@@ -1196,12 +1212,12 @@ button {
 	cursor: pointer;
 }
 
-.audit-actor:hover {
+.self-actor:hover, .audit-actor:hover {
 	color: var(--text-link, #00a8fc);
 	border-color: currentColor;
 }
 
-.audit-actor:focus-visible {
+.self-actor:focus-visible, .audit-actor:focus-visible {
 	outline: 2px solid var(--text-link, #00a8fc);
 	outline-offset: 2px;
 }
