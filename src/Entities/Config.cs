@@ -13,6 +13,24 @@ public class Config
 
 	[JsonProperty("notion_config")]
 	public NotionConfig NotionConfig { get; set; }
+
+	[JsonProperty("tracker_config")]
+	public TrackerConfig TrackerConfig { get; set; } = new();
+}
+
+public sealed class TrackerConfig
+{
+	[JsonIgnore]
+	public string DatabaseConnectionString { get; set; } = string.Empty;
+
+	[JsonProperty("redis_connection_string")]
+	public string RedisConnectionString { get; set; } = string.Empty;
+
+	[JsonProperty("github_token")]
+	public string? GitHubToken { get; set; }
+
+	[JsonProperty("github_poll_interval_seconds")]
+	public int GitHubPollIntervalSeconds { get; set; } = 300;
 }
 
 public class DiscordConfig
@@ -55,6 +73,9 @@ public class DiscordConfig
 
 	[JsonProperty("enable_whitelist")]
 	public bool EnableWhitelist { get; set; }
+
+	[JsonProperty("user_allowlist_only")]
+	public bool UserAllowlistOnly { get; set; }
 
 	[JsonProperty("allowed_user_ids")]
 	public List<ulong> AllowedUserIds { get; set; } = [];

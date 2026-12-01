@@ -16,8 +16,9 @@
 		"typescript": "5.9.3"
 	},
 	"scripts": {
-		"build": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --asset-names=assets/[name]-[hash] --sourcemap --minify --outfile=wwwroot/app.js",
-		"build:dev": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --asset-names=assets/[name]-[hash] --sourcemap --outfile=wwwroot/app.js",
+		"build": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --asset-names=assets/[name]-[hash] --sourcemap --sources-content=false --minify --outfile=wwwroot/app.js && npm run build:public-site",
+		"build:dev": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --asset-names=assets/[name]-[hash] --sourcemap --sources-content=false --outfile=wwwroot/app.js",
+		"build:public-site": "esbuild wwwroot/public/site.ts --bundle --format=iife --platform=browser --target=es2022 --sourcemap --sources-content=false --minify --outfile=wwwroot/public/site.js",
 		"check": "tsc --noEmit"
 	}
 }

@@ -108,12 +108,17 @@ $RECYCLE.BIN/
 *.txt
 
 config.json
+.env
 *.lscache
 **/node_modules/**
 src/wwwroot/app.js
 src/wwwroot/app.js.map
 src/wwwroot/app.css
 src/wwwroot/app.css.map
+src/wwwroot/public/site.js
+src/wwwroot/public/site.js.map
 *.sdcs
 /src/vendor/discord-mana
 /src/vendor/embedded-app-sdk
+/src/artifacts
+/docs

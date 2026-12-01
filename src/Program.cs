@@ -12,7 +12,6 @@ internal class Program
 
 	static async Task Main(string[] args)
 	{
-		Console.WriteLine("Hello, World!");
 		while (!RestartLock.IsCancellationRequested)
 		{
 			Config? config;
@@ -20,6 +19,12 @@ internal class Program
 			{
 				var configContent = await File.ReadAllTextAsync("config.json");
 				config = Newtonsoft.Json.JsonConvert.DeserializeObject<Config>(configContent) ?? throw new Exception("Failed to load configuration.");
+				config.TrackerConfig ??= new();
+				config.TrackerConfig.DatabaseConnectionString = Environment.GetEnvironmentVariable("TRACKER_DATABASE_CONNECTION_STRING") ?? string.Empty;
+				config.TrackerConfig.RedisConnectionString = Environment.GetEnvironmentVariable("TRACKER_REDIS_CONNECTION_STRING") ?? config.TrackerConfig.RedisConnectionString;
+				config.TrackerConfig.GitHubToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? config.TrackerConfig.GitHubToken;
+				if (int.TryParse(Environment.GetEnvironmentVariable("GITHUB_POLL_INTERVAL_SECONDS"), out var pollInterval))
+					config.TrackerConfig.GitHubPollIntervalSeconds = pollInterval;
 			}
 			catch (Exception ex)
 			{

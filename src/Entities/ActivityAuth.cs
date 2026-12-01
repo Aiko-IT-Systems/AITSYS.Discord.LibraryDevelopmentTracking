@@ -23,6 +23,7 @@ internal sealed record ActivityBootState(string BootId)
 internal sealed class ActivityAuthService(DiscordClient discordClient, Config config, ILogger<ActivityAuthService> logger, ILoggerFactory loggerFactory)
 {
 	internal const string SessionCookieName = "lib_dev_tracking_dash_session";
+	internal const string ApplicationChannelInstanceId = "example-cl-instance";
 
 	private const string ActivityRedirectUri = "https://127.0.0.1";
 
@@ -105,7 +106,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		if (!authorization.IsAuthorized)
 		{
 			this._logger.LogWarning("Denied activity access for user {UserId}.", user.Id);
-			throw new UnauthorizedAccessException("You are not allowed to use the activity.");
+			throw new UnauthorizedAccessException("This maze isn't meant for you");
 		}
 
 		return new AuthExchangeResult(StoredDiscordAccessToken.FromDiscordToken(token), user, authorization, guilds, launchContext, type, libraries?.ToArray());
@@ -116,23 +117,28 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		if (string.IsNullOrWhiteSpace(instanceId))
 			return null;
 
-		if (instanceId is "example-cl-instance" && channelId is not null)
+		if (instanceId is ApplicationChannelInstanceId && channelId is not null)
 		{
 			try
 			{
-				var cid = ulong.Parse(channelId ?? throw new UnauthorizedAccessException("Missing channel id for example instance."));
-				var channel = await this._discordClient.GetChannelAsync(cid);
+				var channel = await this._discordClient.GetChannelAsync(ulong.Parse(channelId), fetch: true);
 				if (channel.Type is not ChannelType.Application)
 					throw new UnauthorizedAccessException("The Discord activity instance is not in an application channel.");
-				this._logger.LogInformation("Resolved an application channel. Using fallback mode to verify");
+
+				if (channel.GuildId is not { } guildId || !this._discordClient.Guilds.TryGetValue(guildId, out var guild))
+					throw new UnauthorizedAccessException("The Discord application channel's guild could not be verified.");
+
+				var member = await guild.TryGetMemberAsync(userId, fetch: true);
+				if (member is null || (channel.PermissionsFor(member) & Permissions.AccessChannels) != Permissions.AccessChannels)
+					throw new UnauthorizedAccessException("You do not have access to this Discord application channel.");
+
 				return new ActivityLaunchContext(
 					instanceId,
 					null,
 					channel.Id.ToString(),
 					channel.Type.ToString(),
-					channel.GuildId,
+					guildId,
 					channel.Id);
-
 			}
 			catch (Exception ex)
 			{
@@ -188,12 +194,15 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		var teamUserIds = application.Members?.Select(x => x.Id).ToHashSet() ?? [];
 		var providedGuilds = guildIds.ToHashSet();
 
-		var viaWhitelistDisabled = !this._config.DiscordConfig.EnableWhitelist;
+		var viaWhitelistDisabled = !this._config.DiscordConfig.EnableWhitelist && !this._config.DiscordConfig.UserAllowlistOnly;
 		var viaTeam = teamUserIds.Contains(userId);
 		var viaUserAllowlist = allowedUsers.Contains(userId);
 		var viaGuildAllowlist = providedGuilds.Any(allowedGuilds.Contains);
+		var isAuthorized = this._config.DiscordConfig.UserAllowlistOnly
+			? viaUserAllowlist
+			: viaWhitelistDisabled || viaTeam || viaUserAllowlist || viaGuildAllowlist;
 
-		return new AuthorizationSnapshot(viaWhitelistDisabled || viaTeam || viaUserAllowlist || viaGuildAllowlist, viaTeam, viaUserAllowlist, viaGuildAllowlist, viaWhitelistDisabled);
+		return new AuthorizationSnapshot(isAuthorized, viaTeam, viaUserAllowlist, viaGuildAllowlist, viaWhitelistDisabled);
 	}
 
 	public async Task<AuthorizationSnapshot> ReauthorizeAsync(ActivitySession session)
@@ -281,17 +290,22 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			if (this._oauthClient is not null && this._oauthClient.ClientId == applicationId)
 				return this._oauthClient;
 
-			this._oauthClient = new DiscordOAuth2Client(
-				applicationId,
-				this._config.DiscordConfig.DiscordClientSecret,
-				ActivityRedirectUri,
-				null!,
-				null!,
-				TimeSpan.FromMinutes(4),
-				false,
-				this._loggerFactory,
-				LogLevel.Error,
-				"yyyy-MM-dd HH:mm:ss zzz");
+			var rsaKeyPath = Environment.GetEnvironmentVariable("DCS_OAUTH_RSA_KEY_PATH");
+			if (string.IsNullOrWhiteSpace(rsaKeyPath))
+				rsaKeyPath = Path.Combine(AppContext.BaseDirectory, "dcs_oauth_rsa.sdcs");
+
+			this._oauthClient = new DiscordOAuth2Client(new DiscordOAuth2ClientConfiguration
+			{
+				ClientId = applicationId,
+				ClientSecret = this._config.DiscordConfig.DiscordClientSecret,
+				RedirectUri = ActivityRedirectUri,
+				Timeout = TimeSpan.FromMinutes(4),
+				UseRelativeRateLimit = false,
+				LoggerFactory = this._loggerFactory,
+				MinimumLogLevel = LogLevel.Error,
+				LogTimestampFormat = "yyyy-MM-dd HH:mm:ss zzz",
+				RsaKeyFilePath = Path.GetFullPath(rsaKeyPath)
+			});
 			return this._oauthClient;
 		}
 	}

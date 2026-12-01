@@ -14,15 +14,31 @@ services:
     environment:
       ASPNETCORE_URLS: http://0.0.0.0:6975
       TZ: ${TZ:-UTC}
+      TRACKER_DATABASE_CONNECTION_STRING: Host=tracker-db;Database=librarytracking;Username=tracker;Password=${TRACKER_DB_PASSWORD:?Set TRACKER_DB_PASSWORD in .env}
+      TRACKER_REDIS_CONNECTION_STRING: tracker-redis:6379,abortConnect=false
+      DCS_OAUTH_RSA_KEY_PATH: /var/lib/library-tracker/oauth/dcs_oauth_rsa.sdcs
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      PUBLIC_TRACKER_DATABASE_CONNECTION_STRING: Host=tracker-db;Database=librarytracking;Username=tracker_public;Password=${PUBLIC_DB_PASSWORD:?Set PUBLIC_DB_PASSWORD in .env};Application Name=LibraryTrackerPublicSite;Include Error Detail=false
     hostname: discord-libdev-tracking
+    depends_on:
+      tracker-db:
+        condition: service_healthy
+      tracker-redis:
+        condition: service_healthy
+      tracker-public-reader-provision:
+        condition: service_completed_successfully
     networks:
       discord-tools-network:
+        aliases:
+          - discord-libdev-tracking
+      tracker-data:
         aliases:
           - discord-libdev-tracking
     ports:
       - "${ACTIVITY_PORT:-6975}:6975"
     volumes:
       - ./src/config.json:/app/config.json
+      - tracker-oauth-key:/var/lib/library-tracker/oauth
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6975/health > /dev/null || exit 1"]
       interval: 30s
@@ -34,7 +50,75 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  tracker-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: librarytracking
+      POSTGRES_USER: tracker
+      POSTGRES_PASSWORD: ${TRACKER_DB_PASSWORD:?Set TRACKER_DB_PASSWORD in .env}
+    volumes:
+      - tracker-database:/var/lib/postgresql/data
+    networks:
+      - tracker-data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracker -d librarytracking"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  tracker-public-reader-provision:
+    image: postgres:17-alpine
+    restart: "no"
+    depends_on:
+      tracker-db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${TRACKER_DB_PASSWORD:?Set TRACKER_DB_PASSWORD in .env}
+      PUBLIC_DB_PASSWORD: ${PUBLIC_DB_PASSWORD:?Set PUBLIC_DB_PASSWORD in .env}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        test -n "$$PUBLIC_DB_PASSWORD" || { echo 'Set PUBLIC_DB_PASSWORD in .env to start the tracker.' >&2; exit 2; }
+        psql -h tracker-db -U tracker -d librarytracking -v ON_ERROR_STOP=1 -v public_password="$$PUBLIC_DB_PASSWORD" -f /scripts/provision-public-reader.sql
+    volumes:
+      - ./db/provision-public-reader.sql:/scripts/provision-public-reader.sql:ro
+    networks:
+      - tracker-data
+
+  tracker-redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    volumes:
+      - tracker-cache:/data
+    networks:
+      - tracker-data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   discord-tools-network:
     driver: bridge
     name: discord-tools-network
+  tracker-data:
+    driver: bridge
+    internal: true
+
+volumes:
+  tracker-database:
+  tracker-cache:
+  tracker-oauth-key:

@@ -1,0 +1,13 @@
+config.json
+**/config.json
+.env
+**/.env
+.git
+bin
+**/bin
+obj
+**/obj
+node_modules
+**/node_modules
+wwwroot/public/site.js
+wwwroot/public/site.js.map

@@ -7,8 +7,8 @@ using System.Reflection;
 using System.Text;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
-using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities.Notion;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -52,7 +52,9 @@ public sealed class NotionRestClient
 	internal async Task<NotionSearchDataSourceResult.DataSourceResult?> GetDataSourceBySearchAsync(string notion)
 	{
 		Console.WriteLine($"Searching Notion data source for notion page ID {notion}");
-		var targetDataSource = this.CONFIG.ImplementationTrackingConfig.FirstOrDefault(x => x.PageId.Equals(notion, StringComparison.InvariantCultureIgnoreCase))?.DataSourceId;
+		var targetDataSource = (this.CONFIG.ImplementationTrackingConfig ?? [])
+			.Concat(this.CONFIG.DisabledImplementationTrackingConfig ?? [])
+			.FirstOrDefault(x => x.PageId.Equals(notion, StringComparison.InvariantCultureIgnoreCase))?.DataSourceId;
 		if (string.IsNullOrWhiteSpace(targetDataSource))
 			throw new ArgumentException("The provided notion page ID does not have a corresponding data source ID in the configuration.", nameof(notion));
 		var allDataSources = await this.SearchAllDataSourcesAsync();
@@ -238,7 +240,9 @@ public sealed class NotionRestClient
 	internal async Task<Dictionary<string, List<NotionDataSourceQueryResult.Result>>> GetStatisticInfosAsync(string notion, IEnumerable<string> statuses)
 	{
 		Console.WriteLine($"Getting Notion statistics for notion page ID {notion}");
-		var targetDataSource = this.CONFIG.ImplementationTrackingConfig.FirstOrDefault(x => x.PageId.Equals(notion, StringComparison.InvariantCultureIgnoreCase))?.DataSourceId;
+		var targetDataSource = (this.CONFIG.ImplementationTrackingConfig ?? [])
+			.Concat(this.CONFIG.DisabledImplementationTrackingConfig ?? [])
+			.FirstOrDefault(x => x.PageId.Equals(notion, StringComparison.InvariantCultureIgnoreCase))?.DataSourceId;
 		if (string.IsNullOrWhiteSpace(targetDataSource))
 			throw new ArgumentException("The provided notion page ID does not have a corresponding data source ID in the configuration.", nameof(notion));
 

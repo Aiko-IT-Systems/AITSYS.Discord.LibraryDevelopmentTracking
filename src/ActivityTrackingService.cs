@@ -2,8 +2,6 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
-using System.Text;
-
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities.Notion;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
@@ -44,9 +42,12 @@ internal sealed class ActivityTrackingService(Config config, NotionRestClient no
 	public void Invalidate(string pageId)
 		=> this._cache.Remove($"activity-tracking:notion:{pageId}");
 
-	public async Task<TrackedNotionDetails?> GetTrackedNotionAsync(string pageId, bool forceRefresh = false)
+	public async Task<TrackedNotionDetails?> GetTrackedNotionAsync(string pageId, bool forceRefresh = false, bool includeDisabled = false)
 	{
-		var configuredNotion = (this._config.NotionConfig.ImplementationTrackingConfig ?? [])
+		var configuredNotions = this._config.NotionConfig.ImplementationTrackingConfig ?? [];
+		if (includeDisabled)
+			configuredNotions = [.. configuredNotions, .. this._config.NotionConfig.DisabledImplementationTrackingConfig ?? []];
+		var configuredNotion = configuredNotions
 			.FirstOrDefault(notion => string.Equals(notion.PageId, pageId, StringComparison.OrdinalIgnoreCase));
 		if (configuredNotion is null)
 			return null;
@@ -133,6 +134,7 @@ internal sealed class ActivityTrackingService(Config config, NotionRestClient no
 			description,
 			page.PageIcon?.Emoji,
 			page.PublicUrl ?? page.Url,
+			page.CreatedTime,
 			page.LastEditedTime,
 			statusCounts,
 			languageBreakdown,
@@ -189,6 +191,7 @@ internal sealed record TrackedNotionDetails(
 	string? Description,
 	string? Icon,
 	string? Url,
+	DateTime? CreatedAt,
 	DateTime? LastEditedAt,
 	IReadOnlyList<StatusCount> StatusCounts,
 	IReadOnlyList<LanguageBreakdown> LanguageBreakdown,

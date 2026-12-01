@@ -4,15 +4,10 @@
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities.Notion;
-using AITSYS.Discord.LibraryDevelopmentTracking.Enums;
 
 using DisCatSharp;
 using DisCatSharp.ApplicationCommands.Context;
 using DisCatSharp.Entities;
-
-using ScottPlot;
-using ScottPlot.Palettes;
-using ScottPlot.TickGenerators;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 

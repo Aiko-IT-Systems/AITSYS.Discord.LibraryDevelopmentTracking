@@ -2,8 +2,8 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
-using AITSYS.Discord.LibraryDevelopmentTracking.Enums;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
 using DisCatSharp.ApplicationCommands;
@@ -15,13 +15,15 @@ using DisCatSharp.Enums.Core;
 using DisCatSharp.Exceptions;
 using DisCatSharp.Interactivity.Extensions;
 
+using Microsoft.Extensions.DependencyInjection;
+
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 
 [SlashCommandGroup("library_tracking", "Commands for tracking library development", integrationTypes: [ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall], allowedContexts: [InteractionContextType.Guild, InteractionContextType.BotDm, InteractionContextType.PrivateChannel])]
 public class LibraryTrackingCommands : ApplicationCommandsModule
 {
-	[SlashCommand("update_status", "Update the status of your library for given notion"), SlashCommandCooldown(1, 60, CooldownBucketType.User, typeof(CooldownResponder))]
-	public async Task UpdateLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(NotionTrackingListProvider)), Option("notion", "The notion to update", true)] string notion, [Option("ephemeral", "Whether to hide the output from public (only you can see it). Defaults to true.")] bool ephemeral = true)
+	[SlashCommand("update_status", "Update a feature implementation using a pull request or manual status"), SlashCommandCooldown(1, 60, CooldownBucketType.User, typeof(CooldownResponder))]
+	public async Task UpdateLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(FeatureTrackingListProvider)), Option("feature", "The feature to update", true)] string featureId, [Option("ephemeral", "Whether to hide the output from public (only you can see it). Defaults to true.")] bool ephemeral = true)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, ephemeral ? new DiscordInteractionResponseBuilder().AsEphemeral() : null);
 		try
@@ -30,62 +32,57 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			if (!hasAccess || (member is null && !isAdmin) || allowedLibraries is null)
 				return;
 
-			var page = await DiscordBot.NotionRestClient.GetPageAsync(notion);
-			var block = await DiscordBot.NotionRestClient.GetBlockChildrenAsync(notion);
-			if (page is null || block is null)
+			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
+			FeatureDetailsDto? feature;
+			await using (var scope = scopeFactory.CreateAsyncScope())
 			{
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The provided notion page ID is not valid. Please contact a server administrator.")], accentColor: DiscordColor.DarkRed)));
+				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+				feature = await tracker.GetFeatureAsync(featureId);
+			}
+			if (feature is null)
+			{
+				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The selected feature is no longer available.")], accentColor: DiscordColor.DarkRed)));
 				return;
 			}
-			var pageTitle = page.PageProperties.Title.Titles[0].Text.Content.Trim();
-			var pageCallout = block.Results.First(x => x.Type is "callout").Callout;
-			var dataSource = await DiscordBot.NotionRestClient.GetDataSourceBySearchAsync(notion);
-			if (dataSource is null)
-			{
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The provided notion page ID does not have a corresponding data source ID in the configuration. Please contact a server administrator.")], accentColor: DiscordColor.DarkRed)));
-				return;
-			}
-			var currentDatas = await dataSource.GetCurrentDataAsync([.. allowedLibraries.Values.Select(x => x.Name)]);
 
-			var selects = allowedLibraries.GetLibrarySelects(currentDatas);
-			var actionRows = selects.Select(select => new DiscordActionRowComponent([select]));
-			var container = new DiscordContainerComponent([new DiscordSectionComponent([new($"{pageTitle.Header2()}"), new($"### Description\n{pageCallout.Icon.Emoji} {pageCallout.RichText[0].Text.Content}")]).WithThumbnailComponent($"https://www.emoji.family/api/emojis/{page.PageIcon.Emoji}/fluent/png/128"), new DiscordTextDisplayComponent("Please select the library to update".Header3()), .. actionRows, new DiscordTextDisplayComponent(isAdmin ? "Since you're a discord staff or server admin, you are able to modify every library" : "Based on your <id:customize> selected roles, we selected your library / libraries")], accentColor: DiscordColor.Green);
+			var allowedNames = allowedLibraries.Values.Select(role => role.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+			var selectableImplementations = feature.Libraries.Where(library => allowedNames.Contains(library.Name)).ToList();
+			if (selectableImplementations.Count is 0)
+			{
+				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You do not have access to any libraries tracked for this feature.")], accentColor: DiscordColor.DarkRed)));
+				return;
+			}
+
+			var options = selectableImplementations.Select(library => new DiscordStringSelectComponentOption(library.Name, library.Id.ToString())).ToList();
+			var selects = options.Chunk(25).Select((chunk, index) => new DiscordStringSelectComponent($"Select a library to update{(options.Count > 25 ? $" (Page {index + 1})" : string.Empty)}", chunk, minOptions: 1, maxOptions: 1)).ToList();
+			var rows = selects.Select(select => new DiscordActionRowComponent([select]));
+			var description = string.IsNullOrWhiteSpace(feature.Description) ? "" : $"\n{feature.Description}";
+			var container = new DiscordContainerComponent([new DiscordTextDisplayComponent($"## {feature.Title}\n{description}\n\n{(isAdmin ? "As staff, you can update every library." : "You can update libraries associated with your roles.")}\n\nPlease select a library."), .. rows], accentColor: DiscordColor.Green);
 			var msg = await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(container));
-
 			var interactivity = ctx.Client.GetInteractivity();
-			var result = await interactivity.WaitForSelectAsync(msg, x => x.User.Id == ctx.UserId && selects.Select(x => x.CustomId).Contains(x.Id), ComponentType.StringSelect);
-
+			var result = await interactivity.WaitForSelectAsync(msg, x => x.User.Id == ctx.UserId && selects.Any(select => select.CustomId == x.Id), ComponentType.StringSelect);
 			if (result.TimedOut)
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You took too long to respond. Please try again.")], accentColor: DiscordColor.Red)));
 				return;
 			}
 
-			var selectedLibraryRoleId = ulong.Parse(result.Result.Values.First());
-			var selectedLibrary = allowedLibraries[selectedLibraryRoleId];
-			var libraryData = currentDatas[selectedLibrary.Name];
-
-			var currentStatus = libraryData.Results[0].Properties.Status.InnerStatus.Name;
-			var prCommit = libraryData.Results[0].Properties.PullRequestCommit.Url;
-			var version = libraryData.Results[0].Properties.ReleasedInVersion.RichText.Count is not 0 ? string.Join("", libraryData.Results[0].Properties.ReleasedInVersion.RichText.SelectMany(x => x.Text.Content)) : null;
-			var notes = libraryData.Results[0].Properties.Notes.RichText.Count is not 0 ? string.Join("", libraryData.Results[0].Properties.Notes.RichText.SelectMany(x => x.Text.Content)) : null;
-			var discordBuildersSupport = libraryData.Results[0].Properties.DiscordBuildersSupport.Checkbox;
-			var lastModifiedBy = libraryData.Results[0].Properties.ModifiedBy.RichText.Count is not 0 ? Convert.ToUInt64(string.Join("", libraryData.Results[0].Properties.ModifiedBy.RichText.SelectMany(x => x.Text.Content))) : Convert.ToUInt64(856780995629154305);
-			var lastModifiedByUser = await ctx.Client.GetUserAsync(lastModifiedBy);
-
-			var modalBuilder = new DiscordInteractionModalBuilder("Library Status Update");
-			modalBuilder.AddTextDisplayComponent(new($"## Please adjust the data as needed\nThis will modify {selectedLibrary.Mention} in {pageTitle.Bold()}.\nThe current data is filled out.\n\n-# Last edited by: {lastModifiedByUser.Mention()} ({lastModifiedBy})\n-# Last modification: {(libraryData.Results[0].LastEditedTime.HasValue ? libraryData.Results[0].LastEditedTime!.Value.Timestamp() : libraryData.Results[0].CreatedTime.HasValue ? libraryData.Results[0].CreatedTime!.Value.Timestamp() : "Unknown")}"));
-			modalBuilder.AddLabelComponent(new("Status", "The status of the implementation", dataSource.GetStatusRadioSelectFromDataSource(currentStatus)));
-			modalBuilder.AddLabelComponent(new("Pull Request / Commit", "The pull request or commit implementing the changes / features", new DiscordTextInputComponent(TextComponentStyle.Small, "pr_commit", "Pull Request / Commit with implementation", null, null, false, prCommit)));
-			modalBuilder.AddLabelComponent(new("Version", "The version number releasing the change / feature", new DiscordTextInputComponent(TextComponentStyle.Small, "version", "Released Version", null, null, false, version)));
-			modalBuilder.AddLabelComponent(new("Details", "Additional notes (like delays, etc)", new DiscordTextInputComponent(TextComponentStyle.Paragraph, "notes", "Notes", null, null, false, notes)));
-			//modalBuilder.AddLabelComponent(new("Discord.builders Support", "Whether the implementation is added to discord.builder", new DiscordCheckboxComponent("discord_builders", discordBuildersSupport))); // Disabled until we can add more than 5 modal components
+			if (!Guid.TryParse(result.Result.Values.FirstOrDefault(), out var implementationId))
+				throw new InvalidOperationException("The selected implementation is invalid.");
+			var implementation = selectableImplementations.First(item => item.Id == implementationId);
+			var modalBuilder = new DiscordInteractionModalBuilder("Update library implementation");
+			modalBuilder.AddTextDisplayComponent(new($"## {feature.Title}\nThis will update **{implementation.Name}**. Add a pull request for automatic tracking, or enter a manual status and optional commit reference."));
+			modalBuilder.AddLabelComponent(new("GitHub pull request", "Add a pull request to track", new DiscordTextInputComponent(TextComponentStyle.Small, "pr_url", "https://github.com/owner/repo/pull/123", null, null, false, null)));
+			modalBuilder.AddLabelComponent(new("Released version", "Only enter a version when all tracked PRs are merged", new DiscordTextInputComponent(TextComponentStyle.Small, "version", "e.g. 1.2.3", null, null, false, null)));
+			modalBuilder.AddLabelComponent(new("Manual status", "Optional: Not Started, In Progress, In Review, Ready For Release, Released", new DiscordTextInputComponent(TextComponentStyle.Small, "manual_status", "e.g. In Review", null, null, false, null)));
+			modalBuilder.AddLabelComponent(new("Commit reference", "Optional GitHub commit URL; disables PR polling for this implementation", new DiscordTextInputComponent(TextComponentStyle.Small, "commit_url", "https://github.com/owner/repo/commit/sha", null, null, false, null)));
+			modalBuilder.AddLabelComponent(new("Details", "Additional implementation notes", new DiscordTextInputComponent(TextComponentStyle.Paragraph, "notes", "Notes", null, null, false, implementation.Notes)));
 			using var modalCancellation = new CancellationTokenSource();
 			var modalWait = interactivity.WaitForModalAsync(modalBuilder.CustomId, modalCancellation.Token);
 			try
 			{
 				await result.Result.Interaction.CreateInteractionModalResponseAsync(modalBuilder);
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Currently modifying {selectedLibrary.Name}.\nPlease fill out the modal to update the status.")], accentColor: DiscordColor.Orange)));
+				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Currently updating {implementation.Name}. Please complete the form.")], accentColor: DiscordColor.Orange)));
 			}
 			catch
 			{
@@ -93,7 +90,6 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				await modalWait;
 				throw;
 			}
-
 			modalCancellation.CancelAfter(DiscordBot.InteractivityTimeout);
 			var modalResult = await modalWait;
 			if (modalResult.TimedOut)
@@ -101,49 +97,69 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You took too long to respond. Please try again.")], accentColor: DiscordColor.Red)));
 				return;
 			}
-
 			await modalResult.Result.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
 
-			var newStatus = (modalResult.Result.Interaction.Data.ModalComponents
+			string? ReadInput(string customId) => modalResult.Result.Interaction.Data.ModalComponents
 				.OfType<DiscordLabelComponent>()
-				.FirstOrDefault(x => x.Component is DiscordRadioGroupComponent y && y.CustomId is "status")?.Component as DiscordRadioGroupComponent)?.SelectedValue;
-			newStatus = string.IsNullOrWhiteSpace(newStatus) ? currentStatus : newStatus;
-			var newPrCommit = (modalResult.Result.Interaction.Data.ModalComponents
-				.OfType<DiscordLabelComponent>()
-				.FirstOrDefault(x => x.Component is DiscordTextInputComponent y && y.CustomId is "pr_commit")?.Component as DiscordTextInputComponent)?.Value;
-			newPrCommit = string.IsNullOrWhiteSpace(newPrCommit) ? null : newPrCommit;
-			var newVersion = (modalResult.Result.Interaction.Data.ModalComponents
-				.OfType<DiscordLabelComponent>()
-				.FirstOrDefault(x => x.Component is DiscordTextInputComponent y && y.CustomId is "version")?.Component as DiscordTextInputComponent)?.Value;
-			newVersion = string.IsNullOrWhiteSpace(newVersion) ? null : newVersion;
-			var newNotes = (modalResult.Result.Interaction.Data.ModalComponents
-				.OfType<DiscordLabelComponent>()
-				.FirstOrDefault(x => x.Component is DiscordTextInputComponent y && y.CustomId is "notes")?.Component as DiscordTextInputComponent)?.Value;
-			newNotes = string.IsNullOrWhiteSpace(newNotes) ? null : newNotes;
-			var res = await DiscordBot.NotionRestClient.UpdatePageAsync(libraryData.Results[0].Id, ctx.UserId, newStatus, newPrCommit, newVersion, newNotes);
-			if (!res.Contains("error"))
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Successfully updated {selectedLibrary.Mention} in {pageTitle.Bold()}.\n\nPlease allow some time for Notion to reflect the changes.")], accentColor: DiscordColor.Green)));
-			else
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to update {selectedLibrary.Mention} in {pageTitle.Bold()}.\n\nPlease contact a server administrator.\n\n{res.BlockCode("cs")}")], accentColor: DiscordColor.DarkRed)));
+				.FirstOrDefault(component => component.Component is DiscordTextInputComponent input && input.CustomId == customId)?.Component is DiscordTextInputComponent textInput
+				? textInput.Value?.Trim()
+				: null;
+			var pullRequestUrl = ReadInput("pr_url");
+			var version = ReadInput("version");
+			var manualStatusInput = ReadInput("manual_status");
+			var commitUrl = ReadInput("commit_url");
+			var notes = ReadInput("notes");
+			var hasManualUpdate = !string.IsNullOrWhiteSpace(manualStatusInput) || !string.IsNullOrWhiteSpace(commitUrl);
+			if (!string.IsNullOrWhiteSpace(pullRequestUrl) && (!string.IsNullOrWhiteSpace(version) || hasManualUpdate))
+				throw new ArgumentException("Submit either a pull request, a release version, or a manual update at a time.");
+
+			await using (var scope = scopeFactory.CreateAsyncScope())
+			{
+				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+				if (!string.IsNullOrWhiteSpace(pullRequestUrl))
+					await tracker.AddPullRequestAsync(implementationId, pullRequestUrl, checked((long)ctx.UserId), actorName: ctx.User.Username, source: "discord-command");
+				if (hasManualUpdate)
+				{
+					var manualStatus = string.IsNullOrWhiteSpace(manualStatusInput) ? ParseStatus(implementation.Status) : ParseStatus(manualStatusInput);
+					if (!string.IsNullOrWhiteSpace(version) && manualStatus != ImplementationStatus.Released)
+						throw new ArgumentException("A release version can only be entered with the Released status in manual mode.");
+					await tracker.SetManualImplementationAsync(implementationId, manualStatus, version, commitUrl, checked((long)ctx.UserId), ctx.User.Username, source: "discord-command");
+				}
+				else if (!string.IsNullOrWhiteSpace(version))
+					await tracker.RecordReleaseAsync(implementationId, version, null, checked((long)ctx.UserId), actorName: ctx.User.Username, source: "discord-command");
+				if (!string.Equals(notes, implementation.Notes, StringComparison.Ordinal))
+					await tracker.UpdateNotesAsync(implementationId, notes, checked((long)ctx.UserId), actorName: ctx.User.Username, source: "discord-command");
+			}
+
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Updated **{implementation.Name}** in **{feature.Title}**.")], accentColor: DiscordColor.Green)));
 		}
 		catch (DisCatSharpException)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Discord oopsie")], accentColor: DiscordColor.DarkRed)));
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Discord could not complete that interaction. Please try again.")], accentColor: DiscordColor.DarkRed)));
 		}
 		catch (Exception ex)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("If you see this, notion probably fucked something up again. Their API is so fucking cursed.")], accentColor: DiscordColor.DarkRed)));
-			var user = await ctx.Client.GetUserAsync(856780995629154305);
-			await user.SendMessageAsync($"Notion probably fucked something up again. Might need to take a look.\n{ex.Message.BlockCode("cs")}\n{ex.StackTrace?.BlockCode("cs") ?? string.Empty}");
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Could not update the tracker: {ex.Message}")], accentColor: DiscordColor.DarkRed)));
 		}
 	}
 
-	[SlashCommand("get_status", "Get the status of a library for all notions"), SlashCommandCooldown(5, 60, CooldownBucketType.Global, typeof(CooldownResponder))]
-	public async Task GetLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(DiscordLibraryListProvider)), Option("library", "The library to get the status from", true)] string library, [Option("ephemeral", "Whether to hide the output from public (only you can see it). Defaults to true.")] bool ephemeral = true)
+	private static ImplementationStatus ParseStatus(string status)
+		=> status.Trim().ToLowerInvariant() switch
+		{
+			"not started" => ImplementationStatus.NotStarted,
+			"in progress" => ImplementationStatus.InProgress,
+			"in review" => ImplementationStatus.InReview,
+			"ready for release" => ImplementationStatus.ReadyForRelease,
+			"released" => ImplementationStatus.Released,
+			_ => throw new ArgumentException("Enter one of: Not Started, In Progress, In Review, Ready For Release, Released.", nameof(status))
+		};
+
+	[SlashCommand("get_status", "Get the status of a library across tracked features"), SlashCommandCooldown(5, 60, CooldownBucketType.Global, typeof(CooldownResponder))]
+	public async Task GetLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(DiscordLibraryListProvider)), Option("library", "The library to get the status from", true)] string library)
 	{
 		try
 		{
-			await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, ephemeral ? new DiscordInteractionResponseBuilder().AsEphemeral() : null);
+			await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource);
 
 			if (!ulong.TryParse(library, out var libraryRoleId) || !DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping.TryGetValue(libraryRoleId, out var libraryName) || libraryName is null)
 			{
@@ -151,34 +167,26 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				return;
 			}
 
-			var notions = DiscordBot.Configuration.NotionConfig.ImplementationTrackingConfig;
+			var scopeFactory = DiscordBot.TrackerScopeFactory;
+			if (scopeFactory is null)
+			{
+				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The tracker database is still starting up. Please try again shortly.")], accentColor: DiscordColor.DarkRed)));
+				return;
+			}
+
+			await using var scope = scopeFactory.CreateAsyncScope();
+			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+			var statuses = await tracker.GetLibraryStatusesAsync(libraryName);
 			var heading = $"Status for {libraryName.Bold()}".Header2();
 			List<string> statusLines = [heading];
+			if (statuses.Count is 0)
+				statusLines.Add("• Not tracked for this library.");
 			var textLength = heading.Length;
 			const int maxTextDisplayCharacters = 4000;
 
-			foreach (var notion in notions)
+			foreach (var feature in statuses)
 			{
-				string statusLine;
-				try
-				{
-					var dataSource = await DiscordBot.NotionRestClient.GetDataSourceBySearchAsync(notion.PageId);
-					if (dataSource is null)
-					{
-						statusLine = $"• {notion.Name} — Data source not available";
-					}
-					else
-					{
-						var queryResult = await DiscordBot.NotionRestClient.QueryDataSourceAsync(dataSource.Id, libraryName);
-						statusLine = queryResult?.Results is null || queryResult.Results.Count is 0
-							? $"• {notion.Name} — Not tracked"
-							: $"• {notion.Name} — {queryResult.Results[0].Properties.Status.InnerStatus.Name}";
-					}
-				}
-				catch
-				{
-					statusLine = $"• {notion.Name} — Failed to fetch";
-				}
+				var statusLine = $"• {feature.FeatureTitle} — {feature.Status}";
 
 				var remainingCharacters = maxTextDisplayCharacters - textLength - 1;
 				if (remainingCharacters <= 0)
@@ -196,8 +204,8 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				textLength += statusLine.Length + 1;
 			}
 
-			const string omittedResultsNotice = "-# Additional tracker results omitted to fit Discord's message limit.";
-			if (statusLines.Count < notions.Count + 1
+			const string omittedResultsNotice = "-# Additional feature results omitted to fit Discord's message limit.";
+			if (statusLines.Count < statuses.Count + 1
 				&& textLength + omittedResultsNotice.Length + 1 <= maxTextDisplayCharacters)
 				statusLines.Add(omittedResultsNotice);
 
@@ -210,39 +218,41 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 		}
 		catch (Exception ex)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("If you see this, notion probably fucked something up again. Their API is so fucking cursed.")], accentColor: DiscordColor.DarkRed)));
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The tracker could not retrieve statuses right now. Please try again shortly.")], accentColor: DiscordColor.DarkRed)));
 			var user = await ctx.Client.GetUserAsync(856780995629154305);
-			await user.SendMessageAsync($"Notion probably fucked something up again. Might need to take a look.\n{ex.Message.BlockCode("cs")}\n{ex.StackTrace?.BlockCode("cs") ?? string.Empty}");
+			await user.SendMessageAsync($"The library tracker command failed.\n{ex.Message.BlockCode("cs")}\n{ex.StackTrace?.BlockCode("cs") ?? string.Empty}");
 		}
 	}
 
-	[SlashCommand("launch_statistics", "View statistics for all notions")]
+	[SlashCommand("launch_statistics", "View feature statistics in the Activity")]
 	public async Task LaunchStatisticsAsync(InteractionContext ctx)
 		=> await ctx.CreateResponseAsync(InteractionResponseType.LaunchActivity);
 
-	[SlashCommand("statistics", "Get statistics for given notion"), SlashCommandCooldown(5, 60, CooldownBucketType.Global)]
-	public async Task GetStatisticsAsync(InteractionContext ctx, [Autocomplete(typeof(NotionTrackingListProvider)), Option("notion", "The notion to get the statistics for", true)] string notion)
+	[SlashCommand("statistics", "Get implementation statistics for a feature"), SlashCommandCooldown(5, 60, CooldownBucketType.Global)]
+	public async Task GetStatisticsAsync(InteractionContext ctx, [Autocomplete(typeof(FeatureTrackingListProvider)), Option("feature", "The feature to get statistics for", true)] string featureId)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
 		try
 		{
-			var targetNotion = (DiscordBot.Configuration.NotionConfig.ImplementationTrackingConfig ?? []).FirstOrDefault(no => string.Equals(no.PageId, notion, StringComparison.OrdinalIgnoreCase)) ?? throw new KeyNotFoundException("The requested notion is not configured for tracking.");
-			var notionPage = await DiscordBot.NotionRestClient.GetPageAsync(targetNotion.PageId);
-			if (notionPage is null)
+			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
+			await using var scope = scopeFactory.CreateAsyncScope();
+			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+			var feature = await tracker.GetFeatureAsync(featureId);
+			if (feature is null)
 			{
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Could not find notion")], accentColor: DiscordColor.DarkRed)));
+				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Could not find that feature.")], accentColor: DiscordColor.DarkRed)));
 				return;
 			}
-			var url = notionPage.PublicUrl;
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Link for {targetNotion.Name}"), new DiscordActionRowComponent([new DiscordLinkButtonComponent(url, "Open Notion")])])).WithAllowedMentions(Mentions.None));
+			var lines = feature.StatusCounts.Select(status => $"• {status.Name}: {status.Count}").Prepend($"## {feature.Title}").ToList();
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent(string.Join("\n", lines))])).WithAllowedMentions(Mentions.None));
 		}
 		catch (DisCatSharpException)
 		{
 			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Discord oopsie")], accentColor: DiscordColor.DarkRed)));
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("If you see this, notion probably fucked something up again. Their API is so fucking cursed.")], accentColor: DiscordColor.DarkRed)));
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Could not load feature statistics: {ex.Message}")], accentColor: DiscordColor.DarkRed)));
 		}
 	}
 }

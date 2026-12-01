@@ -9,6 +9,7 @@ using System.Text.Json;
 using AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Rest;
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
 using DisCatSharp.ApplicationCommands;
@@ -22,6 +23,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -41,6 +44,8 @@ public sealed class DiscordBot
 
 	internal static CancellationTokenSource Shutdown { get; } = new();
 	internal static TimeSpan InteractivityTimeout { get; } = TimeSpan.FromMinutes(5);
+
+	internal static IServiceScopeFactory? TrackerScopeFactory { get; private set; }
 
 	internal WebApplication WebApplication { get; private set; }
 
@@ -146,10 +151,10 @@ public sealed class DiscordBot
 
 	public async Task StartAsync()
 	{
+		await this.RunServerAsync(Configuration);
 #if !DEBUG1
 		await this.DiscordClient.ConnectAsync();
 #endif
-		await this.RunServerAsync(Configuration);
 		while (!Shutdown.IsCancellationRequested)
 		{
 			await Task.Delay(1000);
@@ -173,6 +178,26 @@ public sealed class DiscordBot
 		builder.Services.AddSingleton(NotionRestClient);
 		builder.Services.AddMemoryCache();
 		builder.Services.AddHttpClient();
+		if (string.IsNullOrWhiteSpace(config.TrackerConfig?.DatabaseConnectionString))
+			throw new InvalidOperationException("TRACKER_DATABASE_CONNECTION_STRING must be configured.");
+		builder.Services.AddDbContext<TrackerDbContext>(options => options.UseNpgsql(config.TrackerConfig.DatabaseConnectionString));
+		PublicSiteRoutes.AddServices(builder.Services);
+		if (string.IsNullOrWhiteSpace(config.TrackerConfig.RedisConnectionString))
+			throw new InvalidOperationException("tracker_config.redis_connection_string or TRACKER_REDIS_CONNECTION_STRING must be configured.");
+		builder.Services.AddStackExchangeRedisCache(options => options.Configuration = config.TrackerConfig.RedisConnectionString);
+		builder.Services.AddSingleton(serviceProvider =>
+		{
+			var githubClient = new Octokit.GitHubClient(new Octokit.ProductHeaderValue("AITSYS-LibraryDevelopmentTracking"));
+			if (!string.IsNullOrWhiteSpace(config.TrackerConfig.GitHubToken))
+				githubClient.Credentials = new Octokit.Credentials(config.TrackerConfig.GitHubToken);
+			return githubClient;
+		});
+		builder.Services.AddSingleton<GitHubPullRequestClient>();
+		builder.Services.AddSingleton<TrackerWriteCoordinator>();
+		builder.Services.AddSingleton<TrackerUpdates>();
+		builder.Services.AddScoped<TrackerService>();
+		builder.Services.AddScoped<NotionImportService>();
+		builder.Services.AddHostedService<GitHubPullRequestPollingService>();
 		builder.Services.AddSingleton(new ActivityBootState(Guid.NewGuid().ToString("N")));
 		builder.Services.AddSingleton(this.DiscordClient);
 		builder.Services.AddSingleton<ActivitySessionStore>();
@@ -185,6 +210,7 @@ public sealed class DiscordBot
 		{
 			o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
 			o.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+			o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 		});
 		builder.Services.Configure<ForwardedHeadersOptions>(o =>
 		{
@@ -194,31 +220,36 @@ public sealed class DiscordBot
 		});
 
 		this.WebApplication = builder.Build();
+		await this.WebApplication.Services.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>()
+			.GetStringAsync("tracker:startup-check");
+		await using (var scope = this.WebApplication.Services.CreateAsyncScope())
+		{
+			var trackerDb = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+			await trackerDb.Database.MigrateAsync();
+		}
+		TrackerScopeFactory = this.WebApplication.Services.GetRequiredService<IServiceScopeFactory>();
 		_ = this.WebApplication.Services.GetRequiredService<DiscordClient>();
 		var authService = this.WebApplication.Services.GetRequiredService<ActivityAuthService>();
 		var bootState = this.WebApplication.Services.GetRequiredService<ActivityBootState>();
 		this.WebApplication.Logger.LogInformation("Initialized activity services.");
 
 		this.WebApplication.UseForwardedHeaders();
-		this.WebApplication.UseDefaultFiles();
-		this.WebApplication.UseStaticFiles(new StaticFileOptions
-		{
-			OnPrepareResponse = context =>
-			{
-				var headers = context.Context.Response.Headers;
-				headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
-				headers.Pragma = "no-cache";
-				headers.Expires = "0";
-			}
-		});
+		PublicSiteRoutes.UseStaticFiles(this.WebApplication);
 		this.WebApplication.Use(async (context, next) =>
 		{
-			EnsureBootMarker(context, bootState);
+			if (!PublicSiteRoutes.IsPublicPath(context.Request.Path))
+				EnsureBootMarker(context, bootState);
 			await next();
 		});
 		this.WebApplication.MapHealthChecks("/health");
 		this.WebApplication.Use(async (context, next) =>
 		{
+			if (PublicSiteRoutes.IsPublicPath(context.Request.Path))
+			{
+				await next();
+				return;
+			}
+
 			var anonymousPath = IsAlwaysAnonymousStaticPath(context.Request.Path);
 			var shouldValidate = DiscordProxyAuthentication.ShouldValidate(context.Request, config);
 			var proxyAuthSuccess = false;
@@ -227,6 +258,14 @@ public sealed class DiscordBot
 
 			if (!anonymousPath && shouldValidate && !DiscordProxyAuthentication.ValidateProxyRequest(context.Request, config, out var failureReason, out proxyAuthSuccess))
 			{
+				if (context.Request.Method == HttpMethods.Get
+					&& (context.Request.Path == "/"
+						|| string.Equals(context.Request.Path.Value, "/index.html", StringComparison.OrdinalIgnoreCase)))
+				{
+					context.Response.Redirect("/features");
+					return;
+				}
+
 				this.WebApplication.Logger.LogWarning("Rejected Discord proxy request for {Path}: {Reason}", context.Request.Path.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty), failureReason.Replace("\r", string.Empty).Replace("\n", string.Empty));
 				context.Response.StatusCode = StatusCodes.Status401Unauthorized;
 				if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
@@ -235,7 +274,7 @@ public sealed class DiscordBot
 				}
 				else
 				{
-					await WriteErrorPageAsync(context, StatusCodes.Status401Unauthorized, "Access denied", "You are not allowed to use the activity.");
+					await WriteErrorPageAsync(context, StatusCodes.Status401Unauthorized, "Access denied", "This maze isn't meant for you");
 				}
 				return;
 			}
@@ -257,16 +296,26 @@ public sealed class DiscordBot
 				context.Response.StatusCode = StatusCodes.Status403Forbidden;
 				if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
 				{
-					await context.Response.WriteAsJsonAsync(new { message = "Access denied." });
+					await context.Response.WriteAsJsonAsync(new { message = "This maze isn't meant for you" });
 				}
 				else
 				{
-					await WriteErrorPageAsync(context, StatusCodes.Status403Forbidden, "Access denied", "You are not allowed to use the activity.");
+					await WriteErrorPageAsync(context, StatusCodes.Status403Forbidden, "Access denied", "This maze isn't meant for you");
 				}
 				return;
 			}
 
 			await next();
+		});
+		this.WebApplication.UseStaticFiles(new StaticFileOptions
+		{
+			OnPrepareResponse = context =>
+			{
+				var headers = context.Context.Response.Headers;
+				headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
+				headers.Pragma = "no-cache";
+				headers.Expires = "0";
+			}
 		});
 		this.WebApplication.Use(async (context, next) =>
 		{
@@ -351,8 +400,8 @@ public sealed class DiscordBot
 			if (session is not null)
 			{
 				var instanceId = context.Request.Query["instance_id"].ToString();
-				if (!string.IsNullOrWhiteSpace(instanceId)
-					&& !string.Equals(session.LaunchContext?.InstanceId, instanceId, StringComparison.Ordinal))
+				if (instanceId is ActivityAuthService.ApplicationChannelInstanceId
+					|| !string.Equals(session.LaunchContext?.InstanceId ?? string.Empty, instanceId, StringComparison.Ordinal))
 				{
 					try
 					{
@@ -361,6 +410,7 @@ public sealed class DiscordBot
 					}
 					catch (UnauthorizedAccessException ex)
 					{
+						sessions.UpdateLaunchContext(session.SessionId, null);
 						this.WebApplication.Logger.LogWarning("Failed to rebind activity session {SessionId} for user {UserId} to instance {InstanceId}: {Exception}", session.SessionId.Replace("\r", string.Empty).Replace("\n", string.Empty), session.UserId, instanceId.Replace("\r", string.Empty).Replace("\n", string.Empty), ex.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty));
 						return Results.Json(new { message = ex.Message }, statusCode: StatusCodes.Status403Forbidden);
 					}
@@ -452,6 +502,380 @@ public sealed class DiscordBot
 
 		this.WebApplication.MapGet("/api/tracking/notions", (ActivityTrackingService tracking) =>
 			Results.Json(tracking.GetTrackedNotions()));
+
+		this.WebApplication.MapGet("/api/tracking/features", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
+			Results.Json(await tracker.GetFeaturesAsync(CanViewUnpublishedActivityFeatures(context, auth), cancellationToken)));
+
+		this.WebApplication.MapGet("/api/tracking/updates", (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, TrackerUpdates updates, CancellationToken cancellationToken) =>
+		{
+			var localDev = auth.IsLocalDevAllowed(context.Request);
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			if (!localDev && session is null)
+				return Results.Unauthorized();
+
+			context.Response.Headers["X-Accel-Buffering"] = "no";
+			return Results.ServerSentEvents(updates.ReadAsync(() => localDev || sessions.GetSession(session?.SessionId) is not null, cancellationToken));
+		});
+
+		this.WebApplication.MapGet("/api/tracking/features/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>
+		{
+			var feature = await tracker.GetFeatureAsync(featureKey, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			return feature is null ? Results.NotFound(new { message = "The requested feature was not found." }) : Results.Json(feature);
+		});
+
+		this.WebApplication.MapGet("/api/tracking/pending-work", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
+		{
+			if (auth.IsLocalDevAllowed(context.Request))
+				return Results.Json(new Dictionary<string, string[]>());
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+
+			var authorization = await auth.RefreshLibraryRolesAsync(session, cancellationToken);
+			return !string.Equals(authorization.Type, "Library Developer", StringComparison.Ordinal)
+				|| authorization.Libraries is not { Length: > 0 } libraries
+				? Results.Json(new Dictionary<string, string[]>())
+				: Results.Json(await tracker.GetPendingWorkAsync(libraries, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken));
+		});
+
+		this.WebApplication.MapPost("/api/admin/tracker/import-notions", async (
+			HttpContext context,
+			ActivityAuthService auth,
+			NotionImportService importer,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Tracker migration is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+
+			try
+			{
+				return Results.Json(await importer.ImportOnceAsync(cancellationToken), statusCode: StatusCodes.Status201Created);
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Failed to import configured Notion trackers into PostgreSQL.");
+				return Results.Problem("The tracker import could not be completed. No partial import was committed.", statusCode: StatusCodes.Status502BadGateway);
+			}
+		});
+
+		this.WebApplication.MapPost("/api/admin/tracker/features", async (
+			HttpContext context,
+			CreateFeatureRequest payload,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Feature creation is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+
+			try
+			{
+				return Results.Json(await tracker.CreateFeatureAsync(payload.Title, payload.Description, cancellationToken), statusCode: StatusCodes.Status201Created);
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to create tracker feature.");
+				return Results.Problem("The feature could not be created right now.", statusCode: StatusCodes.Status500InternalServerError);
+			}
+		});
+
+		this.WebApplication.MapGet("/api/admin/tracker/features/publication", async (
+			HttpContext context,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) => !await CanManageNotionsAsync(context, auth)
+				? Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden)
+				: Results.Json(await tracker.GetFeatureVisibilityAsync(cancellationToken)));
+
+		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}", async (
+			HttpContext context,
+			Guid featureId,
+			UpdateFeatureMetadataRequest payload,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+			try
+			{
+				await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, cancellationToken);
+				return Results.NoContent();
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+		});
+
+		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/publication", async (
+			HttpContext context,
+			Guid featureId,
+			SetFeaturePublicRequest payload,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+			try
+			{
+				await tracker.SetFeaturePublicAsync(featureId, payload.IsPublic, cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+		});
+
+		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/active", async (
+			HttpContext context,
+			Guid featureId,
+			SetFeatureActiveRequest payload,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+			try
+			{
+				await tracker.SetFeatureActiveAsync(featureId, payload.IsActive, cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+		});
+
+		this.WebApplication.MapGet("/api/tracking/implementations/{implementationId:guid}/audit", async (
+			HttpContext context,
+			Guid implementationId,
+			TrackerService tracker,
+			DiscordClient discordClient,
+			ActivityAuthService auth,
+			CancellationToken cancellationToken) =>
+		{
+			var localDev = auth.IsLocalDevAllowed(context.Request);
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			if (!localDev && session is null)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+				return Results.NotFound(new { message = "The implementation was not found." });
+			var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
+			if (library is null)
+				return Results.NotFound(new { message = "The implementation was not found." });
+			if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+				return Results.Json(new { message = "You are not allowed to view this library's history." }, statusCode: StatusCodes.Status403Forbidden);
+
+			var entries = await tracker.GetImplementationAuditAsync(implementationId, cancellationToken);
+			return Results.Json(entries.Select(entry =>
+			{
+				return ulong.TryParse(entry.ActorDiscordUserId, out var actorId)
+					&& discordClient.TryGetUser(actorId, out var actor, fetch: false)
+					? (entry with { ActorAvatarUrl = actor.AvatarUrl })
+					: entry;
+			}));
+		});
+
+		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/manual", async (
+			HttpContext context,
+			Guid implementationId,
+			SetManualImplementationRequest payload,
+			TrackerService tracker,
+			ActivityAuthService auth,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			var localDev = auth.IsLocalDevAllowed(context.Request);
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			if (!localDev && session is null)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (!Enum.TryParse<ImplementationStatus>(payload.Status, true, out var status) || !Enum.IsDefined(status))
+				return Results.BadRequest(new { message = "Select a valid implementation status." });
+			try
+			{
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+					return Results.NotFound(new { message = "The implementation was not found." });
+				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
+				if (library is null)
+					return Results.NotFound(new { message = "The implementation was not found." });
+				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
+				await tracker.SetManualImplementationAsync(implementationId, status, payload.Version, payload.CommitUrl, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken: cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to update manual tracking for implementation {ImplementationId}.", implementationId);
+				return Results.Problem("The manual update could not be saved right now.", statusCode: StatusCodes.Status500InternalServerError);
+			}
+		});
+
+		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/pull-requests", async (
+			HttpContext context,
+			Guid implementationId,
+			AddPullRequestRequest payload,
+			TrackerService tracker,
+			ActivityAuthService auth,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			var localDev = auth.IsLocalDevAllowed(context.Request);
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			if (!localDev && session is null)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (payload is null || string.IsNullOrWhiteSpace(payload.Url))
+				return Results.BadRequest(new { message = "A GitHub pull request URL is required." });
+
+			try
+			{
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+					return Results.NotFound(new { message = "The implementation was not found." });
+				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
+				if (library is null)
+					return Results.NotFound(new { message = "The implementation was not found." });
+				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
+				await tracker.AddPullRequestAsync(implementationId, payload.Url, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken: cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to attach GitHub PR to implementation {ImplementationId}.", implementationId);
+				return Results.Problem("The pull request could not be attached right now.", statusCode: StatusCodes.Status502BadGateway);
+			}
+		});
+
+		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/release", async (
+			HttpContext context,
+			Guid implementationId,
+			RecordReleaseRequest payload,
+			TrackerService tracker,
+			ActivityAuthService auth,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			var localDev = auth.IsLocalDevAllowed(context.Request);
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			if (!localDev && session is null)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (payload is null || string.IsNullOrWhiteSpace(payload.Version))
+				return Results.BadRequest(new { message = "A release version is required." });
+
+			try
+			{
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+					return Results.NotFound(new { message = "The implementation was not found." });
+				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
+				if (library is null)
+					return Results.NotFound(new { message = "The implementation was not found." });
+				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
+				await tracker.RecordReleaseAsync(implementationId, payload.Version, payload.ReleaseUrl, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken: cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to record release for implementation {ImplementationId}.", implementationId);
+				return Results.Problem("The release could not be recorded right now.", statusCode: StatusCodes.Status500InternalServerError);
+			}
+		});
+
+		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/repository", async (
+			HttpContext context,
+			Guid implementationId,
+			SetLibraryRepositoryRequest payload,
+			TrackerService tracker,
+			ActivityAuthService auth,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			var localDev = auth.IsLocalDevAllowed(context.Request);
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			if (!localDev && session is null)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (payload is null)
+				return Results.BadRequest(new { message = "A repository URL is required." });
+
+			try
+			{
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+					return Results.NotFound(new { message = "The implementation was not found." });
+				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
+				if (library is null)
+					return Results.NotFound(new { message = "The implementation was not found." });
+				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
+
+				var result = await tracker.UpdateLibraryRepositoryUrlAsync(library.Key, payload.RepositoryUrl, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken);
+				return Results.Json(result);
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to update repository URL for implementation {ImplementationId}.", implementationId);
+				return Results.Problem("The library repository URL could not be updated right now.", statusCode: StatusCodes.Status500InternalServerError);
+			}
+		});
 
 		this.WebApplication.MapGet("/api/admin/notions", async (
 			HttpContext context,
@@ -703,11 +1127,11 @@ public sealed class DiscordBot
 			return Results.NoContent();
 		});
 
-		this.WebApplication.MapPost("/api/tracking/notions/{pageId}/share-image", async (
+		this.WebApplication.MapPost("/api/tracking/features/{featureId}/share-image", async (
 			HttpContext context,
-			string pageId,
+			string featureId,
 			IFormFile? image,
-			ActivityTrackingService tracking,
+			TrackerService tracker,
 			ActivityShareService sharing,
 			ActivityAuthService auth,
 			ActivitySessionStore sessions,
@@ -720,8 +1144,8 @@ public sealed class DiscordBot
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
 				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
 
-			if (tracking.GetCustomLinkId(pageId) is null)
-				return Results.NotFound(new { message = "The requested notion is not configured for tracking." });
+			if (await tracker.GetFeatureAsync(featureId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken) is null)
+				return Results.NotFound(new { message = "The requested feature was not found." });
 
 			if (image is null || image.Length == 0)
 				return Results.BadRequest(new { message = "A PNG chart image is required." });
@@ -734,13 +1158,13 @@ public sealed class DiscordBot
 			{
 				var token = await auth.GetValidAccessTokenAsync(sessions, session);
 				await using var stream = image.OpenReadStream();
-				var fileName = $"{SanitizeActivityFileName(pageId)}-statistics.png";
+				var fileName = $"{SanitizeActivityFileName(featureId)}-statistics.png";
 				var mediaUrl = await sharing.CreateActivityAttachmentAsync(token.AccessToken, stream, fileName, cancellationToken);
 				return Results.Json(new ActivityShareImageResponse(mediaUrl));
 			}
 			catch (Exception ex)
 			{
-				logger.LogWarning("Failed to upload shared chart image for notion {PageId} and activity user {UserId}. Exception: {Exception}", pageId.Replace("\r", string.Empty).Replace("\n", string.Empty), session.UserId, ex.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty));
+				logger.LogWarning("Failed to upload shared chart image for feature {FeatureId} and activity user {UserId}. Exception: {Exception}", featureId.Replace("\r", string.Empty).Replace("\n", string.Empty), session.UserId, ex.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty));
 				return Results.Problem("Discord could not prepare this chart for sharing.", statusCode: StatusCodes.Status502BadGateway);
 			}
 		}).DisableAntiforgery();
@@ -752,8 +1176,10 @@ public sealed class DiscordBot
 			return Results.Ok();
 		});
 
+		PublicSiteRoutes.MapEndpoints(this.WebApplication);
+
 		Console.WriteLine($"Serving activity UI at http://localhost:{config.DiscordConfig.Port}\nCtrl+C to stop.");
-		await this.WebApplication.RunAsync();
+		await this.WebApplication.StartAsync();
 	}
 
 	private static bool IsAnonymousApiPath(PathString path)
@@ -764,6 +1190,13 @@ public sealed class DiscordBot
 
 	private static async Task<bool> CanManageNotionsAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageNotionsAsync(session));
+
+	private static bool CanViewUnpublishedActivityFeatures(HttpContext context, ActivityAuthService auth)
+	{
+		return auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession
+		{ LaunchContext.GuildId: { } guildId }
+			&& Configuration.DiscordConfig.AllowedGuildIds.Contains(guildId));
+	}
 
 	private static bool IsAlwaysAnonymousStaticPath(PathString path)
 		=> path.Equals("/favicon.ico", StringComparison.OrdinalIgnoreCase)
@@ -827,6 +1260,14 @@ public sealed class DiscordBot
 	private sealed record UpdateLibraryRequest(string LibraryName, string Status, string? PrCommit, string? Version, string? Notes);
 	private sealed record CreateNotionRequest(string Title, string Description, bool AutoEnable = true);
 	private sealed record UpdateNotionMetadataRequest(string Title, string Description);
+	private sealed record CreateFeatureRequest(string Title, string? Description);
+	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate);
+	private sealed record SetFeaturePublicRequest(bool IsPublic);
+	private sealed record SetFeatureActiveRequest(bool IsActive);
+	private sealed record SetManualImplementationRequest(string Status, string? Version, string? CommitUrl);
+	private sealed record AddPullRequestRequest(string Url);
+	private sealed record SetLibraryRepositoryRequest(string? RepositoryUrl);
+	private sealed record RecordReleaseRequest(string Version, string? ReleaseUrl);
 
 	private static Task WriteErrorPageAsync(HttpContext context, int statusCode, string title, string message)
 	{

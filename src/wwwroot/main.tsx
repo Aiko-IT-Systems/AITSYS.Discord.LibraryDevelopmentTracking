@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	Badge,
@@ -12,7 +12,6 @@ import {
 	NumberBadge,
 	ProgressBar,
 	Popover,
-	Select,
 	Table,
 	TableBody,
 	TableCell,
@@ -40,6 +39,7 @@ import {
 	getIncomingCustomId,
 	getAuthConfig,
 	openActivityLink,
+	openActivityUserPopout,
 	openActivityShareContent,
 	openActivityShareMoment,
 	shareActivityLink,
@@ -48,6 +48,7 @@ import {
 	type SessionResponse,
 	type ViewerIdentity,
 } from "./auth";
+import { subscribeToTrackerUpdates } from "./tracker-updates";
 
 Chart.register(
 	ArcElement,
@@ -77,23 +78,42 @@ type NotionCreationResponse = {
 	titleUpdated: boolean;
 	descriptionUpdated: boolean;
 };
+type FeatureVisibility = { id: string; title: string; description: string | null; discordReleaseDate: string | null; isActive: boolean; isPublic: boolean };
+type ImplementationAudit = {
+	eventType: string;
+	summary: string;
+	previousValue?: string | null;
+	newValue?: string | null;
+	source: string;
+	actorDiscordUserId?: string | null;
+	actorName?: string | null;
+	actorAvatarUrl?: string | null;
+	occurredAt: string;
+};
 type StatusCount = { name: string; count: number };
 type LanguageBreakdown = {
 	language: string;
 	statusCounts: Record<string, number>;
 };
 type Library = {
+	id: string;
 	name: string;
 	language: string;
+	repositoryUrl?: string | null;
 	status: string;
 	version?: string | null;
 	implementationUrl?: string | null;
+	commitUrl?: string | null;
 	notes?: string | null;
+	releases?: { version: string; url?: string | null; releasedAt: string }[];
+	pullRequests?: { url: string; title?: string | null; state: string; isDraft: boolean; mergedAt?: string | null }[];
 };
 type NotionDetails = {
 	id: string;
+	key: string;
 	customId: string;
 	title: string;
+	publicPageUrl?: string | null;
 	description?: string | null;
 	icon?: string | null;
 	url?: string | null;
@@ -104,37 +124,6 @@ type NotionDetails = {
 };
 type ShareImageResponse = { mediaUrl: string };
 type ChartKind = "doughnut" | "bar";
-type ShareRoute = {
-	pageId: string;
-	target: string | null;
-};
-
-function createShareRoute(pageId: string, target: string) {
-	const compactPageId = pageId.replaceAll("-", "").toLowerCase();
-	const query = new URLSearchParams({ target: target.toLowerCase() });
-	return `/${compactPageId}?${query.toString()}`;
-}
-
-function parseShareRoute(value: string): ShareRoute | null {
-	try {
-		const url = new URL(
-			value.startsWith("/") ? value : `/${value}`,
-			"https://activity.invalid",
-		);
-		const pageId = url.pathname
-			.split("/")
-			.filter(Boolean)[0]
-			?.replaceAll("-", "")
-			.toLowerCase();
-		if (!pageId || !/^[0-9a-f]{32}$/.test(pageId)) return null;
-		return {
-			pageId,
-			target: url.searchParams.get("target")?.toLowerCase() ?? null,
-		};
-	} catch {
-		return null;
-	}
-}
 
 const statuses = [
 	"Not Started",
@@ -150,7 +139,22 @@ const statusColors: Record<string, string> = {
 	"Ready For Release": "#f0b232",
 	Released: "#23a55a",
 };
-const quickLinkProvisioning = new Map<string, Promise<void>>();
+
+function isGitHubRepositoryUrl(value: string): boolean {
+	try {
+		const url = new URL(value);
+		return url.protocol === "https:"
+			&& url.hostname === "github.com"
+			&& !url.username
+			&& !url.password
+			&& (!url.port || url.port === "443")
+			&& url.pathname.split("/").filter(Boolean).length === 2
+			&& !url.search
+			&& !url.hash;
+	} catch {
+		return false;
+	}
+}
 
 function StatusChart({
 	kind,
@@ -253,51 +257,59 @@ function StatusChart({
 }
 
 function App() {
+	const [sidebarExpanded, setSidebarExpanded] = useState(false);
 	const [authMessage, setAuthMessage] = useState("Connecting to Discord…");
 	const [authProgress, setAuthProgress] = useState(8);
 	const [authDetail, setAuthDetail] = useState("");
 	const [authFailed, setAuthFailed] = useState(false);
 	const [session, setSession] = useState<SessionResponse | null>(null);
+	const [liveUpdatesReady, setLiveUpdatesReady] = useState(false);
 	const [notions, setNotions] = useState<NotionListItem[]>([]);
+	const [sidebarSearch, setSidebarSearch] = useState("");
+	const [pendingWorkByFeature, setPendingWorkByFeature] = useState<Record<string, string[]>>({});
 	const [notionDetailsById, setNotionDetailsById] = useState<
 		Record<string, NotionDetails>
 	>({});
 	const sessionRecovery = useRef<Promise<SessionResponse> | null>(null);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const selectedIdRef = useRef<string | null>(null);
 	const [currentNotion, setCurrentNotion] = useState<NotionDetails | null>(
 		null,
 	);
 	const [loadingNotions, setLoadingNotions] = useState(false);
 	const [loadingDetails, setLoadingDetails] = useState(false);
-	const [targetLibrary, setTargetLibrary] = useState<{
-		pageId: string;
-		name: string;
-	} | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 	const [error, setError] = useState<{
 		title: string;
 		message: string;
 	} | null>(null);
-	const [adminNotions, setAdminNotions] = useState<AdminNotion[]>([]);
 	const [adminStatus, setAdminStatus] = useState("");
-	const [adminLoading, setAdminLoading] = useState(false);
+	const [importBusy, setImportBusy] = useState(false);
+	const [createFeatureBusy, setCreateFeatureBusy] = useState(false);
+	const [newFeatureTitle, setNewFeatureTitle] = useState("");
+	const [newFeatureDescription, setNewFeatureDescription] = useState("");
+	const [featureVisibility, setFeatureVisibility] = useState<FeatureVisibility[]>([]);
+	const [adminFeatureSearch, setAdminFeatureSearch] = useState("");
+	const [featureVisibilityLoaded, setFeatureVisibilityLoaded] = useState(false);
+	const [featureAccessBusy, setFeatureAccessBusy] = useState<{ id: string; action: "active" | "public" } | null>(null);
+	const [featureEditId, setFeatureEditId] = useState<string | null>(null);
+	const [featureEditTitle, setFeatureEditTitle] = useState("");
+	const [featureEditDescription, setFeatureEditDescription] = useState("");
+	const [featureEditDate, setFeatureEditDate] = useState("");
+	const [featureEditBusy, setFeatureEditBusy] = useState(false);
+	const [publicationLoading, setPublicationLoading] = useState(false);
+	const [auditLibrary, setAuditLibrary] = useState<Library | null>(null);
+	const [auditEntries, setAuditEntries] = useState<ImplementationAudit[]>([]);
+	const [auditLoading, setAuditLoading] = useState(false);
 	const [manageOpen, setManageOpen] = useState(false);
 	const [editLibrary, setEditLibrary] = useState<Library | null>(null);
+	const [editAction, setEditAction] = useState<"pull-request" | "release" | "manual" | "repository">("pull-request");
 	const [editLibraryBusy, setEditLibraryBusy] = useState(false);
-	const [editStatus, setEditStatus] = useState("");
 	const [editUrl, setEditUrl] = useState("");
 	const [editVersion, setEditVersion] = useState("");
-	const [editNotes, setEditNotes] = useState("");
-	const [createTitle, setCreateTitle] = useState("");
-	const [createDescription, setCreateDescription] = useState("");
-	const [createAutoEnable, setCreateAutoEnable] = useState(true);
-	const [createBusy, setCreateBusy] = useState(false);
-	const [metadataNotion, setMetadataNotion] = useState<AdminNotion | null>(
-		null,
-	);
-	const [metadataTitle, setMetadataTitle] = useState("");
-	const [metadataDescription, setMetadataDescription] = useState("");
-	const [metadataBusy, setMetadataBusy] = useState(false);
+	const [editManualStatus, setEditManualStatus] = useState("Not Started");
+	const [editCommitUrl, setEditCommitUrl] = useState("");
+	const [editRepositoryUrl, setEditRepositoryUrl] = useState("");
 	const [shareBusy, setShareBusy] = useState(false);
 	const [shareChartBusy, setShareChartBusy] = useState<string | null>(null);
 	const [shareChartDialogKind, setShareChartDialogKind] = useState<
@@ -307,6 +319,9 @@ function App() {
 	const statusChart = useRef<Chart | null>(null);
 	const languageChart = useRef<Chart | null>(null);
 	const requestId = useRef(0);
+	const notionListRequestId = useRef(0);
+	const foregroundNotionListRequestId = useRef<number | null>(null);
+	const featureVisibilityRequestId = useRef(0);
 	const mainContentRef = useRef<HTMLElement>(null);
 	const canManageNotions =
 		!!session &&
@@ -366,51 +381,42 @@ function App() {
 		}
 	}
 
-	async function prefetchNotionDetails(
-		availableNotions: NotionListItem[],
-		excludeId: string | null,
-	) {
-		const missing = availableNotions.filter(
-			(notion) => notion.id !== excludeId && !notionDetailsById[notion.id],
-		);
-		for (const notion of missing) {
-			try {
-				const detail = await fetchActivityJson<NotionDetails>(
-					`/api/tracking/notions/${encodeURIComponent(notion.id)}`,
-				);
-				setNotionDetailsById((existing) => ({
-					...existing,
-					[notion.id]: detail,
-				}));
-			} catch {
-				// One unavailable tracker should not stop the remaining prefetches.
-			}
-		}
+	async function fetchFeatureDetails(id: string, refresh = false): Promise<NotionDetails> {
+		const suffix = refresh ? "?refresh=true" : "";
+		const result = await fetchActivityJson<NotionDetails & {
+			documentationUrl?: string | null;
+			updatedAt?: string | null;
+		}>(`/api/tracking/features/${encodeURIComponent(id)}${suffix}`);
+		return {
+			...result,
+			lastEditedAt: result.updatedAt ?? null,
+		};
 	}
 
 	async function selectNotion(
 		id: string,
 		refresh = false,
 		availableNotions = notions,
+		keepVisible = false,
 	) {
-		if (!availableNotions.some((notion) => notion.id === id)) return;
+		if (!availableNotions.some((notion) => notion.id === id)) return true;
+		selectedIdRef.current = id;
 		setSelectedId(id);
-		setCurrentNotion(null);
-		setLoadingDetails(true);
-		clearError();
+		if (!keepVisible) {
+			setCurrentNotion(null);
+			setLoadingDetails(true);
+			clearError();
+		}
 		const thisRequest = ++requestId.current;
 		try {
 			const notion = refresh
-				? await fetchActivityJson<NotionDetails>(
-						`/api/tracking/notions/${encodeURIComponent(id)}?refresh=true`,
-					)
+				? await fetchFeatureDetails(id, true)
 				: (notionDetailsById[id] ??
-					await fetchActivityJson<NotionDetails>(
-						`/api/tracking/notions/${encodeURIComponent(id)}`,
-					));
-			setNotionDetailsById((existing) => ({ ...existing, [id]: notion }));
+					await fetchFeatureDetails(id));
 			if (thisRequest === requestId.current) {
+				setNotionDetailsById((existing) => ({ ...existing, [id]: notion }));
 				setCurrentNotion(notion);
+				if (keepVisible) return true;
 				const config = await getAuthConfig();
 				if (!config.localDevActive && config.activityRequired)
 					await setActivityPresence({
@@ -430,9 +436,15 @@ function App() {
 						},
 					});
 			}
+			return true;
 		} catch (cause) {
-			if (thisRequest === requestId.current)
-				showError(cause, "Couldn't load this notion");
+			if (thisRequest === requestId.current) {
+				if (keepVisible && cause instanceof HttpError && cause.status === 404)
+					setCurrentNotion(null);
+				if (!keepVisible)
+					showError(cause, "Couldn't load this notion");
+			}
+			return false;
 		} finally {
 			if (thisRequest === requestId.current) setLoadingDetails(false);
 		}
@@ -441,76 +453,209 @@ function App() {
 	async function loadNotions(
 		preserve = false,
 		targetCustomId?: string | null,
+		background = preserve,
 	) {
-		setRefreshing(true);
-		setLoadingNotions(true);
-		clearError();
+		if (background && foregroundNotionListRequestId.current !== null) return false;
+		const listRequest = ++notionListRequestId.current;
+		if (!background) {
+			foregroundNotionListRequestId.current = listRequest;
+			setRefreshing(true);
+			setLoadingNotions(true);
+			clearError();
+		}
 		try {
-			const loaded = await fetchActivityJson<NotionListItem[]>(
-				"/api/tracking/notions",
-			);
-			const newestFirst = [...loaded].reverse();
-			setNotions(newestFirst);
-			const launchRoute = targetCustomId
-				? parseShareRoute(targetCustomId)
-				: null;
-			const routedNotion = launchRoute
-				? loaded.find(
-						(notion) =>
-							notion.id.replaceAll("-", "").toLowerCase() ===
-							launchRoute.pageId,
-						)
-				: undefined;
+			const [features, pendingWork] = await Promise.all([
+				fetchActivityJson<Array<{ id: string; customId: string; title: string }>>("/api/tracking/features"),
+				fetchActivityJson<Record<string, string[]>>("/api/tracking/pending-work").catch(() => null),
+			]);
+			if (listRequest !== notionListRequestId.current) return true;
+			const loaded: NotionListItem[] = features.map((feature) => ({
+				id: feature.id,
+				name: feature.title,
+				customId: feature.customId,
+			}));
+			setNotions(loaded);
+			setNotionDetailsById({});
+			if (pendingWork !== null) setPendingWorkByFeature(pendingWork);
 			const linked = targetCustomId
 				? loaded.find((notion) => notion.customId === targetCustomId)
 				: undefined;
+			const previousId = selectedIdRef.current;
 			const nextId =
-				routedNotion?.id ??
 				linked?.id ??
-				(preserve && newestFirst.some((notion) => notion.id === selectedId)
-					? selectedId
-					: (newestFirst[0]?.id ?? null));
-			setTargetLibrary(
-				routedNotion && launchRoute?.target
-					? {
-							pageId: routedNotion.id
-								.replaceAll("-", "")
-								.toLowerCase(),
-							name: launchRoute.target,
-						}
-					: null,
-			);
-			setSelectedId(nextId);
-			if (nextId) await selectNotion(nextId, preserve, newestFirst);
-			else setCurrentNotion(null);
-			void prefetchNotionDetails(newestFirst, nextId);
-		} catch (cause) {
-			setNotions([]);
+				(preserve && loaded.some((notion) => notion.id === previousId)
+					? previousId
+					: (loaded[0]?.id ?? null));
+			if (nextId) return await selectNotion(nextId, true, loaded, preserve && nextId === previousId);
+
+			++requestId.current;
+			selectedIdRef.current = null;
 			setSelectedId(null);
 			setCurrentNotion(null);
-			showError(cause, "Couldn't load the tracked notions");
+			setLoadingDetails(false);
+			return true;
+		} catch (cause) {
+			if (listRequest === notionListRequestId.current && !background)
+				showError(cause, "Couldn't load the tracked notions");
+			return false;
 		} finally {
-			setRefreshing(false);
-			setLoadingNotions(false);
+			if (foregroundNotionListRequestId.current === listRequest)
+				foregroundNotionListRequestId.current = null;
+			if (listRequest === notionListRequestId.current) {
+				setRefreshing(false);
+				setLoadingNotions(false);
+			}
 		}
 	}
 
-	async function loadAdminNotions() {
-		if (!canManageNotions) return;
-		setAdminLoading(true);
-		setAdminStatus("Loading enabled and disabled trackers…");
+	async function importExistingNotions() {
+		setImportBusy(true);
+		setAdminStatus("Importing configured Notion trackers into the database…");
 		try {
-			setAdminNotions(
-				await fetchActivityJson<AdminNotion[]>("/api/admin/notions"),
-			);
-			setAdminStatus("");
+			const result = await fetchActivityJson<{
+				features: number;
+				libraries: number;
+				implementations: number;
+			}>("/api/admin/tracker/import-notions", { method: "POST" });
+			setAdminStatus(`Imported ${result.features} features, ${result.libraries} libraries, and ${result.implementations} implementation records.`);
+			await Promise.all([loadNotions(true), loadFeatureVisibility()]);
 		} catch (cause) {
-			setAdminStatus("Tracker management could not be loaded.");
-			showError(cause, "Couldn't load Notion management");
+			showError(cause, "Couldn't import the existing trackers");
+			setAdminStatus("Import failed. Check the error above.");
+			await loadFeatureVisibility();
 		} finally {
-			setAdminLoading(false);
+			setImportBusy(false);
 		}
 	}
+
+	async function createFeature(event: React.FormEvent) {
+		event.preventDefault();
+		setCreateFeatureBusy(true);
+		setAdminStatus("Creating feature and its library implementation rows…");
+		try {
+			const feature = await fetchActivityJson<{ customId: string }>(
+				"/api/admin/tracker/features",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						title: newFeatureTitle.trim(),
+						description: newFeatureDescription.trim() || null,
+					}),
+				},
+			);
+			setNewFeatureTitle("");
+			setNewFeatureDescription("");
+			setAdminStatus("Feature created with a Not Started row for each active library.");
+			await Promise.all([loadNotions(false, feature.customId), loadFeatureVisibility()]);
+		} catch (cause) {
+			showError(cause, "Couldn't create this feature");
+			setAdminStatus("Feature creation failed. Check the error above.");
+		} finally {
+			setCreateFeatureBusy(false);
+		}
+	}
+
+	async function loadFeatureVisibility(background = false) {
+		const visibilityRequest = ++featureVisibilityRequestId.current;
+		if (!background) setPublicationLoading(true);
+		try {
+			const items = await fetchActivityJson<FeatureVisibility[]>("/api/admin/tracker/features/publication");
+			if (visibilityRequest !== featureVisibilityRequestId.current) return;
+			setFeatureVisibility(items);
+			setFeatureVisibilityLoaded(true);
+		} catch (cause) {
+			if (!background && visibilityRequest === featureVisibilityRequestId.current)
+				showError(cause, "Couldn't load feature access settings");
+		} finally {
+			if (visibilityRequest === featureVisibilityRequestId.current) setPublicationLoading(false);
+		}
+	}
+
+	async function setFeaturePublic(feature: FeatureVisibility, isPublic: boolean) {
+		setFeatureAccessBusy({ id: feature.id, action: "public" });
+		try {
+			await fetchActivityJson(`/api/admin/tracker/features/${encodeURIComponent(feature.id)}/publication`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ isPublic }),
+			});
+			setAdminStatus(`${feature.title} is ${isPublic ? "public" : "private"}.`);
+			await loadFeatureVisibility();
+		} catch (cause) {
+			showError(cause, "Couldn't update public access");
+		} finally {
+			setFeatureAccessBusy(null);
+		}
+	}
+
+	async function setFeatureActive(feature: FeatureVisibility, isActive: boolean) {
+		setFeatureAccessBusy({ id: feature.id, action: "active" });
+		try {
+			await fetchActivityJson(`/api/admin/tracker/features/${encodeURIComponent(feature.id)}/active`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ isActive }),
+			});
+			setAdminStatus(`${feature.title} is ${isActive ? "enabled" : "disabled"}.`);
+			await loadFeatureVisibility();
+			await loadNotions(true);
+		} catch (cause) {
+			showError(cause, "Couldn't update feature availability");
+		} finally {
+			setFeatureAccessBusy(null);
+		}
+	}
+
+	function beginFeatureEdit(feature: FeatureVisibility) {
+		setFeatureEditId(feature.id);
+		setFeatureEditTitle(feature.title);
+		setFeatureEditDescription(feature.description ?? "");
+		setFeatureEditDate(feature.discordReleaseDate ?? "");
+	}
+
+	async function saveFeatureMetadata(event: React.FormEvent) {
+		event.preventDefault();
+		if (!featureEditId) return;
+		setFeatureEditBusy(true);
+		try {
+			await fetchActivityJson(`/api/admin/tracker/features/${encodeURIComponent(featureEditId)}`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					title: featureEditTitle.trim(),
+					description: featureEditDescription.trim() || null,
+					discordReleaseDate: featureEditDate || null,
+				}),
+			});
+			setAdminStatus("Feature details updated.");
+			setFeatureEditId(null);
+			await Promise.all([loadFeatureVisibility(), loadNotions(true)]);
+		} catch (cause) {
+			showError(cause, "Couldn't update this feature");
+		} finally {
+			setFeatureEditBusy(false);
+		}
+	}
+
+	async function openLibraryAudit(library: Library) {
+		setAuditLibrary(library);
+		setAuditEntries([]);
+		setAuditLoading(true);
+		try {
+			const entries = await fetchActivityJson<ImplementationAudit[]>(`/api/tracking/implementations/${encodeURIComponent(library.id)}/audit`);
+			setAuditEntries(entries);
+		} catch (cause) {
+			showError(cause, "Couldn't load the implementation history");
+			setAuditLibrary(null);
+		} finally {
+			setAuditLoading(false);
+		}
+	}
+
+	useEffect(() => {
+		if (manageOpen && canManageNotions) void loadFeatureVisibility();
+	}, [manageOpen, canManageNotions]);
 
 	useEffect(() => {
 		let alive = true;
@@ -542,6 +687,7 @@ function App() {
 						},
 					});
 				await loadNotions(false, await getIncomingCustomId(config));
+				if (alive) setLiveUpdatesReady(true);
 			} catch (cause) {
 				if (alive)
 					setAuth(
@@ -557,85 +703,29 @@ function App() {
 		};
 	}, []);
 
-	useEffect(() => {
-		if (!targetLibrary || !currentNotion) return;
-		if (
-			currentNotion.id.replaceAll("-", "").toLowerCase() !==
-			targetLibrary.pageId
-		)
-			return;
-		if (targetLibrary.name === "top") {
-			mainContentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-			setTargetLibrary(null);
-			return;
-		}
-		const library = currentNotion.libraries.find(
-			(item) => item.name.toLowerCase() === targetLibrary.name,
-		);
-		if (!library) {
-			setTargetLibrary(null);
-			return;
-		}
-		const targetId = `library-${encodeURIComponent(library.name.toLowerCase())}`;
-		requestAnimationFrame(() => {
-			document.getElementById(targetId)?.scrollIntoView({
-				behavior: "smooth",
-				block: "center",
-			});
-		});
-		const timeout = window.setTimeout(() => setTargetLibrary(null), 2500);
-		return () => window.clearTimeout(timeout);
-	}, [currentNotion, targetLibrary]);
+	const refreshFromTrackerUpdate = useEffectEvent(async () => {
+		const [refreshed] = await Promise.all([
+			loadNotions(true),
+			manageOpen && canManageNotions ? loadFeatureVisibility(true) : null,
+		]);
+		return refreshed;
+	});
 
-	async function provisionQuickLink(notionId: string) {
-		const pending = quickLinkProvisioning.get(notionId);
-		if (pending) return pending;
-		const attempt = (async () => {
-			try {
-				await fetchActivityJson<void>(
-					`/api/tracking/notions/${encodeURIComponent(notionId)}/quick-link`,
-					{ method: "POST" },
-				);
-			} catch {
-				/* Best-effort preview provisioning; custom-id routing still works. */
-			}
-		})();
-		quickLinkProvisioning.set(notionId, attempt);
-		return attempt;
-	}
+	useEffect(() => {
+		if (!liveUpdatesReady) return;
+		return subscribeToTrackerUpdates(() => refreshFromTrackerUpdate());
+	}, [liveUpdatesReady]);
 
 	async function shareCurrentActivity() {
 		if (!currentNotion) return;
 		setShareBusy(true);
 		try {
-			await provisionQuickLink(currentNotion.id);
-			const route = createShareRoute(currentNotion.id, "top");
-			const shareId =
-				route.length <= 64 ? route : currentNotion.customId;
 			await shareActivityLink(
-				shareId,
+				currentNotion.customId,
 				`Open ${currentNotion.title} in Library Tracking.`,
 			);
 		} catch (cause) {
 			showError(cause, "Couldn't share this Activity link");
-		} finally {
-			setShareBusy(false);
-		}
-	}
-
-	async function shareLibraryLink(libraryName: string) {
-		if (!currentNotion) return;
-		const route = createShareRoute(currentNotion.id, libraryName);
-		if (route.length > 64) return;
-
-		setShareBusy(true);
-		try {
-			await shareActivityLink(
-				route,
-				`Open ${libraryName} in ${currentNotion.title} in Library Tracking.`,
-			);
-		} catch (cause) {
-			showError(cause, "Couldn't share this library link");
 		} finally {
 			setShareBusy(false);
 		}
@@ -672,7 +762,7 @@ function App() {
 				const form = new FormData();
 				form.append("image", image);
 				const response = await fetchActivityJson<ShareImageResponse>(
-					`/api/tracking/notions/${encodeURIComponent(currentNotion.id)}/share-image`,
+					`/api/tracking/features/${encodeURIComponent(currentNotion.id)}/share-image`,
 					{ method: "POST", body: form },
 				);
 				await openActivityShareMoment(response.mediaUrl);
@@ -686,28 +776,52 @@ function App() {
 
 	function openLibraryEditor(library: Library) {
 		setEditLibrary(library);
-		setEditStatus(library.status);
-		setEditUrl(library.implementationUrl ?? "");
-		setEditVersion(library.version ?? "");
-		setEditNotes(library.notes ?? "");
+		const action = library.status === "Ready For Release" ? "release" : "pull-request";
+		const latestRelease = library.releases?.[0];
+		const latestPullRequest = library.pullRequests?.find((pullRequest) => pullRequest.state.toLowerCase() === "open") ?? library.pullRequests?.[0];
+		setEditAction(action);
+		setEditUrl(action === "release" ? latestRelease?.url ?? "" : latestPullRequest?.url ?? "");
+		setEditVersion(library.version ?? latestRelease?.version ?? "");
+		setEditManualStatus(library.status);
+		setEditCommitUrl(library.commitUrl ?? "");
+		setEditRepositoryUrl(library.repositoryUrl ?? "");
+	}
+	function selectLibraryEditAction(action: "pull-request" | "release" | "manual" | "repository") {
+		setEditAction(action);
+		if (!editLibrary) return;
+		const latestRelease = editLibrary.releases?.[0];
+		const latestPullRequest = editLibrary.pullRequests?.find((pullRequest) => pullRequest.state.toLowerCase() === "open") ?? editLibrary.pullRequests?.[0];
+		if (action === "release") {
+			setEditVersion(editLibrary.version ?? latestRelease?.version ?? "");
+			setEditUrl(latestRelease?.url ?? "");
+		} else if (action === "pull-request") {
+			setEditUrl(latestPullRequest?.url ?? "");
+		} else if (action === "manual") {
+			setEditVersion(editLibrary.version ?? latestRelease?.version ?? "");
+			setEditCommitUrl(editLibrary.commitUrl ?? "");
+		} else {
+			setEditRepositoryUrl(editLibrary.repositoryUrl ?? "");
+		}
 	}
 	async function submitLibraryEdit(event: React.FormEvent) {
 		event.preventDefault();
 		if (!editLibrary || !currentNotion) return;
 		setEditLibraryBusy(true);
 		try {
+			const path = editAction === "repository" ? "repository" : editAction === "manual" ? "manual" : editAction === "release" ? "release" : "pull-requests";
+			const body = editAction === "repository"
+				? { repositoryUrl: editRepositoryUrl.trim() || null }
+				: editAction === "manual"
+					? { status: editManualStatus, version: editManualStatus === "Released" ? editVersion.trim() : null, commitUrl: editCommitUrl.trim() || null }
+					: editAction === "release"
+						? { version: editVersion.trim(), releaseUrl: editUrl.trim() || null }
+						: { url: editUrl.trim() };
 			await fetchActivityJson<void>(
-				`/api/tracking/notions/${encodeURIComponent(currentNotion.id)}/libraries/update`,
+				`/api/tracking/implementations/${encodeURIComponent(editLibrary.id)}/${path}`,
 				{
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						libraryName: editLibrary.name,
-						status: editStatus,
-						prCommit: editUrl.trim() || null,
-						version: editVersion.trim() || null,
-						notes: editNotes.trim() || null,
-					}),
+					body: JSON.stringify(body),
 				},
 			);
 			setEditLibrary(null);
@@ -719,99 +833,6 @@ function App() {
 		}
 	}
 
-	async function toggleNotion(notion: AdminNotion) {
-		try {
-			await fetchActivityJson<void>(
-				`/api/admin/notions/${encodeURIComponent(notion.id)}/${notion.enabled ? "disable" : "enable"}`,
-				{ method: "POST" },
-			);
-			await Promise.all([loadNotions(true), loadAdminNotions()]);
-			setAdminStatus(
-				`${notion.name} ${notion.enabled ? "disabled" : "enabled"}.`,
-			);
-		} catch (cause) {
-			showError(
-				cause,
-				`Couldn't ${notion.enabled ? "disable" : "enable"} this tracker`,
-			);
-		}
-	}
-	async function createNotion(event: React.FormEvent) {
-		event.preventDefault();
-		setCreateBusy(true);
-		setAdminStatus("Creating the Notion page and applying its template…");
-		try {
-			const created = await fetchActivityJson<NotionCreationResponse>(
-				"/api/admin/notions",
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						title: createTitle.trim(),
-						description: createDescription.trim(),
-						autoEnable: createAutoEnable,
-					}),
-				},
-			);
-			setCreateTitle("");
-			setCreateDescription("");
-			setCreateAutoEnable(true);
-			await Promise.all([loadNotions(true), loadAdminNotions()]);
-			setAdminStatus(
-				`${created.name} created${created.enabled ? " and enabled" : " as disabled"}.${!created.titleUpdated || !created.descriptionUpdated ? " Check the title and description in Notion." : ""}`,
-			);
-		} catch (cause) {
-			showError(cause, "Couldn't create a Notion tracker");
-			setAdminStatus("Tracker creation failed. Check the error above.");
-		} finally {
-			setCreateBusy(false);
-		}
-	}
-	async function openMetadataEditor(notion: AdminNotion) {
-		try {
-			const metadata = await fetchActivityJson<NotionMetadata>(
-				`/api/admin/notions/${encodeURIComponent(notion.id)}/metadata`,
-			);
-			setMetadataNotion(notion);
-			setMetadataTitle(metadata.title);
-			setMetadataDescription(metadata.description);
-		} catch (cause) {
-			showError(cause, "Couldn't load this tracker's details");
-		}
-	}
-	async function submitMetadata(event: React.FormEvent) {
-		event.preventDefault();
-		if (!metadataNotion) return;
-		setMetadataBusy(true);
-		try {
-			const result = await fetchActivityJson<{
-				titleUpdated: boolean;
-				descriptionUpdated: boolean;
-			}>(
-				`/api/admin/notions/${encodeURIComponent(metadataNotion.id)}/metadata`,
-				{
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						title: metadataTitle.trim(),
-						description: metadataDescription.trim(),
-					}),
-				},
-			);
-			if (result.titleUpdated && result.descriptionUpdated)
-				setMetadataNotion(null);
-			await Promise.all([loadNotions(true), loadAdminNotions()]);
-			setAdminStatus(
-				result.titleUpdated && result.descriptionUpdated
-					? "Tracker title and description updated."
-					: `Partially updated: title ${result.titleUpdated ? "saved" : "failed"}; description ${result.descriptionUpdated ? "saved" : "failed"}.`,
-			);
-		} catch (cause) {
-			showError(cause, "Couldn't update this tracker");
-		} finally {
-			setMetadataBusy(false);
-		}
-	}
 
 	const viewer = session?.user;
 	const canEditLibrary = (library: Library) =>
@@ -829,24 +850,9 @@ function App() {
 		(sum, item) => sum + item.count,
 		0,
 	);
-	const visibleAdminNotions = adminNotions.filter(
-		(notion) => !notion.isTemplate,
-	);
-	const viewerLibraryNames = new Set(
-		viewer?.type === "Library Developer" ? viewer.libraries ?? [] : [],
-	);
-	const getPendingLibraries = (notionId: string) =>
-		[
-			...new Set(
-				(notionDetailsById[notionId]?.libraries ?? [])
-					.filter(
-						(library) =>
-							viewerLibraryNames.has(library.name) &&
-							library.status.toLowerCase() !== "released",
-					)
-					.map((library) => library.name),
-			),
-		];
+	const getPendingLibraries = (notionId: string) => pendingWorkByFeature[notionId] ?? [];
+	const visibleNotions = notions.filter((notion) => notion.name.toLocaleLowerCase().includes(sidebarSearch.trim().toLocaleLowerCase()));
+	const visibleAdminFeatures = featureVisibility.filter((feature) => feature.title.toLocaleLowerCase().includes(adminFeatureSearch.trim().toLocaleLowerCase()));
 
 	return (
 		<div className="activity-shell">
@@ -871,7 +877,7 @@ function App() {
 				</section>
 			) : (
 				<>
-					<aside className="sidebar">
+					<aside className={`sidebar ${sidebarExpanded ? "sidebar-expanded" : ""}`}>
 						<header className="sidebar-header">
 							<div className="brand-mark small">
 								<img src="discord.png" alt="" />
@@ -882,38 +888,46 @@ function App() {
 							</div>
 						</header>
 						<div className="sidebar-heading">
-							<span>Notions</span>
+							<span>Features</span>
 							<div className="sidebar-tools">
 								<Button
 									text="Refresh"
 									variant="secondary"
 									size="sm"
 									loading={refreshing}
-									onClick={() => void loadNotions(true)}
+									onClick={() => void loadNotions(true, undefined, false)}
 								/>
 								{canManageNotions && (
 									<Button
-										text="Manage"
+										text="Admin"
 										size="sm"
 										variant="secondary"
-										onClick={() => {
-											setManageOpen(true);
-											void loadAdminNotions();
-										}}
+										onClick={() => setManageOpen(true)}
 									/>
 								)}
 							</div>
 						</div>
+						<label className="sidebar-search">
+							<span>Search features</span>
+							<input
+								type="search"
+								value={sidebarSearch}
+								placeholder="Search features"
+								aria-label="Search tracked features"
+								onChange={(event) => setSidebarSearch(event.currentTarget.value)}
+							/>
+						</label>
 						<nav
+							id="tracked-feature-list"
 							className="notion-list"
-							aria-label="Tracked notions"
+							aria-label="Tracked features"
 						>
 							{loadingNotions && !notions.length ? (
 								<div className="loading-copy">
 									Loading trackers…
 								</div>
-							) : notions.length ? (
-								notions.map((notion) => {
+							) : visibleNotions.length ? (
+								visibleNotions.map((notion) => {
 									const pendingLibraries = getPendingLibraries(notion.id);
 									const pendingLabel = pendingLibraries.length
 										? `${pendingLibraries.length} of your libraries still need work: ${pendingLibraries.join(", ")}`
@@ -957,12 +971,24 @@ function App() {
 								})
 							) : (
 								<p className="muted sidebar-empty">
-									No tracked notions
+										{notions.length ? "No features match your search" : "No tracked features"}
 								</p>
 							)}
 						</nav>
 						<footer className="viewer-card">
-							{viewer && <ViewerAvatar viewer={viewer} />}
+							<div className="viewer-identity">
+								{viewer && <ViewerAvatar viewer={viewer} />}
+								<button
+									className="sidebar-toggle"
+									type="button"
+									aria-controls="tracked-feature-list"
+									aria-expanded={sidebarExpanded}
+									aria-label={sidebarExpanded ? "Collapse feature sidebar" : "Expand feature sidebar"}
+									onClick={() => setSidebarExpanded((expanded) => !expanded)}
+								>
+									<span aria-hidden="true">{sidebarExpanded ? "‹" : "›"}</span>
+								</button>
+							</div>
 							<div className="viewer-copy">
 								<strong>
 									{viewer?.displayName?.trim() ||
@@ -1094,14 +1120,14 @@ function App() {
 							<section className="welcome-panel">
 								<span className="welcome-icon">▤</span>
 								<Heading level={1}>
-									{notions.length
-										? "Select a tracked notion"
+										{notions.length
+											? "Select a tracked feature"
 										: "No trackers available"}
 								</Heading>
 								<p>
-									{notions.length
-										? "Choose a notion from the sidebar to view its implementation statistics."
-										: "No tracked notions are configured yet."}
+										{notions.length
+											? "Choose a feature from the sidebar to view its implementation progress."
+											: "No features have been imported yet."}
 								</p>
 							</section>
 						)}
@@ -1121,7 +1147,7 @@ function App() {
 											</Heading>
 											<p>
 												{currentNotion.description ||
-													"No description is available for this notion."}
+									"No description is available for this feature."}
 											</p>
 										</div>
 									</div>
@@ -1130,16 +1156,16 @@ function App() {
 											<i />
 											{currentNotion.lastEditedAt
 												? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentNotion.lastEditedAt))}`
-												: "Loaded from Notion"}
+												: "Loaded from database"}
 										</span>
 										<Button
-											text="Open in Notion"
+						text="Open public page"
 											variant="secondary"
-											disabled={!currentNotion.url}
+							disabled={!currentNotion.publicPageUrl}
 											onClick={() =>
-												currentNotion.url &&
+								currentNotion.publicPageUrl &&
 												void openActivityLink(
-													currentNotion.url,
+									currentNotion.publicPageUrl,
 												)
 											}
 										/>
@@ -1259,7 +1285,7 @@ function App() {
 											</Heading>
 											<p>
 												Implementation state for this
-												notion
+								feature
 											</p>
 										</div>
 										<Badge
@@ -1300,37 +1326,20 @@ function App() {
 														>
 															<TableCell>
 																<div className="library-cell">
-																	<button
-																		id={`library-${encodeURIComponent(library.name.toLowerCase())}`}
-																		className={`library-share-link ${
-																			targetLibrary?.pageId ===
-																				currentNotion.id.replaceAll("-", "").toLowerCase() &&
-																				targetLibrary.name === library.name.toLowerCase()
-																			? "targeted"
-																			: ""
-																		}`}
-																		type="button"
-																		aria-label={`Share a link to ${library.name}`}
-																		title={
-																			createShareRoute(
-																				currentNotion.id,
-																				library.name,
-																			).length > 64
-																				? "This library name is too long for a Discord share link"
-																				: `Share a link to ${library.name}`
-																		}
-																		disabled={
-																			createShareRoute(
-																				currentNotion.id,
-																				library.name,
-																			).length > 64
-																		}
-																		onClick={() =>
-																			void shareLibraryLink(library.name)
-																		}
-																	>
-																		<strong>{library.name}</strong>
-																	</button>
+											{library.repositoryUrl && isGitHubRepositoryUrl(library.repositoryUrl) ? (
+												<button
+													className="library-repository-link"
+													type="button"
+													aria-label={`Open ${library.name} GitHub repository`}
+													title={`Open ${library.name} on GitHub`}
+													onClick={() => void openActivityLink(library.repositoryUrl!)}
+												>
+													<strong>{library.name}</strong>
+												</button>
+											) : (
+												<strong>{library.name}</strong>
+												)
+											}
 																	{library.notes && (
 																		<LibraryNotes
 																			name={
@@ -1365,8 +1374,16 @@ function App() {
 																/>
 															</TableCell>
 															<TableCell>
-																{library.version ||
-																	"—"}
+											<div className="version-cell">
+												{library.version && library.releases?.[0]?.url ? (
+													<Button text={library.version} size="sm" variant="secondary" onClick={() => void openActivityLink(library.releases![0].url!)} />
+												) : (library.version || "—")}
+												{(library.releases?.length ?? 0) > 1 && (
+													<ManaTooltip text={library.releases!.map(release => `${release.version} — ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(release.releasedAt))}`).join("\n")}>
+														<button className="release-history-trigger" type="button" aria-label={`Release history for ${library.name}`}>History</button>
+													</ManaTooltip>
+												)}
+											</div>
 															</TableCell>
 															<TableCell>
 																{library.implementationUrl ? (
@@ -1388,6 +1405,7 @@ function App() {
 																{canEditLibrary(
 																	library,
 																) ? (
+												<div className="library-action-group">
 																	<Button
 																		text="Edit"
 																		size="sm"
@@ -1397,6 +1415,8 @@ function App() {
 																			)
 																		}
 																	/>
+													<Button text="History" size="sm" variant="secondary" onClick={() => void openLibraryAudit(library)} />
+												</div>
 																) : (
 																	"—"
 																)}
@@ -1457,13 +1477,45 @@ function App() {
 				/>
 			</Modal>
 
+			<Modal open={auditLibrary !== null} onClose={() => setAuditLibrary(null)} size="lg">
+				<ModalHeader title="Implementation history" subtitle={auditLibrary?.name ?? ""} />
+				<ModalBody>
+					<div className="audit-list" aria-live="polite">
+						{auditLoading ? <p className="muted">Loading history…</p> : auditEntries.length ? auditEntries.map((entry, index) => (
+							<article className="audit-entry" key={`${entry.occurredAt}-${index}`}>
+								<div className="audit-entry-heading">
+									<strong>{entry.summary}</strong>
+									<time dateTime={entry.occurredAt}>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.occurredAt))}</time>
+								</div>
+								{entry.actorDiscordUserId ? (
+									<button
+										className="audit-actor"
+										type="button"
+										aria-label={`Open ${entry.actorName || `Discord user ${entry.actorDiscordUserId}`} profile`}
+										onClick={(event) => {
+											const bounds = event.currentTarget.getBoundingClientRect();
+											void openActivityUserPopout(entry.actorDiscordUserId!, Math.round(bounds.left + bounds.width / 2), Math.round(bounds.bottom)).catch((cause) => showError(cause, "Couldn't open this Discord profile"));
+										}}
+									>
+										{entry.actorAvatarUrl ? <img src={entry.actorAvatarUrl} alt="" className="audit-actor-avatar" /> : <span className="audit-actor-avatar-fallback" aria-hidden="true">{(entry.actorName || "?").slice(0, 1).toUpperCase()}</span>}
+										<span>{entry.actorName || `Discord user ${entry.actorDiscordUserId}`}</span>
+										<span className="audit-actor-hint">View profile ↗</span>
+									</button>
+								) : <p>{entry.actorName || (entry.source === "github" ? "GitHub automation" : "System")}</p>}
+								{(entry.previousValue || entry.newValue) && <div className="audit-values"><span>{entry.previousValue || "—"}</span><span aria-hidden="true">→</span><span>{entry.newValue || "—"}</span></div>}
+							</article>
+						)) : <p className="muted">No changes have been recorded for this implementation yet.</p>}
+					</div>
+				</ModalBody>
+			</Modal>
+
 			<Modal
 				open={!!editLibrary}
 				onClose={() => !editLibraryBusy && setEditLibrary(null)}
 				size="md"
 			>
 				<ModalHeader
-					title="Update library status"
+					title={editAction === "repository" ? "Update library repository" : editAction === "manual" ? "Update manually" : editAction === "release" ? "Record release" : "Track a pull request"}
 					subtitle={editLibrary?.name}
 				/>
 				<ModalBody>
@@ -1473,34 +1525,34 @@ function App() {
 							onSubmit={(event) => void submitLibraryEdit(event)}
 							className="form-stack"
 						>
-							<Select<string>
-								label="Status"
-								required
-								fullWidth
-								value={editStatus}
-								onChange={setEditStatus}
-								options={statuses.map((status) => ({
-									value: status,
-									label: status,
-								}))}
-							/>
-							<TextInput
-								label="Pull request / commit"
-								type="url"
-								value={editUrl}
-								onChange={setEditUrl}
-							/>
-							<TextInput
-								label="Version"
-								value={editVersion}
-								onChange={setEditVersion}
-							/>
-							<TextArea
-								label="Details"
-								rows={4}
-								value={editNotes}
-								onChange={setEditNotes}
-							/>
+							<div className="edit-mode-switch" role="group" aria-label="Tracking mode">
+								<Button text="Track PR" size="sm" variant={editAction === "pull-request" ? "primary" : "secondary"} type="button" onClick={() => selectLibraryEditAction("pull-request")} />
+								<Button text="Manual status" size="sm" variant={editAction === "manual" ? "primary" : "secondary"} type="button" onClick={() => selectLibraryEditAction("manual")} />
+								<Button text="Repository" size="sm" variant={editAction === "repository" ? "primary" : "secondary"} type="button" onClick={() => selectLibraryEditAction("repository")} />
+								{editLibrary.status === "Ready For Release" && <Button text="Record release" size="sm" variant={editAction === "release" ? "primary" : "secondary"} type="button" onClick={() => selectLibraryEditAction("release")} />}
+							</div>
+							{editAction === "repository" ? (
+								<>
+									<p className="manual-mode-hint">This link is shared by this library across every tracked feature. Leave it empty to remove the link.</p>
+									<TextInput label="GitHub repository URL" type="url" value={editRepositoryUrl} onChange={setEditRepositoryUrl} placeholder="https://github.com/owner/repository" />
+								</>
+							) : editAction === "release" ? (
+								<>
+									<TextInput label="Released version" maxLength={100} value={editVersion} onChange={setEditVersion} required />
+									<TextInput label="Release URL (optional)" type="url" value={editUrl} onChange={setEditUrl} />
+								</>
+							) : editAction === "manual" ? (
+								<>
+									<p className="manual-mode-hint">Manual status is never changed by GitHub polling. Add a commit link as evidence if you have one.</p>
+									<div className="manual-status-picker" role="group" aria-label="Implementation status">
+										{statuses.map((status) => <button key={status} type="button" aria-pressed={editManualStatus === status} onClick={() => setEditManualStatus(status)}>{status}</button>)}
+									</div>
+									{editManualStatus === "Released" && <TextInput label="Released version" maxLength={100} value={editVersion} onChange={setEditVersion} required />}
+									<TextInput label="Commit URL (optional)" type="url" value={editCommitUrl} onChange={setEditCommitUrl} placeholder="https://github.com/owner/repository/commit/sha" />
+								</>
+							) : (
+								<TextInput label="GitHub pull request URL" type="url" value={editUrl} onChange={setEditUrl} placeholder="https://github.com/owner/repository/pull/123" required />
+							)}
 						</form>
 					)}
 				</ModalBody>
@@ -1513,7 +1565,7 @@ function App() {
 							onClick: () => setEditLibrary(null),
 						},
 						{
-							text: "Update library",
+							text: editAction === "repository" ? "Save repository URL" : editAction === "manual" ? "Save manual status" : editAction === "release" ? "Record release" : "Add pull request",
 							variant: "primary",
 							loading: editLibraryBusy,
 							onClick: () =>
@@ -1534,121 +1586,86 @@ function App() {
 				className="manage-modal"
 			>
 				<ModalHeader
-					title="Manage Notion trackers"
-					subtitle="Staff tools for the implementation dashboard"
+					title="Tracker administration"
+					subtitle="Library Implementation Trackers"
 				/>
 				<ModalBody>
 					<div className="manage-content">
-						<section className="manage-create">
-							<Heading level={3}>Create from template</Heading>
-							<form
-								id="create-notion-form"
-								onSubmit={(event) => void createNotion(event)}
-								className="form-stack"
-							>
-								<TextInput
-									label="Title"
-									maxLength={100}
-									showCharacterCount
-									value={createTitle}
-									onChange={setCreateTitle}
-									placeholder="e.g. Phase 5"
-									required
-								/>
-								<TextArea
-									label="Description"
-									rows={3}
-									maxLength={500}
-									showCharacterCount
-									value={createDescription}
-									onChange={setCreateDescription}
-									placeholder="What this tracker covers"
-									required
-								/>
-								<Checkbox
-									label="Enable this tracker for library commands"
-									checked={createAutoEnable}
-									onChange={setCreateAutoEnable}
-								/>
-								<Button
-									text="Create tracker"
-									loading={createBusy}
-									type="submit"
-								/>
+						<section>
+							<Heading level={3}>Create a feature</Heading>
+							<form className="form-stack" onSubmit={(event) => void createFeature(event)}>
+								<TextInput label="Title" maxLength={200} required value={newFeatureTitle} onChange={setNewFeatureTitle} />
+								<TextArea label="Description (optional)" rows={3} maxLength={5000} value={newFeatureDescription} onChange={setNewFeatureDescription} />
+								<Button text="Create feature" type="submit" loading={createFeatureBusy} disabled={!newFeatureTitle.trim()} />
 							</form>
 						</section>
 						<section>
 							<div className="admin-list-heading">
 								<div>
-									<Heading level={3}>Enabled</Heading>
-									<p>
-										Available to library tracking commands
-									</p>
+								<Heading level={3}>Feature access</Heading>
+									<p>Enable or disable features in Activity, and control which enabled features appear in the public catalogue.</p>
 								</div>
+								<div className="admin-list-tools">
+									<input className="admin-feature-search" type="search" value={adminFeatureSearch} placeholder="Search features" aria-label="Search feature access settings" onChange={(event) => setAdminFeatureSearch(event.currentTarget.value)} />
+									<Button text="Refresh" size="sm" variant="secondary" loading={publicationLoading} onClick={() => void loadFeatureVisibility()} />
+								</div>
+							</div>
+							<div className="publication-list">
+								{visibleAdminFeatures.map((feature) => (
+										<div className="publication-row" key={feature.id}>
+										<div className="publication-title">
+											<strong>{feature.title}</strong>
+											<span>{feature.isActive ? "Enabled" : "Disabled"} · {feature.isPublic ? "Public" : "Private"}</span>
+										</div>
+										<div className="feature-access-actions">
+											<Button text={featureEditId === feature.id ? "Cancel edit" : "Edit"} size="sm" variant="secondary" disabled={featureAccessBusy !== null || featureEditBusy} onClick={() => featureEditId === feature.id ? setFeatureEditId(null) : beginFeatureEdit(feature)} />
+											<Button
+												text={feature.isActive ? "Disable" : "Enable"}
+												size="sm"
+												variant={feature.isActive ? "secondary" : "primary"}
+												loading={featureAccessBusy?.id === feature.id && featureAccessBusy.action === "active"}
+												disabled={featureAccessBusy !== null}
+												onClick={() => void setFeatureActive(feature, !feature.isActive)}
+											/>
+											<Button
+												text={feature.isPublic ? "Make private" : "Make public"}
+												size="sm"
+												variant={feature.isPublic ? "secondary" : "primary"}
+												loading={featureAccessBusy?.id === feature.id && featureAccessBusy.action === "public"}
+												disabled={featureAccessBusy !== null}
+												onClick={() => void setFeaturePublic(feature, !feature.isPublic)}
+											/>
+										</div>
+										{featureEditId === feature.id && (
+											<form className="feature-edit-form" onSubmit={(event) => void saveFeatureMetadata(event)}>
+												<TextInput label="Title" maxLength={200} required value={featureEditTitle} onChange={setFeatureEditTitle} />
+												<TextArea label="Description" rows={3} maxLength={5000} value={featureEditDescription} onChange={setFeatureEditDescription} />
+												<label className="native-field"><span>Discord release date (optional)</span><input type="date" value={featureEditDate} onChange={(event) => setFeatureEditDate(event.currentTarget.value)} /></label>
+												<div className="feature-edit-actions">
+													<Button text="Cancel" type="button" size="sm" variant="secondary" disabled={featureEditBusy} onClick={() => setFeatureEditId(null)} />
+													<Button text="Save changes" size="sm" type="submit" loading={featureEditBusy} disabled={!featureEditTitle.trim()} />
+												</div>
+											</form>
+										)}
+									</div>
+								))}
+								{visibleAdminFeatures.length === 0 && <p className="muted">{publicationLoading ? "Loading features…" : featureVisibility.length ? "No features match your search." : "No features yet."}</p>}
+							</div>
+						</section>
+						{featureVisibilityLoaded && featureVisibility.length === 0 && (
+							<section>
+								<Heading level={3}>Import existing tracker data</Heading>
+								<p>
+									This one-time import copies the configured Notion pages into PostgreSQL. It only runs while the database is empty and commits all records together.
+								</p>
 								<Button
-									text="Refresh"
-									size="sm"
-									variant="secondary"
-									loading={adminLoading}
-									onClick={() => void loadAdminNotions()}
+									text="Import from Notion"
+									loading={importBusy}
+									disabled={publicationLoading}
+									onClick={() => void importExistingNotions()}
 								/>
-							</div>
-							<div className="admin-list">
-								{visibleAdminNotions
-									.filter((item) => item.enabled)
-									.map((item) => (
-										<AdminRow
-											key={item.id}
-											notion={item}
-											onEdit={() =>
-												void openMetadataEditor(item)
-											}
-											onToggle={() => toggleNotion(item)}
-										/>
-									))}
-								{!visibleAdminNotions.some(
-									(item) => item.enabled,
-								) && (
-									<p className="muted">
-										No enabled trackers.
-									</p>
-								)}
-							</div>
-						</section>
-						<section>
-							<div className="admin-list-heading">
-								<div>
-									<Heading level={3}>
-										Disabled and discoverable
-									</Heading>
-									<p>
-										Known disabled trackers and matching
-										Notion pages not enabled yet
-									</p>
-								</div>
-							</div>
-							<div className="admin-list">
-								{visibleAdminNotions
-									.filter((item) => !item.enabled)
-									.map((item) => (
-										<AdminRow
-											key={item.id}
-											notion={item}
-											onEdit={() =>
-												void openMetadataEditor(item)
-											}
-											onToggle={() => toggleNotion(item)}
-										/>
-									))}
-								{!visibleAdminNotions.some(
-									(item) => !item.enabled,
-								) && (
-									<p className="muted">
-										No disabled or discoverable trackers.
-									</p>
-								)}
-							</div>
-						</section>
+							</section>
+						)}
 						{adminStatus && (
 							<p
 								className="admin-status"
@@ -1662,60 +1679,6 @@ function App() {
 				</ModalBody>
 			</Modal>
 
-			<Modal
-				open={!!metadataNotion}
-				onClose={() => !metadataBusy && setMetadataNotion(null)}
-				size="md"
-			>
-				<ModalHeader
-					title="Edit tracker"
-					subtitle="Update the Notion title and description"
-				/>
-				<ModalBody>
-					<form
-						id="metadata-form"
-						onSubmit={(event) => void submitMetadata(event)}
-						className="form-stack"
-					>
-						<TextInput
-							label="Title"
-							maxLength={2000}
-							value={metadataTitle}
-							onChange={setMetadataTitle}
-							required
-						/>
-						<TextArea
-							label="Description"
-							rows={5}
-							maxLength={2000}
-							value={metadataDescription}
-							onChange={setMetadataDescription}
-							required
-						/>
-					</form>
-				</ModalBody>
-				<ModalActionBar
-					actions={[
-						{
-							text: "Cancel",
-							variant: "secondary",
-							disabled: metadataBusy,
-							onClick: () => setMetadataNotion(null),
-						},
-						{
-							text: "Save changes",
-							variant: "primary",
-							loading: metadataBusy,
-							onClick: () =>
-								(
-									document.getElementById(
-										"metadata-form",
-									) as HTMLFormElement | null
-								)?.requestSubmit(),
-						},
-					]}
-				/>
-			</Modal>
 		</div>
 	);
 }

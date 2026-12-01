@@ -4,6 +4,7 @@
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
 using DisCatSharp.ApplicationCommands;
@@ -15,11 +16,83 @@ using DisCatSharp.EventArgs;
 using DisCatSharp.Exceptions;
 using DisCatSharp.Interactivity.Extensions;
 
+using Microsoft.Extensions.DependencyInjection;
+
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 
 [SlashCommandGroup("housekeeping", "Housekeeping commands for library tracking", integrationTypes: [ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall], allowedContexts: [InteractionContextType.Guild, InteractionContextType.PrivateChannel, InteractionContextType.BotDm], defaultMemberPermissions: (long)Permissions.Administrator)]
 public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 {
+	[SlashCommand("add_library", "Add a library and create its implementation row for every tracked feature")]
+	public async Task AddLibraryAsync(
+		InteractionContext ctx,
+		[Option("name", "The library name")] string name,
+		[Option("repository", "The GitHub repository URL")] string repositoryUrl)
+	{
+		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (!ctx.User.IsStaff && ctx.UserId is not 856780995629154305)
+		{
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Adding libraries is limited to Discord staff."));
+			return;
+		}
+
+		try
+		{
+			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
+			await using var scope = scopeFactory.CreateAsyncScope();
+			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+			var library = await tracker.CreateLibraryAsync(name, repositoryUrl, checked((long)ctx.UserId), ctx.User.Username);
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent(
+				[
+					new DiscordTextDisplayComponent($"Added **{library.Name}** with language **{library.Language}** and created its Not Started implementation for **{library.FeatureCount}** tracked features."),
+					new DiscordTextDisplayComponent(library.RepositoryUrl)
+				],
+				accentColor: DiscordColor.Green)));
+		}
+		catch (ArgumentException ex)
+		{
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+		}
+		catch (InvalidOperationException ex)
+		{
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+		}
+		catch (Exception)
+		{
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Could not add that library. Check that the GitHub URL points to a repository the tracker can access, then try again."));
+		}
+	}
+
+	[SlashCommand("remove_library", "Remove a library from active tracking while preserving its history")]
+	public async Task RemoveLibraryAsync(
+		InteractionContext ctx,
+		[Autocomplete(typeof(TrackedLibraryListProvider)), Option("library", "The tracked library to remove")] string libraryKey)
+	{
+		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (!ctx.User.IsStaff && ctx.UserId is not 856780995629154305)
+		{
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Removing libraries is limited to Discord staff."));
+			return;
+		}
+
+		try
+		{
+			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
+			await using var scope = scopeFactory.CreateAsyncScope();
+			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+			var result = await tracker.DeactivateLibraryAsync(libraryKey, checked((long)ctx.UserId), ctx.User.Username);
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent($"Removed **{result.Name}** from active tracking. Its implementation and audit history were preserved across {result.FeatureCount} features."));
+		}
+		catch (KeyNotFoundException ex)
+		{
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+		}
+		catch (InvalidOperationException ex)
+		{
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+		}
+	}
+
 	[SlashCommand("enable_notion", "Enable a notion to be selected by library maintainers")]
 	public async Task EnableNotionAsync(InteractionContext ctx)
 	{

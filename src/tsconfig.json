@@ -1,13 +1,13 @@
 {
 	"compilerOptions": {
 		"forceConsistentCasingInFileNames": true,
-		"target": "ES2021",
+		"target": "ES2022",
 		"module": "ESNext",
 		"moduleResolution": "Bundler",
 		"jsx": "react-jsx",
 		"lib": [
 			"DOM",
-			"ES2021"
+			"ES2022"
 		],
 		"strict": false,
 		"noEmit": true,

@@ -15,7 +15,7 @@ RUN set -eu; \
 COPY . ./
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Debug
 WORKDIR /src
 
@@ -27,18 +27,24 @@ COPY --from=web-build /src/wwwroot/app.js ./wwwroot/app.js
 COPY --from=web-build /src/wwwroot/app.js.map ./wwwroot/app.js.map
 COPY --from=web-build /src/wwwroot/app.css ./wwwroot/app.css
 COPY --from=web-build /src/wwwroot/app.css.map ./wwwroot/app.css.map
-RUN dotnet publish AITSYS.Discord.LibraryDevelopmentTracking.csproj -c ${BUILD_CONFIGURATION} -o /app/publish /p:UseAppHost=false /p:LangVersion=preview
+COPY --from=web-build /src/wwwroot/public/site.js ./wwwroot/public/site.js
+COPY --from=web-build /src/wwwroot/public/site.js.map ./wwwroot/public/site.js.map
+RUN dotnet publish AITSYS.Discord.LibraryDevelopmentTracking.csproj -c ${BUILD_CONFIGURATION} -o /app/publish /p:UseAppHost=false /p:LangVersion=preview \
+	&& rm -rf /app/publish/runtimes/win-* /app/publish/runtimes/osx
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
-RUN apt update
-RUN apt install -qq --yes wget
-RUN groupadd --system appgroup && useradd --system --gid appgroup appuser
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
+RUN apt-get update \
+	&& apt-get install -qq --yes --no-install-recommends wget \
+	&& rm -rf /var/lib/apt/lists/*
+RUN groupadd --system appgroup \
+	&& useradd --system --gid appgroup appuser \
+	&& mkdir -p /var/lib/library-tracker/oauth \
+	&& chown appuser:appgroup /var/lib/library-tracker /var/lib/library-tracker/oauth
 WORKDIR /app
 
 ENV DOTNET_EnableDiagnostics=0
 
-COPY --from=build /app/publish ./
-RUN chown -R appuser:appgroup /app
+COPY --from=build --chown=appuser:appgroup /app/publish ./
 USER appuser
 
 ENTRYPOINT ["dotnet", "AITSYS.Discord.LibraryDevelopmentTracking.dll"]

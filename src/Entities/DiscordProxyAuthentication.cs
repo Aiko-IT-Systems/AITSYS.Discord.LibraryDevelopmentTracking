@@ -112,7 +112,7 @@ internal static class DiscordProxyAuthentication
 			success = false;
 			return false;
 		}
-		
+
 		success = true;
 		return true;
 	}

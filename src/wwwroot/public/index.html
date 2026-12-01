@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="dark" />
+		<meta name="description" content="Track how Discord libraries implement each feature, and what is still in progress." />
+		<title>Discord Library Development Tracking</title>
+		<link rel="stylesheet" href="/public/site.css" />
+		<script src="/public/site.js" defer></script>
+	</head>
+	<body>
+		<header class="masthead">
+			<a class="brand" href="/features" aria-label="Discord Library Development Tracking home">
+				<img class="brand-avatar" id="brand-avatar" src="/discord.png" alt="" />
+				<span>Discord Library Development Tracking</span>
+			</a>
+		</header>
+
+		<main>
+			<section class="intro" aria-labelledby="page-title">
+				<div class="intro-copy">
+					<p class="eyebrow">Library development</p>
+					<h1 id="page-title">Feature support across libraries</h1>
+					<p class="lede">See which Discord features each library has implemented and what is still in progress.</p>
+				</div>
+				<div class="summary" aria-live="polite">
+					<div><strong id="feature-count">—</strong><span>published features</span></div>
+					<div><strong id="tracked-library-count">—</strong><span>tracked libraries</span></div>
+					<div><strong id="implementation-count">—</strong><span>implementations</span></div>
+				</div>
+			</section>
+
+			<section id="overview" class="catalog" aria-labelledby="catalog-title">
+				<div class="catalog-heading">
+					<div><p class="eyebrow">The catalogue</p><h2 id="catalog-title">Feature overview</h2><p class="catalog-intro">Browse each feature’s implementation progress and language support.</p></div>
+					<label class="search-wrap">
+						<span class="sr-only">Search features</span>
+						<svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m13 13 4 4"></path></svg>
+						<input id="search" type="search" placeholder="Search features" autocomplete="off" />
+					</label>
+				</div>
+				<div id="catalog-content" class="feature-list" aria-live="polite">
+					<div class="loading"><span class="loading-line"></span><p>Loading published features</p></div>
+				</div>
+			</section>
+
+			<section id="feature-detail" class="detail" aria-live="polite" hidden></section>
+		</main>
+
+		<footer>
+			<span>Maintained by the library developer community</span>
+			<span id="last-updated">Status follows the latest implementation data.</span>
+		</footer>
+	</body>
+</html>

@@ -2,9 +2,13 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
 using DisCatSharp.ApplicationCommands.Attributes;
 using DisCatSharp.ApplicationCommands.Context;
 using DisCatSharp.Entities;
+
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
@@ -26,6 +30,44 @@ public class NotionTrackingListProvider : IAutocompleteProvider
 			.Select(x => new DiscordApplicationCommandAutocompleteChoice(x.Name, x.PageId))
 			.Take(25);
 		return Task.FromResult(options);
+	}
+}
+
+public class FeatureTrackingListProvider : IAutocompleteProvider
+{
+	public async Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)
+	{
+		var scopeFactory = DiscordBot.TrackerScopeFactory;
+		if (scopeFactory is null)
+			return [];
+
+		await using var scope = scopeFactory.CreateAsyncScope();
+		var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+		var features = await tracker.GetFeaturesAsync();
+		var search = ctx.FocusedOption.Value?.ToString()?.Trim();
+		return features
+			.Where(feature => string.IsNullOrWhiteSpace(search) || feature.Title.Contains(search, StringComparison.OrdinalIgnoreCase))
+			.Take(25)
+			.Select(feature => new DiscordApplicationCommandAutocompleteChoice(feature.Title, feature.Id.ToString()));
+	}
+}
+
+public class TrackedLibraryListProvider : IAutocompleteProvider
+{
+	public async Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)
+	{
+		var scopeFactory = DiscordBot.TrackerScopeFactory;
+		if (scopeFactory is null)
+			return [];
+
+		await using var scope = scopeFactory.CreateAsyncScope();
+		var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+		var libraries = await tracker.GetActiveLibrariesForManagementAsync();
+		var search = ctx.FocusedOption.Value?.ToString()?.Trim();
+		return libraries
+			.Where(library => string.IsNullOrWhiteSpace(search) || library.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+			.Take(25)
+			.Select(library => new DiscordApplicationCommandAutocompleteChoice(library.Name, library.Key));
 	}
 }
 

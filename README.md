@@ -1,17 +1,21 @@
 # AITSYS.Discord.LibraryDevelopmentTracking
 
-This bot is a .NET-based Discord bot designed to track library development progress and interact with Notion for discord alpha tests.
+This is a .NET Discord bot and Activity for tracking Discord library implementations of Discord API features. PostgreSQL is the source of truth; the dashboard can import the current Notion trackers once during cutover.
 
 ## Note
 
-This project only works for notions based on the following template: https://www.notion.so/marketplace/templates/discord-lib-devs-implementations-tracking
-
-If you want to use it with other notions, you'll need to modify the code yourself. But be warned, notions API is a shithole :^)
+Notion is retained as a one-time import source for existing tracker data. Normal reads, pull request updates, and release history are stored in PostgreSQL.
 
 ## Features
 
 - **Discord Bot Integration**: Connects to Discord and responds to commands and interactions.
-- **Notion Integration**: Fetches and updates project data from Notion databases.
+- **PostgreSQL tracker**: Stores features, libraries, implementation states, pull requests, releases, and status history.
+- **Implementation audit history**: Records library edits and GitHub-driven status changes with actor and timestamp; library developers can view the history for libraries they can edit.
+- **Manual tracking**: Supports manual statuses and optional GitHub commit references for libraries without pull-request or release automation.
+- **Public catalogue**: `/public/` on the Activity host shows only explicitly public features through a dedicated PostgreSQL read-only role and restricted database view.
+- **GitHub polling**: Uses an authenticated Octokit.NET client to refresh pull request draft/open/merged state.
+- **Redis cache**: Required at startup. Redis serves cached Activity summaries, public catalogue summary/statistics, feature details, and pending-work projections; PostgreSQL remains authoritative and changes invalidate the affected cached datasets.
+- **Notion migration**: Staff can run a one-time import from configured Notion trackers into an empty database.
 - **Application Commands**: Supports Discord slash commands for user interaction.
 - **Configurable**: Uses a JSON configuration file for easy setup.
 
@@ -42,7 +46,9 @@ If you want to use it with other notions, you'll need to modify the code yoursel
 ### Prerequisites
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - A Discord bot token
-- Notion API token and corresponding page IDs
+- PostgreSQL 17 or Docker Compose
+- A GitHub token for authenticated pull-request reads (recommended)
+- Existing Notion token and page IDs only while importing the current tracker
 
 ### Setup
 1. **Clone the repository:**
@@ -51,11 +57,18 @@ If you want to use it with other notions, you'll need to modify the code yoursel
    cd AITSYS.Discord.LibraryDevelopmentTracking/src
    ```
 2. **Configure the bot:**
-   - Copy `config.example.json` to `config.json` and fill in your credentials and settings. `notion_token` can be a personal access token from Notion's Developer Portal or an internal connection token. Enable read, update, and insert-content capabilities. A personal access token uses its owner's page permissions; an internal connection must be shared with both the template page and destination parent page.
-   - `/housekeeping create_notion` creates a page from the configured template through Notion's public API. The page is created directly under `notion_parent_page_id`; move it into a toggle in Notion manually if desired. The private Notion web API and its session-token settings are no longer used.
+   - Copy `config.example.json` to `config.json` and fill in the Discord credentials. Do not commit `config.json`.
+   - Database connection strings are supplied through environment variables, never `config.json`: set `TRACKER_DATABASE_CONNECTION_STRING` for the main tracker account and `PUBLIC_TRACKER_DATABASE_CONNECTION_STRING` for the restricted `tracker_public` account. Configure a reachable Redis server with `tracker_config.redis_connection_string` or `TRACKER_REDIS_CONNECTION_STRING`. Set `GITHUB_TOKEN` (or `tracker_config.github_token`) to enable authenticated PR polling. The public catalogue is served at `/public/` on the same host and derives links from `discord_config.public_host`. Its database login can read only the published catalogue view. The public client fetches feature summaries and aggregated statistics first, then requests one feature’s library rows when that feature is opened. `discord_config.user_allowlist_only` makes `allowed_user_ids` the only Activity authorization source, excluding app-team and guild allowances; leave it false for the usual whitelist behavior.
+   - For Docker Compose, copy `.env.example` to `.env`, replace both database passwords with unique random values, optionally set `GITHUB_TOKEN`, then run `docker compose up -d --build`. The container timezone defaults to UTC. Compose builds both connection strings and supplies them to the app; PostgreSQL is not published to the host and its named volume is `tracker-database`. Keep `.env` private.
+   - For direct local runs, export both `TRACKER_DATABASE_CONNECTION_STRING` and `PUBLIC_TRACKER_DATABASE_CONNECTION_STRING` in the process environment. The app does not load `.env` files itself.
+   - After first startup, an administrator can use **Admin → Import from Notion** to copy the configured trackers. This action is transactional and refuses to run once any feature exists. Review the imported data before switching production traffic.
+   - Staff enable/disable features and make them public/private in **Admin → Public catalogue**. Private features stay out of `/public/`; public visibility is a boolean and takes effect immediately. Activity and catalogue routes share one host and container, while the public endpoints query through the dedicated read-only role and security-barrier view.
+   - The public catalogue never receives the Activity `config.json`. Its database role receives `SELECT` on `public_feature_catalog` only; it cannot read implementation notes, audit history, Discord role IDs, Notion references, or pull-request records. Do not grant this role membership in other database roles.
 
 3. **Build the project:**
    ```sh
+   npm ci
+   npm run build
    dotnet build
    ```
 
@@ -65,7 +78,7 @@ If you want to use it with other notions, you'll need to modify the code yoursel
    ```
 
 ### Publishing
-For Linux deployment, use the provided `publish.sh` script:
+For Linux deployment, use Docker Compose or the provided `publish.sh` script:
 ```sh
 cd AITSYS.Discord.LibraryDevelopmentTracking/linux
 ./publish.sh

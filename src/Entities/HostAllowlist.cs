@@ -22,11 +22,12 @@ internal static class HostAllowlist
 	/// </summary>
 	private const string DiscordWorkerName = "discordsays.com";
 
-	private static readonly HashSet<string> s_localHosts = new(StringComparer.OrdinalIgnoreCase)
-	{
+	private static readonly HashSet<string> s_localHosts =
+	[
+		with(StringComparer.OrdinalIgnoreCase),
 		"127.0.0.1",
 		"localhost"
-	};
+	];
 
 	internal static async Task<(bool IsAllowed, string FailureReason)> IsAllowedAsync(HttpRequest request, Config config, ActivityAuthService auth, bool proxyAuthSuccess)
 	{
@@ -52,7 +53,7 @@ internal static class HostAllowlist
 		if (!proxyAuthSuccess)
 		{
 			if (!TryGetRefererHost(request, out var refererHost))
-			return (false, "Request did not include a valid Referer host.");
+				return (false, "Request did not include a valid Referer host.");
 
 			var activityHost = await auth.GetDiscordActivityHostAsync();
 			if (string.Equals(refererHost, activityHost, StringComparison.OrdinalIgnoreCase) || IsDiscordEntryRequest(request, refererHost))

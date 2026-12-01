@@ -14,7 +14,7 @@ internal sealed class ActivitySessionStore
 {
 	private readonly Lock _gate = new();
 
-	private readonly Dictionary<string, ActivitySession> _sessions = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, ActivitySession> _sessions = [with(StringComparer.Ordinal)];
 
 	public ActivitySession CreateSession(DiscordUser user, AuthorizationSnapshot authorization, IEnumerable<ulong> guildIds, StoredDiscordAccessToken oauthToken, TimeSpan ttl, ActivityLaunchContext? launchContext = null, string type = "External", string[]? libraries = null)
 	{

@@ -1,0 +1,845 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using System.Globalization;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Logging;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, IDistributedCache cache, ILogger<TrackerService> logger, Config config, TrackerWriteCoordinator writes, TrackerUpdates updates)
+{
+	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
+	private static readonly JsonSerializerOptions s_cacheOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+	private readonly TrackerDbContext _db = db;
+	private readonly GitHubPullRequestClient _gitHub = gitHub;
+	private readonly IDistributedCache _cache = cache;
+	private readonly ILogger<TrackerService> _logger = logger;
+	private readonly Config _config = config;
+	private readonly TrackerWriteCoordinator _writes = writes;
+	private readonly TrackerUpdates _updates = updates;
+
+	private Task SaveChangesAsync(CancellationToken cancellationToken)
+		=> this._writes.CommitAsync(() => this._db.SaveChangesAsync(cancellationToken), cancellationToken);
+
+	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, CancellationToken cancellationToken = default)
+	{
+		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:v2";
+		var cached = await this.TryReadCacheAsync<IReadOnlyList<FeatureSummaryDto>>(cacheKey, cancellationToken);
+		if (cached is not null)
+			return cached;
+
+		var revision = this._writes.Revision;
+		var features = await this._db.Features.AsNoTracking()
+			.Where(feature => feature.IsActive && (includeUnpublished || feature.IsPublic))
+			.OrderByDescending(feature => feature.DiscordReleaseDate ?? DateOnly.FromDateTime(feature.CreatedAt.UtcDateTime))
+			.ThenByDescending(feature => feature.SortOrder)
+			.ThenBy(feature => feature.Title)
+			.Select(feature => new FeatureSummaryDto(
+				feature.Id,
+				feature.Key,
+				$"feature-{feature.Id:N}".ToLowerInvariant(),
+				feature.Title,
+				feature.Description,
+				feature.Category,
+				feature.DiscordReleaseDate,
+				feature.Implementations.Count(implementation => implementation.Status != ImplementationStatus.Released),
+				feature.Implementations.Count(implementation => implementation.Status == ImplementationStatus.Released)))
+			.ToListAsync(cancellationToken);
+		await this.TryWriteCacheAsync(cacheKey, features, revision, cancellationToken);
+		return features;
+	}
+
+	public async Task<IReadOnlyList<LibraryFeatureStatusDto>> GetLibraryStatusesAsync(string libraryName, CancellationToken cancellationToken = default)
+	{
+		var normalizedName = libraryName.ToLowerInvariant();
+		var rows = await this._db.Implementations.AsNoTracking()
+			.Where(implementation => implementation.Feature.IsActive && implementation.Library.IsActive
+				&& implementation.Library.Name.ToLower() == normalizedName)
+			.OrderBy(implementation => implementation.Feature.SortOrder)
+			.ThenBy(implementation => implementation.Feature.Title)
+			.Select(implementation => new { implementation.Feature.Title, implementation.Status })
+			.ToListAsync(cancellationToken);
+		return [.. rows.Select(row => new LibraryFeatureStatusDto(row.Title, GetStatusLabel(row.Status)))];
+	}
+
+	public async Task<FeatureDetailsDto?> GetFeatureAsync(string key, bool includeUnpublished = true, CancellationToken cancellationToken = default)
+	{
+		var cacheKey = GetFeatureDetailsCacheKey(key, includeUnpublished);
+		var featureId = Guid.TryParse(key, out var parsedFeatureId) ? parsedFeatureId : Guid.Empty;
+		if (!includeUnpublished && !await this._db.Features.AsNoTracking().AnyAsync(
+			item => item.IsActive && item.IsPublic && (item.Key == key || item.Id == featureId),
+			cancellationToken))
+			return null;
+
+		var cached = await this.TryReadCacheAsync<FeatureDetailsDto>(cacheKey, cancellationToken);
+		if (cached is not null)
+			return cached;
+
+		var revision = this._writes.Revision;
+		var feature = await this._db.Features.AsNoTracking()
+			.AsSplitQuery()
+			.Include(item => item.Implementations).ThenInclude(item => item.Library)
+			.Include(item => item.Implementations).ThenInclude(item => item.PullRequests)
+			.Include(item => item.Implementations).ThenInclude(item => item.Releases)
+			.FirstOrDefaultAsync(item => item.IsActive && (item.Key == key || item.Id == featureId), cancellationToken);
+		if (feature is null)
+			return null;
+
+		var libraries = feature.Implementations
+			.OrderBy(implementation => implementation.Library.Name)
+			.Select(implementation => new ImplementationDto(
+				implementation.Id,
+				implementation.Library.Key,
+				implementation.Library.Name,
+				implementation.Library.Language,
+				implementation.Library.RepositoryUrl,
+				GetStatusLabel(implementation.Status),
+				implementation.Notes,
+				implementation.Releases.OrderByDescending(release => release.ReleasedAt).Select(release => release.Version).FirstOrDefault(),
+				implementation.PullRequests.OrderByDescending(pullRequest => pullRequest.CreatedAt).Select(pullRequest => pullRequest.Url).FirstOrDefault() ?? implementation.ReferenceUrl,
+				TryParseGitHubCommitUrl(implementation.ReferenceUrl, out var commitUrl) ? commitUrl : null,
+				[.. implementation.Releases.OrderByDescending(release => release.ReleasedAt).Select(release => new ReleaseDto(release.Version, release.ReleaseUrl, release.ReleasedAt))],
+				[.. implementation.PullRequests.OrderByDescending(pullRequest => pullRequest.CreatedAt).Select(pullRequest => new PullRequestDto(pullRequest.Url, pullRequest.Title, pullRequest.State, pullRequest.IsDraft, pullRequest.MergedAt))]))
+			.ToList();
+
+		var statusCounts = Enum.GetValues<ImplementationStatus>()
+			.Select(status => new StatusCountDto(GetStatusLabel(status), libraries.Count(library => library.Status == GetStatusLabel(status))))
+			.ToList();
+		var languageCounts = libraries.GroupBy(library => library.Language, StringComparer.OrdinalIgnoreCase)
+			.OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+			.Select(group => new LanguageCountDto(group.Key, Enum.GetValues<ImplementationStatus>()
+				.ToDictionary(GetStatusLabel, status => group.Count(library => library.Status == GetStatusLabel(status)))))
+			.ToList();
+
+		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key), statusCounts, languageCounts, libraries);
+		await this.TryWriteCacheAsync(cacheKey, details, revision, cancellationToken);
+		return details;
+	}
+
+	public async Task<IReadOnlyDictionary<string, string[]>> GetPendingWorkAsync(IEnumerable<string> allowedLibraries, bool includeUnpublished, CancellationToken cancellationToken = default)
+	{
+		var libraryFilter = allowedLibraries.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		if (libraryFilter.Count == 0)
+			return new Dictionary<string, string[]>();
+
+		var cacheKey = $"tracker:pending-work:{(includeUnpublished ? "all" : "public")}:v1";
+		var pending = await this.TryReadCacheAsync<Dictionary<string, string[]>>(cacheKey, cancellationToken);
+		if (pending is null)
+		{
+			var revision = this._writes.Revision;
+			var rows = await this._db.Implementations.AsNoTracking()
+				.Where(item => item.Feature.IsActive && item.Library.IsActive && item.Status != ImplementationStatus.Released && (includeUnpublished || item.Feature.IsPublic))
+				.Select(item => new { item.FeatureId, item.Library.Name })
+				.ToListAsync(cancellationToken);
+			pending = rows.GroupBy(item => item.FeatureId.ToString())
+				.ToDictionary(group => group.Key, group => group.Select(item => item.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+			await this.TryWriteCacheAsync(cacheKey, pending, revision, cancellationToken);
+		}
+
+		return pending.Where(entry => entry.Value.Any(libraryFilter.Contains))
+			.ToDictionary(entry => entry.Key, entry => entry.Value.Where(libraryFilter.Contains).ToArray());
+	}
+
+	public Task<bool> IsImplementationVisibleAsync(Guid implementationId, bool includeUnpublished, CancellationToken cancellationToken = default)
+	{
+		return this._db.Implementations.AsNoTracking().AnyAsync(implementation =>
+			implementation.Id == implementationId
+			&& implementation.Feature.IsActive
+			&& implementation.Library.IsActive
+			&& (includeUnpublished || implementation.Feature.IsPublic), cancellationToken);
+	}
+
+	public async Task<LibraryCreationResult> CreateLibraryAsync(string name, string repositoryUrl, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default)
+	{
+		var cleanName = name.Trim();
+		if (string.IsNullOrWhiteSpace(cleanName) || cleanName.Length > 160)
+			throw new ArgumentException("A library name of 1–160 characters is required.", nameof(name));
+
+		var normalizedName = cleanName.ToLowerInvariant();
+		if (await this._db.Libraries.AnyAsync(library => library.Name.ToLower() == normalizedName, cancellationToken))
+			throw new InvalidOperationException("A library with that name is already tracked.");
+
+		var repository = await this._gitHub.GetRepositoryInfoAsync(repositoryUrl, cancellationToken);
+		var normalizedRepositoryUrl = repository.Url.ToLowerInvariant();
+		if (await this._db.Libraries.AnyAsync(library => library.RepositoryUrl != null && library.RepositoryUrl.ToLower() == normalizedRepositoryUrl, cancellationToken))
+			throw new InvalidOperationException("That GitHub repository is already tracked.");
+
+		var id = Guid.NewGuid();
+		var key = CleanNameRegex().Replace(cleanName.ToLowerInvariant(), "-").Trim('-');
+		if (string.IsNullOrWhiteSpace(key))
+			key = id.ToString("N");
+		key = key.Length > 110 ? key[..110].TrimEnd('-') : key;
+		if (await this._db.Libraries.AnyAsync(library => library.Key == key, cancellationToken))
+			key = $"{key}-{id.ToString("N")[..8]}";
+
+		var sortOrder = (await this._db.Libraries.Select(library => (int?)library.SortOrder).MaxAsync(cancellationToken) ?? -1) + 1;
+		var library = new TrackedLibrary
+		{
+			Id = id,
+			Key = key,
+			Name = cleanName,
+			Language = repository.Language,
+			RepositoryUrl = repository.Url,
+			SortOrder = sortOrder
+		};
+
+		var features = await this._db.Features.OrderBy(feature => feature.SortOrder).ThenBy(feature => feature.Title).ToListAsync(cancellationToken);
+		foreach (var feature in features)
+		{
+			var implementation = new FeatureImplementation
+			{
+				Feature = feature,
+				Library = library,
+				Status = ImplementationStatus.NotStarted
+			};
+			implementation.StatusEvents.Add(new ImplementationStatusEvent
+			{
+				NewStatus = ImplementationStatus.NotStarted,
+				Source = "library-added",
+				ActorDiscordUserId = actorDiscordUserId
+			});
+			implementation.AuditEntries.Add(new ImplementationAuditEntry
+			{
+				EventType = "library-added",
+				Summary = "Added library to feature tracking",
+				NewValue = $"{cleanName} — Not Started",
+				Source = "discord-command",
+				ActorDiscordUserId = actorDiscordUserId,
+				ActorName = actorName
+			});
+			library.Implementations.Add(implementation);
+		}
+
+		this._db.Libraries.Add(library);
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateAllFeaturesAsync(cancellationToken);
+		return new LibraryCreationResult(library.Name, library.Language, library.RepositoryUrl!, features.Count);
+	}
+
+	public async Task<IReadOnlyList<TrackedLibraryOptionDto>> GetActiveLibrariesForManagementAsync(CancellationToken cancellationToken = default)
+	{
+		return await this._db.Libraries.AsNoTracking()
+			.Where(library => library.IsActive)
+			.OrderBy(library => library.Name)
+			.Select(library => new TrackedLibraryOptionDto(library.Key, library.Name))
+			.ToListAsync(cancellationToken);
+	}
+
+	public async Task<LibraryRemovalResult> DeactivateLibraryAsync(string libraryKey, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default)
+	{
+		var library = await this._db.Libraries
+			.Include(item => item.Implementations)
+			.FirstOrDefaultAsync(item => item.Key == libraryKey, cancellationToken)
+			?? throw new KeyNotFoundException("The library was not found.");
+
+		if (!library.IsActive)
+			throw new InvalidOperationException("That library is already inactive.");
+
+		library.IsActive = false;
+		library.UpdatedAt = DateTimeOffset.UtcNow;
+		foreach (var implementation in library.Implementations)
+			AddAudit(implementation, "library-deactivated", "Removed library from active tracking", "Active", "Inactive", "discord-command", actorDiscordUserId, actorName);
+
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateAllFeaturesAsync(cancellationToken);
+		return new LibraryRemovalResult(library.Name, library.Implementations.Count);
+	}
+
+	public async Task<LibraryRepositoryUpdateResult> UpdateLibraryRepositoryUrlAsync(string libraryKey, string? repositoryUrl, long? actorDiscordUserId, string? actorName, CancellationToken cancellationToken = default)
+	{
+		var library = await this._db.Libraries
+			.Include(item => item.Implementations)
+			.FirstOrDefaultAsync(item => item.Key == libraryKey, cancellationToken)
+			?? throw new KeyNotFoundException("The library was not found.");
+
+		string? normalizedUrl = null;
+		if (!string.IsNullOrWhiteSpace(repositoryUrl))
+		{
+			if (!GitHubPullRequestClient.TryParseRepositoryUrl(repositoryUrl.Trim(), out var parsed) || parsed is null)
+				throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository} URL.", nameof(repositoryUrl));
+			normalizedUrl = $"https://github.com/{parsed.Owner.ToLowerInvariant()}/{parsed.Name.ToLowerInvariant()}";
+			if (await this._db.Libraries.AnyAsync(item => item.Id != library.Id
+				&& item.RepositoryUrl != null
+				&& item.RepositoryUrl.ToLower() == normalizedUrl, cancellationToken))
+				throw new InvalidOperationException("That GitHub repository is already assigned to another library.");
+		}
+
+		if (string.Equals(library.RepositoryUrl, normalizedUrl, StringComparison.OrdinalIgnoreCase))
+			return new LibraryRepositoryUpdateResult(library.Name, library.RepositoryUrl, library.Implementations.Count, false);
+
+		var previousUrl = library.RepositoryUrl;
+		library.RepositoryUrl = normalizedUrl;
+		library.UpdatedAt = DateTimeOffset.UtcNow;
+		foreach (var implementation in library.Implementations)
+			AddAudit(implementation, "library-repository-updated", "Updated library GitHub repository URL", previousUrl, normalizedUrl, "activity", actorDiscordUserId, actorName);
+
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateAllFeaturesAsync(cancellationToken);
+		return new LibraryRepositoryUpdateResult(library.Name, library.RepositoryUrl, library.Implementations.Count, true);
+	}
+
+	public async Task<FeatureSummaryDto> CreateFeatureAsync(string title, string? description, CancellationToken cancellationToken = default)
+	{
+		var cleanTitle = title.Trim();
+		if (string.IsNullOrWhiteSpace(cleanTitle) || cleanTitle.Length > 200)
+			throw new ArgumentException("A feature title of 1–200 characters is required.", nameof(title));
+		if (description?.Length > 5000)
+			throw new ArgumentException("Feature descriptions cannot exceed 5,000 characters.", nameof(description));
+
+		var id = Guid.NewGuid();
+		var keyBase = CleanTitleREgex().Replace(cleanTitle.ToLowerInvariant(), "-").Trim('-');
+		if (string.IsNullOrWhiteSpace(keyBase))
+			keyBase = id.ToString("N");
+		keyBase = keyBase.Length > 110 ? keyBase[..110].TrimEnd('-') : keyBase;
+		var key = keyBase;
+		if (await this._db.Features.AnyAsync(feature => feature.Key == key, cancellationToken))
+			key = $"{keyBase}-{id.ToString("N")[..8]}";
+
+		var sortOrder = (await this._db.Features.Select(feature => (int?)feature.SortOrder).MaxAsync(cancellationToken) ?? -1) + 1;
+		var feature = new TrackedFeature
+		{
+			Id = id,
+			Key = key,
+			Title = cleanTitle,
+			Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+			SortOrder = sortOrder
+		};
+		var libraries = await this._db.Libraries.Where(library => library.IsActive).OrderBy(library => library.SortOrder).ToListAsync(cancellationToken);
+		foreach (var library in libraries)
+		{
+			var implementation = new FeatureImplementation { Feature = feature, Library = library };
+			implementation.StatusEvents.Add(new ImplementationStatusEvent { NewStatus = ImplementationStatus.NotStarted, Source = "feature-created" });
+			feature.Implementations.Add(implementation);
+		}
+
+		this._db.Features.Add(feature);
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+		return new FeatureSummaryDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DiscordReleaseDate, feature.Implementations.Count, 0);
+	}
+
+	public async Task<IReadOnlyList<FeatureVisibilityDto>> GetFeatureVisibilityAsync(CancellationToken cancellationToken = default)
+	{
+		return await this._db.Features.AsNoTracking()
+			.OrderByDescending(feature => feature.DiscordReleaseDate ?? DateOnly.FromDateTime(feature.CreatedAt.UtcDateTime))
+			.ThenByDescending(feature => feature.SortOrder)
+			.ThenBy(feature => feature.Title)
+			.Select(feature => new FeatureVisibilityDto(feature.Id, feature.Title, feature.Description, feature.DiscordReleaseDate, feature.IsActive, feature.IsPublic))
+			.ToListAsync(cancellationToken);
+	}
+
+	public async Task UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, CancellationToken cancellationToken = default)
+	{
+		var cleanTitle = title.Trim();
+		if (string.IsNullOrWhiteSpace(cleanTitle) || cleanTitle.Length > 200)
+			throw new ArgumentException("A feature title of 1–200 characters is required.", nameof(title));
+		if (description?.Length > 5000)
+			throw new ArgumentException("Feature descriptions cannot exceed 5,000 characters.", nameof(description));
+
+		var feature = await this._db.Features.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+			?? throw new KeyNotFoundException("The feature was not found.");
+		feature.Title = cleanTitle;
+		feature.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+		feature.DiscordReleaseDate = discordReleaseDate;
+		feature.UpdatedAt = DateTimeOffset.UtcNow;
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	public async Task SetFeaturePublicAsync(Guid featureId, bool isPublic, CancellationToken cancellationToken = default)
+	{
+		var feature = await this._db.Features.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+			?? throw new KeyNotFoundException("The feature was not found.");
+		feature.IsPublic = isPublic;
+		feature.UpdatedAt = DateTimeOffset.UtcNow;
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	public async Task SetFeatureActiveAsync(Guid featureId, bool isActive, CancellationToken cancellationToken = default)
+	{
+		var feature = await this._db.Features.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+			?? throw new KeyNotFoundException("The feature was not found.");
+		feature.IsActive = isActive;
+		feature.UpdatedAt = DateTimeOffset.UtcNow;
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	public async Task AddPullRequestAsync(Guid implementationId, string url, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default)
+	{
+		if (!GitHubPullRequestClient.TryParsePullRequestUrl(url, out var parsed) || parsed is null)
+			throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/pull/{number} URL.", nameof(url));
+
+		var repositoryOwner = parsed.Owner.ToLowerInvariant();
+		var repositoryName = parsed.Repository.ToLowerInvariant();
+		var duplicate = await this._db.PullRequests.AnyAsync(item => item.ImplementationId == implementationId
+			&& item.RepositoryOwner == repositoryOwner
+			&& item.RepositoryName == repositoryName
+			&& item.Number == parsed.Number, cancellationToken);
+		if (duplicate)
+			return;
+
+		var pullRequest = new TrackedPullRequest
+		{
+			ImplementationId = implementationId,
+			RepositoryOwner = repositoryOwner,
+			RepositoryName = repositoryName,
+			Number = parsed.Number,
+			Url = parsed.Url,
+			State = PullRequestState.Open,
+			IsDraft = true
+		};
+		await this.ApplyGitHubSnapshotAsync(pullRequest, cancellationToken);
+		var feature = await this._writes.RunExclusiveAsync<TrackedFeature?>(async () =>
+		{
+			var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
+				?? throw new KeyNotFoundException("The implementation was not found.");
+			if (implementation.PullRequests.Any(item => item.RepositoryOwner == repositoryOwner
+				&& item.RepositoryName == repositoryName && item.Number == parsed.Number))
+				return null;
+
+			implementation.PullRequests.Add(pullRequest);
+			implementation.ManualTracking = false;
+			implementation.UpdatedByDiscordUserId = actorDiscordUserId;
+			implementation.UpdatedAt = DateTimeOffset.UtcNow;
+
+			var previousStatus = implementation.Status;
+			RecalculateStatus(implementation, previousStatus, "pull-request-added", actorDiscordUserId);
+			AddAudit(implementation, "pull-request-added", "Added a GitHub pull request", null, pullRequest.Url, source, actorDiscordUserId, actorName);
+			await this._db.SaveChangesAsync(cancellationToken);
+			this._writes.RecordWrite();
+			return implementation.Feature;
+		}, cancellationToken);
+
+		if (feature is not null)
+			await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	public async Task RecordReleaseAsync(Guid implementationId, string version, string? releaseUrl, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default)
+	{
+		var cleanVersion = version.Trim();
+		if (string.IsNullOrWhiteSpace(cleanVersion) || cleanVersion.Length > 100)
+			throw new ArgumentException("A release version of 1–100 characters is required.", nameof(version));
+		if (!string.IsNullOrWhiteSpace(releaseUrl)
+			&& (!Uri.TryCreate(releaseUrl, UriKind.Absolute, out var releaseUri)
+				|| !string.Equals(releaseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+			throw new ArgumentException("The release URL must use HTTPS.", nameof(releaseUrl));
+
+		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken) ?? throw new KeyNotFoundException("The implementation was not found.");
+		if (implementation.Status != ImplementationStatus.ReadyForRelease)
+			throw new InvalidOperationException("A release can only be recorded after all tracked pull requests are merged.");
+
+		var previousStatus = implementation.Status;
+		implementation.Releases.Add(new TrackedRelease
+		{
+			Version = cleanVersion,
+			ReleaseUrl = releaseUrl,
+			RecordedByDiscordUserId = actorDiscordUserId
+		});
+		implementation.Status = ImplementationStatus.Released;
+		implementation.UpdatedByDiscordUserId = actorDiscordUserId;
+		implementation.UpdatedAt = DateTimeOffset.UtcNow;
+		AddStatusEvent(implementation, previousStatus, "release-recorded", actorDiscordUserId);
+		AddAudit(implementation, "release-recorded", "Recorded a release", previousStatus.ToString(), $"{cleanVersion} · Released", source, actorDiscordUserId, actorName);
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateFeatureAsync(implementation.Feature.Key, implementation.Feature.Id, cancellationToken);
+	}
+
+	public async Task UpdateNotesAsync(Guid implementationId, string? notes, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default)
+	{
+		if (notes?.Length > 4000)
+			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
+		var implementation = await this._db.Implementations.FirstOrDefaultAsync(item => item.Id == implementationId, cancellationToken)
+			?? throw new KeyNotFoundException("The implementation was not found.");
+		var previousNotes = implementation.Notes;
+		implementation.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+		implementation.UpdatedByDiscordUserId = actorDiscordUserId;
+		implementation.UpdatedAt = DateTimeOffset.UtcNow;
+		if (!string.Equals(previousNotes, implementation.Notes, StringComparison.Ordinal))
+			AddAudit(implementation, "notes-updated", "Updated the private implementation note", previousNotes, implementation.Notes, source, actorDiscordUserId, actorName);
+		await this.SaveChangesAsync(cancellationToken);
+		var feature = await this._db.Features.Where(feature => feature.Id == implementation.FeatureId).Select(item => new { item.Key, item.Id }).FirstAsync(cancellationToken);
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	public async Task SetManualImplementationAsync(Guid implementationId, ImplementationStatus status, string? version, string? commitUrl, long? actorDiscordUserId, string? actorName, string source = "activity", CancellationToken cancellationToken = default)
+	{
+		var feature = await this._writes.CommitAsync(async () =>
+		{
+			var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
+				?? throw new KeyNotFoundException("The implementation was not found.");
+			var cleanVersion = version?.Trim();
+			if (status == ImplementationStatus.Released && string.IsNullOrWhiteSpace(cleanVersion))
+				throw new ArgumentException("Enter a release version when setting the status to Released.", nameof(version));
+			if (cleanVersion?.Length > 100)
+				throw new ArgumentException("Release versions cannot exceed 100 characters.", nameof(version));
+
+			string? normalizedCommitUrl = null;
+			if (!string.IsNullOrWhiteSpace(commitUrl) && !TryParseGitHubCommitUrl(commitUrl, out normalizedCommitUrl))
+				throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/commit/{sha} URL.", nameof(commitUrl));
+
+			var previousStatus = implementation.Status;
+			var previousManualTracking = implementation.ManualTracking;
+			var previousReference = implementation.ReferenceUrl;
+			implementation.ManualTracking = true;
+			if (normalizedCommitUrl is not null)
+				implementation.ReferenceUrl = normalizedCommitUrl;
+			implementation.Status = status;
+			implementation.UpdatedByDiscordUserId = actorDiscordUserId;
+			implementation.UpdatedAt = DateTimeOffset.UtcNow;
+
+			if (status == ImplementationStatus.Released)
+			{
+				var latestRelease = implementation.Releases.OrderByDescending(release => release.ReleasedAt).FirstOrDefault();
+				if (latestRelease is null || !string.Equals(latestRelease.Version, cleanVersion, StringComparison.OrdinalIgnoreCase))
+					implementation.Releases.Add(new TrackedRelease { Version = cleanVersion!, RecordedByDiscordUserId = actorDiscordUserId });
+			}
+
+			if (previousStatus != status)
+				AddStatusEvent(implementation, previousStatus, "manual-status", actorDiscordUserId);
+			if (previousManualTracking != implementation.ManualTracking)
+				AddAudit(implementation, "tracking-mode-changed", "Switched to manual status tracking", previousManualTracking ? "Manual" : "GitHub PR automation", "Manual", source, actorDiscordUserId, actorName);
+			if (previousStatus != status || status == ImplementationStatus.Released)
+				AddAudit(implementation, "manual-status", "Manually updated implementation status", previousStatus.ToString(), status == ImplementationStatus.Released ? $"{cleanVersion} · Released" : status.ToString(), source, actorDiscordUserId, actorName);
+			if (!string.Equals(previousReference, implementation.ReferenceUrl, StringComparison.Ordinal))
+				AddAudit(implementation, "commit-reference-updated", "Updated commit reference", previousReference, implementation.ReferenceUrl, source, actorDiscordUserId, actorName);
+
+			await this._db.SaveChangesAsync(cancellationToken);
+			return implementation.Feature;
+		}, cancellationToken);
+
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	public async Task<IReadOnlyList<ImplementationAuditDto>> GetImplementationAuditAsync(Guid implementationId, CancellationToken cancellationToken = default)
+	{
+		var entries = await this._db.AuditEntries.AsNoTracking()
+			.Where(entry => entry.ImplementationId == implementationId)
+			.OrderByDescending(entry => entry.OccurredAt)
+			.ThenByDescending(entry => entry.Id)
+			.Take(100)
+			.Select(entry => new { entry.EventType, entry.Summary, entry.PreviousValue, entry.NewValue, entry.Source, entry.ActorDiscordUserId, entry.ActorName, entry.OccurredAt })
+			.ToListAsync(cancellationToken);
+		return [.. entries.Select(entry => new ImplementationAuditDto(entry.EventType, entry.Summary, entry.PreviousValue, entry.NewValue, entry.Source, entry.ActorDiscordUserId?.ToString(CultureInfo.InvariantCulture), entry.ActorName, entry.OccurredAt))];
+	}
+
+	internal async Task<int> PollOpenPullRequestsAsync(TimeSpan pollInterval, CancellationToken cancellationToken)
+	{
+		var revision = this._writes.Revision;
+		var now = DateTimeOffset.UtcNow;
+		var dueBefore = now - pollInterval;
+		var duePullRequests = this._db.PullRequests
+			.Include(item => item.Implementation).ThenInclude(item => item.Feature)
+			.Include(item => item.Implementation).ThenInclude(item => item.PullRequests)
+			.Include(item => item.Implementation).ThenInclude(item => item.Releases)
+			.Where(item => item.State == PullRequestState.Open
+				&& !item.Implementation.ManualTracking
+				&& ((item.NextCheckAt != null && item.NextCheckAt <= now)
+					|| (item.NextCheckAt == null && (item.LastCheckedAt == null || item.LastCheckedAt <= dueBefore)))
+				&& item.Implementation.Status != ImplementationStatus.Released);
+		var pullRequests = await duePullRequests
+			.OrderBy(item => item.LastCheckedAt)
+			.Take(100)
+			.ToListAsync(cancellationToken);
+		if (pullRequests.Count == 0)
+			return 0;
+
+		var results = new Dictionary<Guid, PullRequestFetchResult>(pullRequests.Count);
+		foreach (var pullRequest in pullRequests)
+			results.Add(pullRequest.Id, await this._gitHub.FetchAsync(pullRequest, cancellationToken));
+
+		var changed = 0;
+		var updatedFeatureIds = new HashSet<Guid>();
+		await this._writes.RunExclusiveAsync(async () =>
+		{
+			if (revision != this._writes.Revision)
+			{
+				// This worker owns its DbContext. Reload the fetched PRs against the
+				// current tracking mode, status, and release cycle before applying results.
+				this._db.ChangeTracker.Clear();
+				var polledIds = results.Keys.ToArray();
+				pullRequests = await duePullRequests
+					.Where(item => polledIds.Contains(item.Id))
+					.OrderBy(item => item.LastCheckedAt)
+					.ToListAsync(cancellationToken);
+			}
+
+			if (pullRequests.Count == 0)
+				return;
+
+			changed = ApplyPollResults(pullRequests, results, updatedFeatureIds, pollInterval);
+			await this._db.SaveChangesAsync(cancellationToken);
+			this._writes.RecordWrite();
+		}, cancellationToken);
+
+		foreach (var feature in pullRequests.Select(pullRequest => pullRequest.Implementation.Feature).Where(feature => updatedFeatureIds.Contains(feature.Id)).DistinctBy(feature => feature.Id))
+			await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+		return changed;
+	}
+
+	private static int ApplyPollResults(IReadOnlyList<TrackedPullRequest> pullRequests, IReadOnlyDictionary<Guid, PullRequestFetchResult> results, HashSet<Guid> updatedFeatureIds, TimeSpan pollInterval)
+	{
+		var changed = 0;
+		foreach (var pullRequest in pullRequests)
+		{
+			var implementation = pullRequest.Implementation;
+			var previousStatus = implementation.Status;
+			var previousPullRequestState = pullRequest.State;
+			var previousDraft = pullRequest.IsDraft;
+			var snapshotChanged = false;
+			var result = results[pullRequest.Id];
+			pullRequest.LastCheckedAt = result.CheckedAt;
+			pullRequest.NextCheckAt = result.RetryAfter is { } retryAfter && retryAfter > pollInterval
+				? result.CheckedAt.Add(retryAfter)
+				: null;
+			if (result.Snapshot is not null)
+			{
+				var snapshot = result.Snapshot;
+				snapshotChanged = pullRequest.State != snapshot.State
+					|| pullRequest.IsDraft != snapshot.IsDraft
+					|| !string.Equals(pullRequest.Title, snapshot.Title, StringComparison.Ordinal)
+					|| pullRequest.MergedAt != snapshot.MergedAt
+					|| (!string.IsNullOrWhiteSpace(snapshot.Url) && !string.Equals(pullRequest.Url, snapshot.Url, StringComparison.Ordinal));
+				pullRequest.State = snapshot.State;
+				pullRequest.IsDraft = snapshot.IsDraft;
+				pullRequest.Title = snapshot.Title;
+				pullRequest.MergedAt = snapshot.MergedAt;
+				pullRequest.ClosedAt = snapshot.ClosedAt;
+				if (!string.IsNullOrWhiteSpace(snapshot.Url))
+					pullRequest.Url = snapshot.Url;
+				if (snapshotChanged)
+				{
+					changed++;
+					updatedFeatureIds.Add(implementation.Feature.Id);
+				}
+			}
+
+			RecalculateStatus(implementation, previousStatus, "github-poll", null);
+			if (implementation.Status != previousStatus || snapshotChanged)
+			{
+				updatedFeatureIds.Add(implementation.Feature.Id);
+				AddAudit(implementation, "github-pull-request-updated", implementation.Status != previousStatus ? "GitHub automation changed implementation status" : "GitHub updated the pull request", $"{previousPullRequestState}{(previousDraft ? " · Draft" : string.Empty)} · {previousStatus}", $"{pullRequest.State}{(pullRequest.IsDraft ? " · Draft" : string.Empty)} · {implementation.Status}", "github", null, "GitHub automation");
+			}
+		}
+
+		return changed;
+	}
+
+	private async Task<FeatureImplementation?> LoadImplementationAsync(Guid implementationId, CancellationToken cancellationToken)
+		=> await this._db.Implementations
+			.Include(item => item.Feature)
+			.Include(item => item.PullRequests)
+			.Include(item => item.Releases)
+			.FirstOrDefaultAsync(item => item.Id == implementationId, cancellationToken);
+
+	private async Task ApplyGitHubSnapshotAsync(TrackedPullRequest pullRequest, CancellationToken cancellationToken)
+	{
+		var result = await this._gitHub.FetchAsync(pullRequest, cancellationToken);
+		pullRequest.LastCheckedAt = result.CheckedAt;
+		if (result.Snapshot is { } snapshot)
+		{
+			pullRequest.Title = snapshot.Title;
+			pullRequest.State = snapshot.State;
+			pullRequest.IsDraft = snapshot.IsDraft;
+			pullRequest.MergedAt = snapshot.MergedAt;
+			pullRequest.ClosedAt = snapshot.ClosedAt;
+			if (!string.IsNullOrWhiteSpace(snapshot.Url))
+				pullRequest.Url = snapshot.Url;
+		}
+	}
+
+	private static void RecalculateStatus(FeatureImplementation implementation, ImplementationStatus previousStatus, string source, long? actorDiscordUserId)
+	{
+		var latestRelease = implementation.Releases.OrderByDescending(release => release.ReleasedAt).FirstOrDefault();
+		var cyclePullRequests = implementation.PullRequests
+			.Where(pullRequest => latestRelease is null || pullRequest.CreatedAt > latestRelease.ReleasedAt)
+			.ToList();
+		var openPullRequests = cyclePullRequests.Where(pullRequest => pullRequest.State == PullRequestState.Open).ToList();
+		var mergedPullRequests = cyclePullRequests.Where(pullRequest => pullRequest.State == PullRequestState.Merged).ToList();
+
+		implementation.Status = latestRelease is not null && cyclePullRequests.Count == 0
+			? ImplementationStatus.Released
+			: cyclePullRequests.Count == 0
+				? ImplementationStatus.NotStarted
+				: openPullRequests.Any(pullRequest => pullRequest.IsDraft)
+					? ImplementationStatus.InProgress
+					: openPullRequests.Count > 0
+						? ImplementationStatus.InReview
+						: mergedPullRequests.Count == cyclePullRequests.Count
+							? ImplementationStatus.ReadyForRelease
+							: ImplementationStatus.NotStarted;
+
+		implementation.UpdatedAt = DateTimeOffset.UtcNow;
+		if (implementation.Status != previousStatus)
+			AddStatusEvent(implementation, previousStatus, source, actorDiscordUserId);
+	}
+
+	private static void AddStatusEvent(FeatureImplementation implementation, ImplementationStatus previousStatus, string source, long? actorDiscordUserId)
+		=> implementation.StatusEvents.Add(new ImplementationStatusEvent
+		{
+			PreviousStatus = previousStatus,
+			NewStatus = implementation.Status,
+			Source = source,
+			ActorDiscordUserId = actorDiscordUserId
+		});
+
+	private static string GetStatusLabel(ImplementationStatus status)
+		=> status switch
+		{
+			ImplementationStatus.NotStarted => "Not Started",
+			ImplementationStatus.InProgress => "In Progress",
+			ImplementationStatus.InReview => "In Review",
+			ImplementationStatus.ReadyForRelease => "Ready For Release",
+			ImplementationStatus.Released => "Released",
+			_ => status.ToString()
+		};
+
+	private static string? BuildPublicPageUrl(string? publicHost, string featureKey)
+	{
+		if (string.IsNullOrWhiteSpace(publicHost) || Uri.CheckHostName(publicHost) == UriHostNameType.Unknown)
+			return null;
+
+		var pageUri = new UriBuilder(Uri.UriSchemeHttps, publicHost)
+		{
+			Path = $"/features/{Uri.EscapeDataString(featureKey)}",
+			Query = string.Empty,
+			Fragment = string.Empty
+		};
+		return pageUri.Uri.ToString();
+	}
+
+	public async Task<TrackedLibrary?> GetLibraryForImplementationAsync(Guid implementationId, CancellationToken cancellationToken = default)
+		=> await this._db.Implementations.AsNoTracking().Where(item => item.Id == implementationId).Select(item => item.Library).FirstOrDefaultAsync(cancellationToken);
+
+	public static bool TryParseGitHubCommitUrl(string? value, out string? normalizedUrl)
+	{
+		normalizedUrl = null;
+		if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
+			|| !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+			|| !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+			return false;
+
+		var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+		if (segments.Length != 4
+			|| !string.Equals(segments[2], "commit", StringComparison.OrdinalIgnoreCase)
+			|| segments[0].Length > 100
+			|| segments[1].Length > 100
+			|| segments[3].Length is < 7 or > 40
+			|| !segments[3].All(Uri.IsHexDigit))
+			return false;
+
+		normalizedUrl = $"https://github.com/{segments[0]}/{segments[1].Replace(".git", string.Empty, StringComparison.OrdinalIgnoreCase)}/commit/{segments[3]}";
+		return true;
+	}
+
+	private static void AddAudit(FeatureImplementation implementation, string eventType, string summary, string? previousValue, string? newValue, string source, long? actorDiscordUserId, string? actorName)
+		=> implementation.AuditEntries.Add(new ImplementationAuditEntry
+		{
+			EventType = eventType,
+			Summary = summary,
+			PreviousValue = previousValue,
+			NewValue = newValue,
+			Source = source,
+			ActorDiscordUserId = actorDiscordUserId,
+			ActorName = actorName
+		});
+
+	private async Task<T?> TryReadCacheAsync<T>(string key, CancellationToken cancellationToken)
+	{
+		try
+		{
+			var value = await this._cache.GetStringAsync(key, cancellationToken);
+			return value is null ? default : JsonSerializer.Deserialize<T>(value, s_cacheOptions);
+		}
+		catch (Exception ex)
+		{
+			this._logger.LogDebug(ex, "Tracker read cache is unavailable for {CacheKey}; using PostgreSQL.", key);
+			return default;
+		}
+	}
+
+	private async Task TryWriteCacheAsync<T>(string key, T value, long revision, CancellationToken cancellationToken)
+	{
+		try
+		{
+			var payload = JsonSerializer.Serialize(value, s_cacheOptions);
+			await this._writes.RunExclusiveAsync(async () =>
+			{
+				if (revision == this._writes.Revision)
+					await this._cache.SetStringAsync(key, payload, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = s_cacheLifetime }, cancellationToken);
+			}, cancellationToken);
+		}
+		catch (Exception ex)
+		{
+			this._logger.LogDebug(ex, "Tracker read cache is unavailable for {CacheKey}; continuing without Redis.", key);
+		}
+	}
+
+	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v2";
+
+	internal async Task InvalidateFeatureAsync(string featureKey, Guid featureId, CancellationToken cancellationToken)
+	{
+		string[] cacheKeys =
+		[
+			"tracker:features:all:v2", "tracker:features:public:v2",
+			"tracker:pending-work:all:v1", "tracker:pending-work:public:v1",
+			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v3",
+			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: true),
+			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: false),
+			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: true),
+			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: false),
+			GetFeatureDetailsCacheKey(featureId.ToString("N"), includeUnpublished: true),
+			GetFeatureDetailsCacheKey(featureId.ToString("N"), includeUnpublished: false)
+		];
+		foreach (var key in cacheKeys)
+		{
+			try
+			{
+				await this._cache.RemoveAsync(key, cancellationToken);
+			}
+			catch (Exception ex)
+			{
+				this._logger.LogDebug(ex, "Tracker read cache invalidation failed for {CacheKey}.", key);
+			}
+		}
+		this._updates.Publish();
+	}
+
+	private async Task InvalidateAllFeaturesAsync(CancellationToken cancellationToken)
+	{
+		var features = await this._db.Features.AsNoTracking().Select(feature => new { feature.Key, feature.Id }).ToListAsync(cancellationToken);
+		foreach (var feature in features)
+			await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	[GeneratedRegex("[^a-z0-9.+-]+")]
+	private static partial Regex CleanNameRegex();
+	[GeneratedRegex("[^a-z0-9.+-]+")]
+	private static partial Regex CleanTitleREgex();
+}
+
+public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount);
+public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic);
+public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status);
+public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries);
+public sealed record StatusCountDto(string Name, int Count);
+public sealed record LanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
+public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, IReadOnlyList<PullRequestDto> PullRequests);
+public sealed record LibraryCreationResult(string Name, string Language, string RepositoryUrl, int FeatureCount);
+public sealed record TrackedLibraryOptionDto(string Key, string Name);
+public sealed record LibraryRemovalResult(string Name, int FeatureCount);
+public sealed record LibraryRepositoryUpdateResult(string Name, string? RepositoryUrl, int FeatureCount, bool Changed);
+public sealed record ImplementationAuditDto(string EventType, string Summary, string? PreviousValue, string? NewValue, string Source, string? ActorDiscordUserId, string? ActorName, DateTimeOffset OccurredAt, string? ActorAvatarUrl = null);
+public sealed record ReleaseDto(string Version, string? Url, DateTimeOffset ReleasedAt);
+public sealed record PullRequestDto(string Url, string? Title, PullRequestState State, bool IsDraft, DateTimeOffset? MergedAt);

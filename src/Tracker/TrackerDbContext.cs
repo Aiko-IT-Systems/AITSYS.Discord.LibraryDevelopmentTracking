@@ -1,0 +1,84 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using Microsoft.EntityFrameworkCore;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options) : DbContext(options)
+{
+	public DbSet<TrackedFeature> Features => this.Set<TrackedFeature>();
+	public DbSet<TrackedLibrary> Libraries => this.Set<TrackedLibrary>();
+	public DbSet<FeatureImplementation> Implementations => this.Set<FeatureImplementation>();
+	public DbSet<TrackedPullRequest> PullRequests => this.Set<TrackedPullRequest>();
+	public DbSet<TrackedRelease> Releases => this.Set<TrackedRelease>();
+	public DbSet<ImplementationStatusEvent> StatusEvents => this.Set<ImplementationStatusEvent>();
+	public DbSet<ImplementationAuditEntry> AuditEntries => this.Set<ImplementationAuditEntry>();
+
+	protected override void OnModelCreating(ModelBuilder modelBuilder)
+	{
+		var features = modelBuilder.Entity<TrackedFeature>();
+		features.HasKey(entity => entity.Id);
+		features.HasIndex(entity => entity.Key).IsUnique();
+		features.HasIndex(entity => entity.ExternalReference).IsUnique().HasFilter("\"ExternalReference\" IS NOT NULL");
+		features.Property(entity => entity.Key).HasMaxLength(120).IsRequired();
+		features.Property(entity => entity.Title).HasMaxLength(200).IsRequired();
+		features.Property(entity => entity.Category).HasMaxLength(120);
+		features.Property(entity => entity.DiscordReleaseDate).HasColumnType("date");
+		features.Property(entity => entity.ExternalReference).HasMaxLength(200);
+
+		var libraries = modelBuilder.Entity<TrackedLibrary>();
+		libraries.HasKey(entity => entity.Id);
+		libraries.HasIndex(entity => entity.Key).IsUnique();
+		libraries.Property(entity => entity.Key).HasMaxLength(120).IsRequired();
+		libraries.Property(entity => entity.Name).HasMaxLength(160).IsRequired();
+		libraries.Property(entity => entity.Language).HasMaxLength(80).IsRequired();
+		libraries.Property(entity => entity.DiscordRoleId).HasMaxLength(24);
+
+		var implementations = modelBuilder.Entity<FeatureImplementation>();
+		implementations.HasKey(entity => entity.Id);
+		implementations.HasIndex(entity => new { entity.FeatureId, entity.LibraryId }).IsUnique();
+		implementations.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(32);
+		implementations.Property(entity => entity.ReferenceUrl).HasMaxLength(500);
+		implementations.HasIndex(entity => new { entity.ManualTracking, entity.Status });
+		implementations.HasOne(entity => entity.Feature).WithMany(entity => entity.Implementations).HasForeignKey(entity => entity.FeatureId).OnDelete(DeleteBehavior.Cascade);
+		implementations.HasOne(entity => entity.Library).WithMany(entity => entity.Implementations).HasForeignKey(entity => entity.LibraryId).OnDelete(DeleteBehavior.Restrict);
+
+		var pullRequests = modelBuilder.Entity<TrackedPullRequest>();
+		pullRequests.HasKey(entity => entity.Id);
+		pullRequests.HasIndex(entity => new { entity.ImplementationId, entity.RepositoryOwner, entity.RepositoryName, entity.Number }).IsUnique();
+		pullRequests.HasIndex(entity => new { entity.State, entity.LastCheckedAt });
+		pullRequests.HasIndex(entity => new { entity.State, entity.NextCheckAt });
+		pullRequests.Property(entity => entity.RepositoryOwner).HasMaxLength(100).IsRequired();
+		pullRequests.Property(entity => entity.RepositoryName).HasMaxLength(100).IsRequired();
+		pullRequests.Property(entity => entity.Url).HasMaxLength(500).IsRequired();
+		pullRequests.Property(entity => entity.Title).HasMaxLength(500);
+		pullRequests.Property(entity => entity.State).HasConversion<string>().HasMaxLength(24);
+		pullRequests.HasOne(entity => entity.Implementation).WithMany(entity => entity.PullRequests).HasForeignKey(entity => entity.ImplementationId).OnDelete(DeleteBehavior.Cascade);
+
+		var releases = modelBuilder.Entity<TrackedRelease>();
+		releases.HasKey(entity => entity.Id);
+		releases.HasIndex(entity => new { entity.ImplementationId, entity.ReleasedAt });
+		releases.Property(entity => entity.Version).HasMaxLength(100).IsRequired();
+		releases.Property(entity => entity.ReleaseUrl).HasMaxLength(500);
+		releases.HasOne(entity => entity.Implementation).WithMany(entity => entity.Releases).HasForeignKey(entity => entity.ImplementationId).OnDelete(DeleteBehavior.Cascade);
+
+		var events = modelBuilder.Entity<ImplementationStatusEvent>();
+		events.HasKey(entity => entity.Id);
+		events.HasIndex(entity => new { entity.ImplementationId, entity.OccurredAt });
+		events.Property(entity => entity.PreviousStatus).HasConversion<string>().HasMaxLength(32);
+		events.Property(entity => entity.NewStatus).HasConversion<string>().HasMaxLength(32);
+		events.Property(entity => entity.Source).HasMaxLength(40).IsRequired();
+		events.HasOne(entity => entity.Implementation).WithMany(entity => entity.StatusEvents).HasForeignKey(entity => entity.ImplementationId).OnDelete(DeleteBehavior.Cascade);
+
+		var audit = modelBuilder.Entity<ImplementationAuditEntry>();
+		audit.HasKey(entity => entity.Id);
+		audit.HasIndex(entity => new { entity.ImplementationId, entity.OccurredAt });
+		audit.Property(entity => entity.EventType).HasMaxLength(40).IsRequired();
+		audit.Property(entity => entity.Summary).HasMaxLength(300).IsRequired();
+		audit.Property(entity => entity.Source).HasMaxLength(40).IsRequired();
+		audit.Property(entity => entity.ActorName).HasMaxLength(100);
+		audit.HasOne(entity => entity.Implementation).WithMany(entity => entity.AuditEntries).HasForeignKey(entity => entity.ImplementationId).OnDelete(DeleteBehavior.Cascade);
+	}
+}

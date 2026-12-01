@@ -209,6 +209,15 @@ export async function openActivityLink(url: string) {
 	await discordSdk.commands.openExternalLink({ url });
 }
 
+/** Opens Discord's anchored profile popout for a user in Activity history. */
+export async function openActivityUserPopout(userId: string, x: number, y: number) {
+	const config = await getAuthConfig();
+	if (config.localDevActive || !config.activityRequired)
+		throw new Error("User popouts are only available inside the Discord Activity.");
+	const discordSdk = await getDiscordSdk(config.appId);
+	return discordSdk.commands.openUserPopout({ user_id: userId, x, y });
+}
+
 /** Opens Discord's native share-moment dialog for an uploaded Activity image. */
 export async function openActivityShareMoment(mediaUrl: string) {
 	const config = await getAuthConfig();
