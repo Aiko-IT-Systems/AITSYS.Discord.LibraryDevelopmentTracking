@@ -386,10 +386,13 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var repositoryName = parsed.Repository.ToLowerInvariant();
 		var currentPullRequest = await this._db.PullRequests.AsNoTracking()
 			.Where(item => item.ImplementationId == implementationId)
-			.Select(item => new { item.RepositoryOwner, item.RepositoryName, item.Number })
+			.Select(item => new { item.RepositoryOwner, item.RepositoryName, item.Number, item.Implementation.ManualTracking })
 			.FirstOrDefaultAsync(cancellationToken);
-		if (currentPullRequest is not null && currentPullRequest.RepositoryOwner == repositoryOwner
-			&& currentPullRequest.RepositoryName == repositoryName && currentPullRequest.Number == parsed.Number)
+		var matchesCurrentPullRequest = currentPullRequest is not null
+			&& currentPullRequest.RepositoryOwner == repositoryOwner
+			&& currentPullRequest.RepositoryName == repositoryName
+			&& currentPullRequest.Number == parsed.Number;
+		if (matchesCurrentPullRequest && !currentPullRequest!.ManualTracking)
 			return;
 
 		var pullRequest = new TrackedPullRequest
@@ -402,20 +405,50 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			State = PullRequestState.Open,
 			IsDraft = true
 		};
-		await this.ApplyGitHubSnapshotAsync(pullRequest, cancellationToken);
+		var hasGitHubSnapshot = await this.ApplyGitHubSnapshotAsync(pullRequest, cancellationToken);
 		var feature = await this._writes.RunExclusiveAsync<TrackedFeature?>(async () =>
 		{
 			var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
 				?? throw new KeyNotFoundException("The implementation was not found.");
 			var existingPullRequest = implementation.PullRequest;
-			if (existingPullRequest is not null && existingPullRequest.RepositoryOwner == repositoryOwner
-				&& existingPullRequest.RepositoryName == repositoryName && existingPullRequest.Number == parsed.Number)
+			var samePullRequest = existingPullRequest is not null
+				&& existingPullRequest.RepositoryOwner == repositoryOwner
+				&& existingPullRequest.RepositoryName == repositoryName
+				&& existingPullRequest.Number == parsed.Number;
+			if (samePullRequest && !implementation.ManualTracking)
 				return null;
 
 			var previousUrl = existingPullRequest?.Url;
+			var previousStatus = implementation.Status;
+			string eventType;
+			string summary;
+			string? previousValue;
+			string? newValue;
 			if (existingPullRequest is null)
 			{
-				implementation.PullRequest = pullRequest;
+				this._db.PullRequests.Add(pullRequest);
+				eventType = "pull-request-added";
+				summary = "Added a GitHub pull request";
+				previousValue = null;
+				newValue = pullRequest.Url;
+			}
+			else if (samePullRequest)
+			{
+				if (hasGitHubSnapshot)
+				{
+					existingPullRequest.Url = pullRequest.Url;
+					existingPullRequest.Title = pullRequest.Title;
+					existingPullRequest.State = pullRequest.State;
+					existingPullRequest.IsDraft = pullRequest.IsDraft;
+					existingPullRequest.LastCheckedAt = pullRequest.LastCheckedAt;
+					existingPullRequest.NextCheckAt = pullRequest.NextCheckAt;
+					existingPullRequest.MergedAt = pullRequest.MergedAt;
+					existingPullRequest.ClosedAt = pullRequest.ClosedAt;
+				}
+				eventType = "tracking-mode-changed";
+				summary = "Switched to GitHub PR automation";
+				previousValue = "Manual";
+				newValue = "GitHub PR automation";
 			}
 			else
 			{
@@ -431,18 +464,17 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				existingPullRequest.MergedAt = pullRequest.MergedAt;
 				existingPullRequest.ClosedAt = pullRequest.ClosedAt;
 				existingPullRequest.CreatedAt = pullRequest.CreatedAt;
+				eventType = "pull-request-replaced";
+				summary = "Replaced the tracked GitHub pull request";
+				previousValue = previousUrl;
+				newValue = pullRequest.Url;
 			}
 			implementation.ManualTracking = false;
 			implementation.UpdatedByDiscordUserId = actorDiscordUserId;
 			implementation.UpdatedAt = DateTimeOffset.UtcNow;
 
-			var previousStatus = implementation.Status;
-			var eventType = existingPullRequest is null ? "pull-request-added" : "pull-request-replaced";
 			RecalculateStatus(implementation, previousStatus, eventType, actorDiscordUserId);
-			AddAudit(implementation,
-				eventType,
-				existingPullRequest is null ? "Added a GitHub pull request" : "Replaced the tracked GitHub pull request",
-				previousUrl, pullRequest.Url, source, actorDiscordUserId, actorName);
+			AddAudit(implementation, eventType, summary, previousValue, newValue, source, actorDiscordUserId, actorName);
 			await this._db.SaveChangesAsync(cancellationToken);
 			this._writes.RecordWrite();
 			return implementation.Feature;
@@ -462,25 +494,31 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				|| !string.Equals(releaseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
 			throw new ArgumentException("The release URL must use HTTPS.", nameof(releaseUrl));
 
-		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken) ?? throw new KeyNotFoundException("The implementation was not found.");
-		if (implementation.Status != ImplementationStatus.ReadyForRelease)
-			throw new InvalidOperationException("A release can only be recorded after all tracked pull requests are merged.");
-
-		var previousStatus = implementation.Status;
-		this._db.Releases.Add(new TrackedRelease
+		var feature = await this._writes.CommitAsync(async () =>
 		{
-			ImplementationId = implementation.Id,
-			Version = cleanVersion,
-			ReleaseUrl = releaseUrl,
-			RecordedByDiscordUserId = actorDiscordUserId
-		});
-		implementation.Status = ImplementationStatus.Released;
-		implementation.UpdatedByDiscordUserId = actorDiscordUserId;
-		implementation.UpdatedAt = DateTimeOffset.UtcNow;
-		AddStatusEvent(implementation, previousStatus, "release-recorded", actorDiscordUserId);
-		AddAudit(implementation, "release-recorded", "Recorded a release", previousStatus.ToString(), $"{cleanVersion} · Released", source, actorDiscordUserId, actorName);
-		await this.SaveChangesAsync(cancellationToken);
-		await this.InvalidateFeatureAsync(implementation.Feature.Key, implementation.Feature.Id, cancellationToken);
+			var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
+				?? throw new KeyNotFoundException("The implementation was not found.");
+			if (implementation.Status != ImplementationStatus.ReadyForRelease)
+				throw new InvalidOperationException("A release can only be recorded after all tracked pull requests are merged.");
+
+			var previousStatus = implementation.Status;
+			this._db.Releases.Add(new TrackedRelease
+			{
+				ImplementationId = implementation.Id,
+				Version = cleanVersion,
+				ReleaseUrl = releaseUrl,
+				RecordedByDiscordUserId = actorDiscordUserId
+			});
+			implementation.Status = ImplementationStatus.Released;
+			implementation.UpdatedByDiscordUserId = actorDiscordUserId;
+			implementation.UpdatedAt = DateTimeOffset.UtcNow;
+			AddStatusEvent(implementation, previousStatus, "release-recorded", actorDiscordUserId);
+			AddAudit(implementation, "release-recorded", "Recorded a release", previousStatus.ToString(), $"{cleanVersion} · Released", source, actorDiscordUserId, actorName);
+			await this._db.SaveChangesAsync(cancellationToken);
+			return implementation.Feature;
+		}, cancellationToken);
+
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
 	}
 
 	public async Task UpdateNotesAsync(Guid implementationId, string? notes, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default)
@@ -520,8 +558,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			var previousManualTracking = implementation.ManualTracking;
 			var previousReference = implementation.ReferenceUrl;
 			implementation.ManualTracking = true;
-			if (normalizedCommitUrl is not null)
-				implementation.ReferenceUrl = normalizedCommitUrl;
+			implementation.ReferenceUrl = normalizedCommitUrl;
 			implementation.Status = status;
 			implementation.UpdatedByDiscordUserId = actorDiscordUserId;
 			implementation.UpdatedAt = DateTimeOffset.UtcNow;
@@ -670,20 +707,21 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.Include(item => item.Releases)
 			.FirstOrDefaultAsync(item => item.Id == implementationId, cancellationToken);
 
-	private async Task ApplyGitHubSnapshotAsync(TrackedPullRequest pullRequest, CancellationToken cancellationToken)
+	private async Task<bool> ApplyGitHubSnapshotAsync(TrackedPullRequest pullRequest, CancellationToken cancellationToken)
 	{
 		var result = await this._gitHub.FetchAsync(pullRequest, cancellationToken);
 		pullRequest.LastCheckedAt = result.CheckedAt;
-		if (result.Snapshot is { } snapshot)
-		{
-			pullRequest.Title = snapshot.Title;
-			pullRequest.State = snapshot.State;
-			pullRequest.IsDraft = snapshot.IsDraft;
-			pullRequest.MergedAt = snapshot.MergedAt;
-			pullRequest.ClosedAt = snapshot.ClosedAt;
-			if (!string.IsNullOrWhiteSpace(snapshot.Url))
-				pullRequest.Url = snapshot.Url;
-		}
+		if (result.Snapshot is not { } snapshot)
+			return false;
+
+		pullRequest.Title = snapshot.Title;
+		pullRequest.State = snapshot.State;
+		pullRequest.IsDraft = snapshot.IsDraft;
+		pullRequest.MergedAt = snapshot.MergedAt;
+		pullRequest.ClosedAt = snapshot.ClosedAt;
+		if (!string.IsNullOrWhiteSpace(snapshot.Url))
+			pullRequest.Url = snapshot.Url;
+		return true;
 	}
 
 	private static void RecalculateStatus(FeatureImplementation implementation, ImplementationStatus previousStatus, string source, long? actorDiscordUserId)
