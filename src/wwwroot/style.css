@@ -1181,18 +1181,15 @@ button {
 }
 
 .self-actor {
-	justify-self: start;
-	display: inline-flex;
-	align-items: center;
-	gap: 7px;
-	max-width: 100%;
-	border: 1px solid var(--border-subtle, #3f4147);
-	border-radius: 999px;
-	padding: 4px 4px 4px 4px;
-	background: var(--background-secondary, #2b2d31);
-	color: var(--text-default, #dbdee1);
-	font: inherit;
-	font-size: 11px;
+	display: grid;
+	width: 36px;
+	height: 36px;
+	flex: 0 0 36px;
+	place-items: center;
+	border: 0;
+	border-radius: 50%;
+	padding: 0;
+	background: transparent;
 	cursor: pointer;
 }
 
@@ -1212,7 +1209,12 @@ button {
 	cursor: pointer;
 }
 
-.self-actor:hover, .audit-actor:hover {
+.self-actor:hover {
+	outline: 2px solid var(--text-link, #00a8fc);
+	outline-offset: 2px;
+}
+
+.audit-actor:hover {
 	color: var(--text-link, #00a8fc);
 	border-color: currentColor;
 }
