@@ -467,8 +467,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			throw new InvalidOperationException("A release can only be recorded after all tracked pull requests are merged.");
 
 		var previousStatus = implementation.Status;
-		implementation.Releases.Add(new TrackedRelease
+		this._db.Releases.Add(new TrackedRelease
 		{
+			ImplementationId = implementation.Id,
 			Version = cleanVersion,
 			ReleaseUrl = releaseUrl,
 			RecordedByDiscordUserId = actorDiscordUserId
@@ -529,7 +530,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			{
 				var latestRelease = implementation.Releases.OrderByDescending(release => release.ReleasedAt).FirstOrDefault();
 				if (latestRelease is null || !string.Equals(latestRelease.Version, cleanVersion, StringComparison.OrdinalIgnoreCase))
-					implementation.Releases.Add(new TrackedRelease { Version = cleanVersion!, RecordedByDiscordUserId = actorDiscordUserId });
+					this._db.Releases.Add(new TrackedRelease { ImplementationId = implementation.Id, Version = cleanVersion!, RecordedByDiscordUserId = actorDiscordUserId });
 			}
 
 			if (previousStatus != status)
