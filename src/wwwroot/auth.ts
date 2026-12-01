@@ -110,7 +110,9 @@ export function getAuthConfig() {
  */
 export async function getSession() {
 	try {
-		return await fetchJson<SessionResponse>(buildSessionUrl());
+		return await fetchJson<SessionResponse>(buildSessionUrl(), {
+			cache: "no-store",
+		});
 	} catch (error) {
 		if (error instanceof HttpError && error.status === 401) {
 			return null;

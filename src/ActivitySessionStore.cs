@@ -93,6 +93,19 @@ internal sealed class ActivitySessionStore
 		}
 	}
 
+	public ActivitySession? UpdateLibraryRoles(string sessionId, string type, string[]? libraries)
+	{
+		lock (this._gate)
+		{
+			if (!this._sessions.TryGetValue(sessionId, out var session))
+				return null;
+
+			var updated = session with { Type = type, Libraries = libraries?.ToArray() };
+			this._sessions[sessionId] = updated;
+			return updated;
+		}
+	}
+
 	private void PruneExpiredUnsafe(DateTimeOffset now)
 	{
 		foreach (var key in this._sessions.Where(x => x.Value.ExpiresAt <= now).Select(x => x.Key).ToList())

@@ -388,6 +388,10 @@ public sealed class DiscordBot
 
 		this.WebApplication.MapGet("/api/auth/session", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, CancellationToken cancellationToken) =>
 		{
+			context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
+			context.Response.Headers.Pragma = "no-cache";
+			context.Response.Headers.Expires = "0";
+
 			if (auth.IsLocalDevAllowed(context.Request))
 				return Results.Json(BuildLocalDevSession());
 
@@ -425,7 +429,9 @@ public sealed class DiscordBot
 				}
 
 				var refreshedRoles = await auth.RefreshLibraryRolesAsync(session, cancellationToken);
-				return Results.Json(session.ToResponse(refreshedAuthorization, refreshedRoles.Type, refreshedRoles.Libraries));
+				var updatedSession = sessions.UpdateLibraryRoles(session.SessionId, refreshedRoles.Type, refreshedRoles.Libraries);
+				return Results.Json(updatedSession?.ToResponse(refreshedAuthorization)
+					?? session.ToResponse(refreshedAuthorization, refreshedRoles.Type, refreshedRoles.Libraries));
 			}
 
 			return session is null
