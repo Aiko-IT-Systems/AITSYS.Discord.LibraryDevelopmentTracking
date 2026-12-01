@@ -93,12 +93,12 @@ export class HttpError extends Error {
  */
 export function getAuthConfig() {
 	if (!cachedAuthConfig) {
-		cachedAuthConfig = fetchJson<AuthConfigResponse>("/api/auth/config").catch(
-			(error) => {
-				cachedAuthConfig = null;
-				throw error;
-			},
-		);
+		cachedAuthConfig = fetchJson<AuthConfigResponse>(
+			"/api/auth/config",
+		).catch((error) => {
+			cachedAuthConfig = null;
+			throw error;
+		});
 	}
 
 	return cachedAuthConfig;
@@ -210,10 +210,16 @@ export async function openActivityLink(url: string) {
 }
 
 /** Opens Discord's anchored profile popout for a user in Activity history. */
-export async function openActivityUserPopout(userId: string, x: number, y: number) {
+export async function openActivityUserPopout(
+	userId: string,
+	x: number,
+	y: number,
+) {
 	const config = await getAuthConfig();
 	if (config.localDevActive || !config.activityRequired)
-		throw new Error("User popouts are only available inside the Discord Activity.");
+		throw new Error(
+			"User popouts are only available inside the Discord Activity.",
+		);
 	const discordSdk = await getDiscordSdk(config.appId);
 	return discordSdk.commands.openUserPopout({ user_id: userId, x, y });
 }
