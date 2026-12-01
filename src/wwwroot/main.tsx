@@ -113,13 +113,13 @@ type Library = {
 	commitUrl?: string | null;
 	notes?: string | null;
 	releases?: { version: string; url?: string | null; releasedAt: string }[];
-	pullRequests?: {
+	pullRequest?: {
 		url: string;
 		title?: string | null;
 		state: string;
 		isDraft: boolean;
 		mergedAt?: string | null;
-	}[];
+	} | null;
 };
 type NotionDetails = {
 	id: string;
@@ -864,15 +864,12 @@ function App() {
 		const action =
 			library.status === "Ready For Release" ? "release" : "pull-request";
 		const latestRelease = library.releases?.[0];
-		const latestPullRequest =
-			library.pullRequests?.find(
-				(pullRequest) => pullRequest.state.toLowerCase() === "open",
-			) ?? library.pullRequests?.[0];
+		const currentPullRequest = library.pullRequest;
 		setEditAction(action);
 		setEditUrl(
 			action === "release"
 				? (latestRelease?.url ?? "")
-				: (latestPullRequest?.url ?? ""),
+				: (currentPullRequest?.url ?? ""),
 		);
 		setEditVersion(library.version ?? latestRelease?.version ?? "");
 		setEditManualStatus(library.status);
@@ -885,15 +882,12 @@ function App() {
 		setEditAction(action);
 		if (!editLibrary) return;
 		const latestRelease = editLibrary.releases?.[0];
-		const latestPullRequest =
-			editLibrary.pullRequests?.find(
-				(pullRequest) => pullRequest.state.toLowerCase() === "open",
-			) ?? editLibrary.pullRequests?.[0];
+		const currentPullRequest = editLibrary.pullRequest;
 		if (action === "release") {
 			setEditVersion(editLibrary.version ?? latestRelease?.version ?? "");
 			setEditUrl(latestRelease?.url ?? "");
 		} else if (action === "pull-request") {
-			setEditUrl(latestPullRequest?.url ?? "");
+			setEditUrl(currentPullRequest?.url ?? "");
 		} else if (action === "manual") {
 			setEditVersion(editLibrary.version ?? latestRelease?.version ?? "");
 			setEditCommitUrl(editLibrary.commitUrl ?? "");
@@ -913,7 +907,7 @@ function App() {
 						? "manual"
 						: editAction === "release"
 							? "release"
-							: "pull-requests";
+							: "pull-request";
 			const body =
 				editAction === "repository"
 					? { repositoryUrl: editRepositoryUrl.trim() || null }
@@ -2012,7 +2006,7 @@ function App() {
 										? "Save manual status"
 										: editAction === "release"
 											? "Record release"
-											: "Add pull request",
+							: "Save pull request",
 							variant: "primary",
 							loading: editLibraryBusy,
 							onClick: () =>

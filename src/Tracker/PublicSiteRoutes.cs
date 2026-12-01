@@ -5,7 +5,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 
@@ -16,7 +15,6 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public static class PublicSiteRoutes
 {
-	public const string RateLimitPolicyName = "public-tracker-api";
 	private const string PublicContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.discordapp.com; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 	public static async Task WriteIndexAsync(HttpContext context)
@@ -124,30 +122,25 @@ public static class PublicSiteRoutes
 		MapPublicAsset(app, "/public/site.css", "site.css", "text/css; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css.map", "site.css.map", "application/json; charset=utf-8");
 		app.MapGet("/public/api/summary", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetSummaryAsync(tracker, token))
-			.RequireRateLimiting(RateLimitPolicyName);
+			await GetSummaryAsync(tracker, token));
 		app.MapGet("/public/api/branding", (DiscordClient discordClient) =>
-			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }))
-			.RequireRateLimiting(RateLimitPolicyName);
+			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }));
 		app.MapGet("/public/api/stats", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetStatsAsync(tracker, token))
-			.RequireRateLimiting(RateLimitPolicyName);
+			await GetStatsAsync(tracker, token));
 		app.MapGet("/public/api/features/{key}", async (string key, PublicTrackerService tracker, CancellationToken token) =>
 		{
 			var feature = await tracker.GetFeatureDetailsAsync(key, token);
 			return feature is null ? Results.NotFound() : Results.Json(feature);
-		}).RequireRateLimiting(RateLimitPolicyName);
+		});
 		app.MapGet("/api/v1/trackers", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetSummaryAsync(tracker, token))
-			.RequireRateLimiting(RateLimitPolicyName);
+			await GetSummaryAsync(tracker, token));
 		app.MapGet("/api/v1/trackers/stats", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetStatsAsync(tracker, token))
-			.RequireRateLimiting(RateLimitPolicyName);
+			await GetStatsAsync(tracker, token));
 		app.MapGet("/api/v1/trackers/{id}", async (string id, PublicTrackerService tracker, CancellationToken token) =>
 		{
 			var feature = await tracker.GetFeatureDetailsAsync(id, token);
 			return feature is null ? Results.NotFound() : Results.Json(feature);
-		}).RequireRateLimiting(RateLimitPolicyName);
+		});
 		app.MapFallback("/public/{**path}", async (HttpContext context, string? path) =>
 		{
 			if (string.Equals(path, "api", StringComparison.OrdinalIgnoreCase)

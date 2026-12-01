@@ -24,7 +24,7 @@ interface PublicLibraryStatus {
 	repositoryUrl: string | null;
 	status: StatusValue;
 	version: string | null;
-	pullRequests: PublicPullRequestLink[];
+	pullRequest: PublicPullRequestLink | null;
 	commitUrl: string | null;
 }
 
@@ -371,15 +371,16 @@ function renderFeatureDetail(feature: PublicFeatureDetails | undefined, loading 
 		row.append(statusCell, node("td", "version", library.version || "—"));
 		const referenceCell = node("td");
 		const referenceLinks = node("div", "implementation-references");
-		for (const pullRequest of library.pullRequests ?? []) {
+		const pullRequest = library.pullRequest;
+		if (pullRequest) {
 			const url = safePullRequestUrl(pullRequest.url);
-			if (!url || !Number.isInteger(pullRequest.number) || pullRequest.number < 1)
-				continue;
-			const pullRequestLink = node("a", "reference-button", `PR #${pullRequest.number}`);
-			pullRequestLink.href = url;
-			pullRequestLink.target = "_blank";
-			pullRequestLink.rel = "noopener noreferrer";
-			referenceLinks.append(pullRequestLink);
+			if (url && Number.isInteger(pullRequest.number) && pullRequest.number > 0) {
+				const pullRequestLink = node("a", "reference-button", `PR #${pullRequest.number}`);
+				pullRequestLink.href = url;
+				pullRequestLink.target = "_blank";
+				pullRequestLink.rel = "noopener noreferrer";
+				referenceLinks.append(pullRequestLink);
+			}
 		}
 		const commitUrl = safeCommitUrl(library.commitUrl);
 		if (commitUrl) {

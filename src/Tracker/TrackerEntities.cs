@@ -67,7 +67,7 @@ public sealed class FeatureImplementation
 	public long? UpdatedByDiscordUserId { get; set; }
 	public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 	public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
-	public List<TrackedPullRequest> PullRequests { get; set; } = [];
+	public TrackedPullRequest? PullRequest { get; set; }
 	public List<TrackedRelease> Releases { get; set; } = [];
 	public List<ImplementationStatusEvent> StatusEvents { get; set; } = [];
 	public List<ImplementationAuditEntry> AuditEntries { get; set; } = [];

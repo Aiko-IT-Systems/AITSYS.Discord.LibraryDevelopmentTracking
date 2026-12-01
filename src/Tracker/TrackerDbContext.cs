@@ -47,7 +47,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 		var pullRequests = modelBuilder.Entity<TrackedPullRequest>();
 		pullRequests.HasKey(entity => entity.Id);
-		pullRequests.HasIndex(entity => new { entity.ImplementationId, entity.RepositoryOwner, entity.RepositoryName, entity.Number }).IsUnique();
+		pullRequests.HasIndex(entity => entity.ImplementationId).IsUnique();
 		pullRequests.HasIndex(entity => new { entity.State, entity.LastCheckedAt });
 		pullRequests.HasIndex(entity => new { entity.State, entity.NextCheckAt });
 		pullRequests.Property(entity => entity.RepositoryOwner).HasMaxLength(100).IsRequired();
@@ -55,7 +55,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 		pullRequests.Property(entity => entity.Url).HasMaxLength(500).IsRequired();
 		pullRequests.Property(entity => entity.Title).HasMaxLength(500);
 		pullRequests.Property(entity => entity.State).HasConversion<string>().HasMaxLength(24);
-		pullRequests.HasOne(entity => entity.Implementation).WithMany(entity => entity.PullRequests).HasForeignKey(entity => entity.ImplementationId).OnDelete(DeleteBehavior.Cascade);
+		pullRequests.HasOne(entity => entity.Implementation).WithOne(entity => entity.PullRequest).HasForeignKey<TrackedPullRequest>(entity => entity.ImplementationId).OnDelete(DeleteBehavior.Cascade);
 
 		var releases = modelBuilder.Entity<TrackedRelease>();
 		releases.HasKey(entity => entity.Id);

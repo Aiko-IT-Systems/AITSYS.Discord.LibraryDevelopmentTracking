@@ -325,7 +325,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
 
                     b.HasIndex("State", "NextCheckAt");
 
-                    b.HasIndex("ImplementationId", "RepositoryOwner", "RepositoryName", "Number")
+                    b.HasIndex("ImplementationId")
                         .IsUnique();
 
                     b.ToTable("PullRequests");
@@ -406,8 +406,8 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
             modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedPullRequest", b =>
                 {
                     b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.FeatureImplementation", "Implementation")
-                        .WithMany("PullRequests")
-                        .HasForeignKey("ImplementationId")
+                        .WithOne("PullRequest")
+                        .HasForeignKey("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedPullRequest", "ImplementationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -429,7 +429,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
                 {
                     b.Navigation("AuditEntries");
 
-                    b.Navigation("PullRequests");
+                    b.Navigation("PullRequest");
 
                     b.Navigation("Releases");
 

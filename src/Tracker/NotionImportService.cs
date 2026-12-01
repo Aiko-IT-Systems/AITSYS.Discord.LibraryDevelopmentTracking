@@ -127,7 +127,7 @@ internal sealed partial class NotionImportService(TrackerDbContext db, ActivityT
 						: status == ImplementationStatus.Released
 							? PullRequestState.Merged
 							: PullRequestState.Open;
-					implementation.PullRequests.Add(new TrackedPullRequest
+					implementation.PullRequest = new TrackedPullRequest
 					{
 						RepositoryOwner = parsedPullRequest.Owner.ToLowerInvariant(),
 						RepositoryName = parsedPullRequest.Repository.ToLowerInvariant(),
@@ -137,7 +137,7 @@ internal sealed partial class NotionImportService(TrackerDbContext db, ActivityT
 						IsDraft = status == ImplementationStatus.InProgress,
 						MergedAt = state == PullRequestState.Merged ? sourceEditedAt : null,
 						CreatedAt = status == ImplementationStatus.Released ? sourceEditedAt.AddSeconds(-1) : DateTimeOffset.UtcNow
-					});
+					};
 				}
 
 				if (status == ImplementationStatus.Released)

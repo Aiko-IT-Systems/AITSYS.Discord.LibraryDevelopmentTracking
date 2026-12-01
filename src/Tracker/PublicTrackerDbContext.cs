@@ -29,7 +29,7 @@ public sealed class PublicTrackerDbContext(DbContextOptions<PublicTrackerDbConte
 		features.Property(row => row.RepositoryUrl).HasColumnName("RepositoryUrl");
 		features.Property(row => row.Status).HasColumnName("Status");
 		features.Property(row => row.Version).HasColumnName("Version");
-		features.Property(row => row.PullRequestLinks).HasColumnName("PullRequestLinks").HasColumnType("jsonb");
+		features.Property(row => row.PullRequestLink).HasColumnName("PullRequestLink").HasColumnType("jsonb");
 		features.Property(row => row.CommitUrl).HasColumnName("CommitUrl");
 		features.Property(row => row.DiscordReleaseDate).HasColumnName("DiscordReleaseDate").HasColumnType("date");
 	}
@@ -48,7 +48,7 @@ public sealed class PublicFeatureRow
 	public string? RepositoryUrl { get; set; }
 	public string? Status { get; set; }
 	public string? Version { get; set; }
-	public string? PullRequestLinks { get; set; }
+	public string? PullRequestLink { get; set; }
 	public string? CommitUrl { get; set; }
 	public DateOnly? DiscordReleaseDate { get; set; }
 }
@@ -60,5 +60,5 @@ public sealed record PublicFeatureDto(
 	string? Category,
 	IReadOnlyList<PublicLibraryStatusDto> Libraries);
 
-public sealed record PublicLibraryStatusDto(string Name, string Language, string? RepositoryUrl, string Status, string? Version, IReadOnlyList<PublicPullRequestLink> PullRequests, string? CommitUrl);
+public sealed record PublicLibraryStatusDto(string Name, string Language, string? RepositoryUrl, string Status, string? Version, PublicPullRequestLink? PullRequest, string? CommitUrl);
 public sealed record PublicPullRequestLink(string Url, int Number);

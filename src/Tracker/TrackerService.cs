@@ -88,7 +88,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var feature = await this._db.Features.AsNoTracking()
 			.AsSplitQuery()
 			.Include(item => item.Implementations).ThenInclude(item => item.Library)
-			.Include(item => item.Implementations).ThenInclude(item => item.PullRequests)
+			.Include(item => item.Implementations).ThenInclude(item => item.PullRequest)
 			.Include(item => item.Implementations).ThenInclude(item => item.Releases)
 			.FirstOrDefaultAsync(item => item.IsActive && (item.Key == key || item.Id == featureId), cancellationToken);
 		if (feature is null)
@@ -105,10 +105,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				GetStatusLabel(implementation.Status),
 				implementation.Notes,
 				implementation.Releases.OrderByDescending(release => release.ReleasedAt).Select(release => release.Version).FirstOrDefault(),
-				implementation.PullRequests.OrderByDescending(pullRequest => pullRequest.CreatedAt).Select(pullRequest => pullRequest.Url).FirstOrDefault() ?? implementation.ReferenceUrl,
+				implementation.PullRequest?.Url ?? implementation.ReferenceUrl,
 				TryParseGitHubCommitUrl(implementation.ReferenceUrl, out var commitUrl) ? commitUrl : null,
 				[.. implementation.Releases.OrderByDescending(release => release.ReleasedAt).Select(release => new ReleaseDto(release.Version, release.ReleaseUrl, release.ReleasedAt))],
-				[.. implementation.PullRequests.OrderByDescending(pullRequest => pullRequest.CreatedAt).Select(pullRequest => new PullRequestDto(pullRequest.Url, pullRequest.Title, pullRequest.State, pullRequest.IsDraft, pullRequest.MergedAt))]))
+				implementation.PullRequest is { } pullRequest
+					? new PullRequestDto(pullRequest.Url, pullRequest.Title, pullRequest.State, pullRequest.IsDraft, pullRequest.MergedAt)
+					: null))
 			.ToList();
 
 		var statusCounts = Enum.GetValues<ImplementationStatus>()
@@ -382,11 +384,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 		var repositoryOwner = parsed.Owner.ToLowerInvariant();
 		var repositoryName = parsed.Repository.ToLowerInvariant();
-		var duplicate = await this._db.PullRequests.AnyAsync(item => item.ImplementationId == implementationId
-			&& item.RepositoryOwner == repositoryOwner
-			&& item.RepositoryName == repositoryName
-			&& item.Number == parsed.Number, cancellationToken);
-		if (duplicate)
+		var currentPullRequest = await this._db.PullRequests.AsNoTracking()
+			.Where(item => item.ImplementationId == implementationId)
+			.Select(item => new { item.RepositoryOwner, item.RepositoryName, item.Number })
+			.FirstOrDefaultAsync(cancellationToken);
+		if (currentPullRequest is not null && currentPullRequest.RepositoryOwner == repositoryOwner
+			&& currentPullRequest.RepositoryName == repositoryName && currentPullRequest.Number == parsed.Number)
 			return;
 
 		var pullRequest = new TrackedPullRequest
@@ -404,18 +407,42 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		{
 			var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
 				?? throw new KeyNotFoundException("The implementation was not found.");
-			if (implementation.PullRequests.Any(item => item.RepositoryOwner == repositoryOwner
-				&& item.RepositoryName == repositoryName && item.Number == parsed.Number))
+			var existingPullRequest = implementation.PullRequest;
+			if (existingPullRequest is not null && existingPullRequest.RepositoryOwner == repositoryOwner
+				&& existingPullRequest.RepositoryName == repositoryName && existingPullRequest.Number == parsed.Number)
 				return null;
 
-			implementation.PullRequests.Add(pullRequest);
+			var previousUrl = existingPullRequest?.Url;
+			if (existingPullRequest is null)
+			{
+				implementation.PullRequest = pullRequest;
+			}
+			else
+			{
+				existingPullRequest.RepositoryOwner = pullRequest.RepositoryOwner;
+				existingPullRequest.RepositoryName = pullRequest.RepositoryName;
+				existingPullRequest.Number = pullRequest.Number;
+				existingPullRequest.Url = pullRequest.Url;
+				existingPullRequest.Title = pullRequest.Title;
+				existingPullRequest.State = pullRequest.State;
+				existingPullRequest.IsDraft = pullRequest.IsDraft;
+				existingPullRequest.LastCheckedAt = pullRequest.LastCheckedAt;
+				existingPullRequest.NextCheckAt = pullRequest.NextCheckAt;
+				existingPullRequest.MergedAt = pullRequest.MergedAt;
+				existingPullRequest.ClosedAt = pullRequest.ClosedAt;
+				existingPullRequest.CreatedAt = pullRequest.CreatedAt;
+			}
 			implementation.ManualTracking = false;
 			implementation.UpdatedByDiscordUserId = actorDiscordUserId;
 			implementation.UpdatedAt = DateTimeOffset.UtcNow;
 
 			var previousStatus = implementation.Status;
-			RecalculateStatus(implementation, previousStatus, "pull-request-added", actorDiscordUserId);
-			AddAudit(implementation, "pull-request-added", "Added a GitHub pull request", null, pullRequest.Url, source, actorDiscordUserId, actorName);
+			var eventType = existingPullRequest is null ? "pull-request-added" : "pull-request-replaced";
+			RecalculateStatus(implementation, previousStatus, eventType, actorDiscordUserId);
+			AddAudit(implementation,
+				eventType,
+				existingPullRequest is null ? "Added a GitHub pull request" : "Replaced the tracked GitHub pull request",
+				previousUrl, pullRequest.Url, source, actorDiscordUserId, actorName);
 			await this._db.SaveChangesAsync(cancellationToken);
 			this._writes.RecordWrite();
 			return implementation.Feature;
@@ -540,7 +567,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var dueBefore = now - pollInterval;
 		var duePullRequests = this._db.PullRequests
 			.Include(item => item.Implementation).ThenInclude(item => item.Feature)
-			.Include(item => item.Implementation).ThenInclude(item => item.PullRequests)
+			.Include(item => item.Implementation).ThenInclude(item => item.PullRequest)
 			.Include(item => item.Implementation).ThenInclude(item => item.Releases)
 			.Where(item => item.State == PullRequestState.Open
 				&& !item.Implementation.ManualTracking
@@ -638,7 +665,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private async Task<FeatureImplementation?> LoadImplementationAsync(Guid implementationId, CancellationToken cancellationToken)
 		=> await this._db.Implementations
 			.Include(item => item.Feature)
-			.Include(item => item.PullRequests)
+			.Include(item => item.PullRequest)
 			.Include(item => item.Releases)
 			.FirstOrDefaultAsync(item => item.Id == implementationId, cancellationToken);
 
@@ -661,23 +688,19 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private static void RecalculateStatus(FeatureImplementation implementation, ImplementationStatus previousStatus, string source, long? actorDiscordUserId)
 	{
 		var latestRelease = implementation.Releases.OrderByDescending(release => release.ReleasedAt).FirstOrDefault();
-		var cyclePullRequests = implementation.PullRequests
-			.Where(pullRequest => latestRelease is null || pullRequest.CreatedAt > latestRelease.ReleasedAt)
-			.ToList();
-		var openPullRequests = cyclePullRequests.Where(pullRequest => pullRequest.State == PullRequestState.Open).ToList();
-		var mergedPullRequests = cyclePullRequests.Where(pullRequest => pullRequest.State == PullRequestState.Merged).ToList();
+		var pullRequest = implementation.PullRequest;
+		var hasCurrentPullRequest = pullRequest is not null
+			&& (latestRelease is null || pullRequest.CreatedAt > latestRelease.ReleasedAt);
 
-		implementation.Status = latestRelease is not null && cyclePullRequests.Count == 0
+		implementation.Status = latestRelease is not null && !hasCurrentPullRequest
 			? ImplementationStatus.Released
-			: cyclePullRequests.Count == 0
+			: !hasCurrentPullRequest
 				? ImplementationStatus.NotStarted
-				: openPullRequests.Any(pullRequest => pullRequest.IsDraft)
-					? ImplementationStatus.InProgress
-					: openPullRequests.Count > 0
-						? ImplementationStatus.InReview
-						: mergedPullRequests.Count == cyclePullRequests.Count
-							? ImplementationStatus.ReadyForRelease
-							: ImplementationStatus.NotStarted;
+				: pullRequest!.State == PullRequestState.Open
+					? pullRequest.IsDraft ? ImplementationStatus.InProgress : ImplementationStatus.InReview
+					: pullRequest.State == PullRequestState.Merged
+						? ImplementationStatus.ReadyForRelease
+						: ImplementationStatus.NotStarted;
 
 		implementation.UpdatedAt = DateTimeOffset.UtcNow;
 		if (implementation.Status != previousStatus)
@@ -786,7 +809,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	}
 
 	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
-		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v2";
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v3";
 
 	internal async Task InvalidateFeatureAsync(string featureKey, Guid featureId, CancellationToken cancellationToken)
 	{
@@ -794,7 +817,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		[
 			"tracker:features:all:v2", "tracker:features:public:v2",
 			"tracker:pending-work:all:v1", "tracker:pending-work:public:v1",
-			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v3",
+			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v4",
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: true),
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: false),
 			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: true),
@@ -835,7 +858,7 @@ public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status)
 public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries);
 public sealed record StatusCountDto(string Name, int Count);
 public sealed record LanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
-public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, IReadOnlyList<PullRequestDto> PullRequests);
+public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, PullRequestDto? PullRequest);
 public sealed record LibraryCreationResult(string Name, string Language, string RepositoryUrl, int FeatureCount);
 public sealed record TrackedLibraryOptionDto(string Key, string Name);
 public sealed record LibraryRemovalResult(string Name, int FeatureCount);

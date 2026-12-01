@@ -196,32 +196,38 @@ public sealed class DiscordBot
 		builder.Services.AddSingleton(NotionRestClient);
 		builder.Services.AddMemoryCache();
 		builder.Services.AddHttpClient();
-		builder.Services.AddRateLimiter(options =>
-		{
-			options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-			options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-				PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path)
-					? RateLimitPartition.GetSlidingWindowLimiter("public-api-global", _ => new SlidingWindowRateLimiterOptions
+		var publicApiGlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+			PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path)
+				? RateLimitPartition.GetSlidingWindowLimiter("public-api-global", _ => new SlidingWindowRateLimiterOptions
+				{
+					PermitLimit = 6000,
+					Window = TimeSpan.FromMinutes(1),
+					SegmentsPerWindow = 6,
+					QueueLimit = 0,
+					AutoReplenishment = true
+				})
+				: RateLimitPartition.GetNoLimiter("not-public-api"));
+		var publicApiClientLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+			PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path)
+				? RateLimitPartition.GetSlidingWindowLimiter(
+					partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+					factory: _ => new SlidingWindowRateLimiterOptions
 					{
-						PermitLimit = 6000,
+						PermitLimit = 120,
 						Window = TimeSpan.FromMinutes(1),
 						SegmentsPerWindow = 6,
 						QueueLimit = 0,
 						AutoReplenishment = true
 					})
-					: RateLimitPartition.GetNoLimiter("not-public-api"));
-			options.AddPolicy(PublicSiteRoutes.RateLimitPolicyName, context => RateLimitPartition.GetSlidingWindowLimiter(
-				partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-				factory: _ => new SlidingWindowRateLimiterOptions
-				{
-					PermitLimit = 120,
-					Window = TimeSpan.FromMinutes(1),
-					SegmentsPerWindow = 6,
-					QueueLimit = 0,
-					AutoReplenishment = true
-				}));
+				: RateLimitPartition.GetNoLimiter("not-public-api"));
+		var publicApiLimiter = PartitionedRateLimiter.CreateChained(publicApiGlobalLimiter, publicApiClientLimiter);
+		builder.Services.AddRateLimiter(options =>
+		{
+			options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+			options.GlobalLimiter = publicApiLimiter;
 			options.OnRejected = (context, _) =>
 			{
+				AddPublicApiRateLimitHeaders(context.HttpContext, publicApiClientLimiter);
 				if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
 					context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
 				return ValueTask.CompletedTask;
@@ -296,6 +302,12 @@ public sealed class DiscordBot
 		this.WebApplication.UseForwardedHeaders();
 		this.WebApplication.UseRouting();
 		this.WebApplication.UseRateLimiter();
+		this.WebApplication.Use(async (context, next) =>
+		{
+			if (PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path))
+				AddPublicApiRateLimitHeaders(context, publicApiClientLimiter);
+			await next();
+		});
 		PublicSiteRoutes.UseStaticFiles(this.WebApplication);
 		this.WebApplication.Use(async (context, next) =>
 		{
@@ -803,7 +815,7 @@ public sealed class DiscordBot
 			}
 		});
 
-		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/pull-requests", async (
+		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/pull-request", async (
 			HttpContext context,
 			Guid implementationId,
 			AddPullRequestRequest payload,
@@ -1316,6 +1328,13 @@ public sealed class DiscordBot
 			ActivityBootState.CookieName,
 			bootState.BootId,
 			CreateSessionCookieOptions(TimeSpan.FromDays(30)));
+	}
+
+	private static void AddPublicApiRateLimitHeaders(HttpContext context, PartitionedRateLimiter<HttpContext> clientLimiter)
+	{
+		var availablePermits = clientLimiter.GetStatistics(context)?.CurrentAvailablePermits;
+		context.Response.Headers["RateLimit-Limit"] = "120;w=60";
+		context.Response.Headers["RateLimit-Remaining"] = Math.Max(0, availablePermits ?? 120).ToString(CultureInfo.InvariantCulture);
 	}
 
 	private static string GetAssetVersion(string webRoot)
