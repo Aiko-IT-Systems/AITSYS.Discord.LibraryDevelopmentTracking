@@ -1330,8 +1330,8 @@ button {
 		inset: auto;
 		width: 100%;
 		height: auto;
-		max-height: 155px;
-		overflow: hidden;
+		max-height: none;
+		overflow: visible;
 		border-right: 0;
 		border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
 		box-shadow: none;
