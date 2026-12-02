@@ -1000,14 +1000,16 @@ function App() {
 									</article>
 								</section>
 								<LibrariesTable
+									key={viewer.id}
 									tracker={currentTracker}
 									canEditLibrary={canEditLibrary}
 									onEditLibrary={openLibraryEditor}
 									onOpenLibraryAudit={(library) =>
 										void openLibraryAudit(library)
 									}
-									canFilterOwn={viewer.libraries && viewer.libraries.length !== 0}
+									canFilterOwn={!!viewer.libraries?.length}
 									ownLibraryNames={viewer.libraries ?? []}
+									viewerId={viewer.id}
 								/>
 							</>
 						)}

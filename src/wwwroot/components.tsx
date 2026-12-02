@@ -58,6 +58,7 @@ type LibrariesTableProps = {
 	onOpenLibraryAudit: (library: Library) => void;
 	canFilterOwn: boolean;
 	ownLibraryNames: string[];
+	viewerId: string;
 };
 
 export function LibrariesTable({
@@ -67,11 +68,36 @@ export function LibrariesTable({
 	onOpenLibraryAudit,
 	canFilterOwn,
 	ownLibraryNames,
+	viewerId,
 }: LibrariesTableProps) {
 	const [librarySearch, setLibrarySearch] = useState("");
 	const [librarySort, setLibrarySort] =
 		useState<LibrarySortOption>("name-ascending");
-	const [ownLibrariesFilter, setOwnLibrariesFilter] = useState(false);
+	const ownLibrariesFilterStorageKey =
+		`library-tracking:show-only-my-libraries:${viewerId}`;
+	const [ownLibrariesFilter, setOwnLibrariesFilter] = useState(() => {
+		if (!canFilterOwn) return false;
+		try {
+			return (
+				window.localStorage.getItem(ownLibrariesFilterStorageKey) ===
+				"true"
+			);
+		} catch {
+			return false;
+		}
+	});
+	const updateOwnLibrariesFilter = (enabled: boolean) => {
+		if (!canFilterOwn) return;
+		setOwnLibrariesFilter(enabled);
+		try {
+			window.localStorage.setItem(
+				ownLibrariesFilterStorageKey,
+				String(enabled),
+			);
+		} catch {
+			// Keep the in-memory toggle usable when browser storage is unavailable.
+		}
+	};
 	const ownLibraryNameSet = useMemo(
 		() => new Set(ownLibraryNames),
 		[ownLibraryNames],
@@ -84,7 +110,7 @@ export function LibrariesTable({
 			[...tracker.libraries]
 				.filter(
 					(library) =>
-						(!ownLibrariesFilter ||
+						(!(canFilterOwn && ownLibrariesFilter) ||
 							ownLibraryNameSet.has(library.name)) &&
 						(!libraryQuery ||
 							library.name
@@ -133,6 +159,7 @@ export function LibrariesTable({
 			libraryQuery,
 			librarySort,
 			ownLibrariesFilter,
+			canFilterOwn,
 			ownLibraryNameSet,
 		],
 	);
@@ -149,7 +176,7 @@ export function LibrariesTable({
 					<Switch
 						label="Show only my libraries"
 						checked={ownLibrariesFilter}
-						onChange={setOwnLibrariesFilter}
+						onChange={updateOwnLibrariesFilter}
 						disabled={!canFilterOwn}
 					/>
 					<SearchBar
