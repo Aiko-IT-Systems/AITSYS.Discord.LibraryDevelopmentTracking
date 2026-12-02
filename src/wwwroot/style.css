@@ -183,7 +183,6 @@ button {
 	justify-content: space-between;
 	gap: 24px;
 	margin: 0 auto 22px;
-	max-width: 1440px;
 }
 
 .page-title {
@@ -251,7 +250,6 @@ button {
 .metrics-grid {
 	display: grid;
 	grid-template-columns: repeat(5, minmax(0, 1fr));
-	max-width: 1440px;
 	margin: 0 auto 16px;
 	overflow: hidden;
 	border: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
