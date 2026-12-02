@@ -58,6 +58,7 @@ import {
 	RefreshIcon,
 	ShareImageIcon,
 	AppBrandingIcon,
+    PrivateFeatureIcon,
 } from "./icons";
 import {
 	StatusChart,
@@ -962,7 +963,7 @@ function App() {
 												aria-label="Open public tracker page"
 												title="Open public tracker page"
 												variant="secondary"
-												icon={PublicFeatureIcon}
+												icon={currentTracker.publicPageUrl ? PublicFeatureIcon : PrivateFeatureIcon}
 												disabled={
 													!currentTracker.publicPageUrl
 												}
