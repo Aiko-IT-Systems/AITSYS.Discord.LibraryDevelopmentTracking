@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, IDistributedCache cache, ILogger<TrackerService> logger, Config config, TrackerWriteCoordinator writes, TrackerUpdates updates, FeatureMediaStore imageStore)
+public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, IDistributedCache cache, ILogger<TrackerService> logger, Config config, TrackerWriteCoordinator writes, TrackerUpdates updates, FeatureMediaStore mediaStore)
 {
 	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private static readonly JsonSerializerOptions s_cacheOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -26,7 +26,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private readonly Config _config = config;
 	private readonly TrackerWriteCoordinator _writes = writes;
 	private readonly TrackerUpdates _updates = updates;
-	private readonly FeatureMediaStore _imageStore = imageStore;
+	private readonly FeatureMediaStore _mediaStore = mediaStore;
 
 	private Task SaveChangesAsync(CancellationToken cancellationToken)
 		=> this._writes.CommitAsync(() => this._db.SaveChangesAsync(cancellationToken), cancellationToken);
@@ -404,7 +404,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (feature.Media.Count >= 8)
 			throw new ArgumentException("A tracker can have up to eight gallery items.", nameof(featureId));
 
-		var storageKey = await this._imageStore.SaveAsync(content, extension, cancellationToken);
+		var storageKey = await this._mediaStore.SaveAsync(content, extension, cancellationToken);
 		var media = new TrackedFeatureMedia
 		{
 			FeatureId = featureId,
@@ -420,7 +420,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		}
 		catch
 		{
-			await this._imageStore.DeleteAsync(storageKey);
+			await this._mediaStore.DeleteAsync(storageKey);
 			throw;
 		}
 		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
@@ -435,7 +435,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		this._db.FeatureMedia.Remove(media);
 		await this.SaveChangesAsync(cancellationToken);
 		await this.InvalidateFeatureAsync(media.Feature.Key, media.Feature.Id, cancellationToken);
-		await this._imageStore.DeleteAsync(media.StorageKey);
+		await this._mediaStore.DeleteAsync(media.StorageKey);
 	}
 
 	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default)
@@ -446,7 +446,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.FirstOrDefaultAsync(cancellationToken);
 		if (media is null)
 			return null;
-		var path = this._imageStore.GetPath(media.StorageKey);
+		var path = this._mediaStore.GetPath(media.StorageKey);
 		return path is null ? null : new FeatureMediaFile(path, media.ContentType);
 	}
 

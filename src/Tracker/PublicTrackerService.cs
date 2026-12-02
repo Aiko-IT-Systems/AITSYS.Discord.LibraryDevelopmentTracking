@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributedCache cache, ILogger<PublicTrackerService> logger, TrackerWriteCoordinator writes, FeatureMediaStore imageStore)
+public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributedCache cache, ILogger<PublicTrackerService> logger, TrackerWriteCoordinator writes, FeatureMediaStore mediaStore)
 {
 	private const string OverviewCacheKey = "public:catalogue:overview:v3";
 	private static readonly JsonSerializerOptions s_pullRequestJsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -19,7 +19,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 	private readonly IDistributedCache _cache = cache;
 	private readonly ILogger<PublicTrackerService> _logger = logger;
 	private readonly TrackerWriteCoordinator _writes = writes;
-	private readonly FeatureMediaStore _imageStore = imageStore;
+	private readonly FeatureMediaStore _mediaStore = mediaStore;
 
 	public Task<PublicCatalogueOverviewDto> GetOverviewAsync(CancellationToken cancellationToken = default)
 		=> this.ReadCurrentAsync(revision => this.LoadOverviewAsync(revision, cancellationToken), cancellationToken);
@@ -124,7 +124,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 		if (media is null)
 			return null;
 
-		var path = this._imageStore.GetPath(media.StorageKey);
+		var path = this._mediaStore.GetPath(media.StorageKey);
 		return path is null ? null : new PublicFeatureMediaFile(path, media.ContentType);
 	}
 
