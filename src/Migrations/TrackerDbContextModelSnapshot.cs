@@ -278,7 +278,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FeatureId", "SortOrder");
+                    b.HasIndex("FeatureId", "Kind").IsUnique();
 
                     b.ToTable("FeatureReferences");
                 });

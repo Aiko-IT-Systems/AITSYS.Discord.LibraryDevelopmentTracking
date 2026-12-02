@@ -377,14 +377,29 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		feature.IsPublic = isPublic;
 		if (normalizedReferences is not null)
 		{
-			feature.References.Clear();
-			feature.References.AddRange(normalizedReferences.Select((reference, index) => new TrackedFeatureReference
+			var existingReferences = feature.References.ToDictionary(reference => reference.Kind);
+			var referencesByKind = normalizedReferences.ToDictionary(reference => reference.Kind);
+			foreach (var existing in feature.References.Where(reference => !referencesByKind.ContainsKey(reference.Kind)).ToArray())
+				feature.References.Remove(existing);
+
+			for (var index = 0; index < normalizedReferences.Length; index++)
 			{
-				FeatureId = featureId,
-				Kind = reference.Kind,
-				Url = reference.Url,
-				SortOrder = index
-			}));
+				var reference = normalizedReferences[index];
+				if (existingReferences.TryGetValue(reference.Kind, out var existing))
+				{
+					existing.Url = reference.Url;
+					existing.SortOrder = index;
+					continue;
+				}
+
+				feature.References.Add(new TrackedFeatureReference
+				{
+					FeatureId = featureId,
+					Kind = reference.Kind,
+					Url = reference.Url,
+					SortOrder = index
+				});
+			}
 		}
 		feature.UpdatedAt = DateTimeOffset.UtcNow;
 		await this.SaveChangesAsync(cancellationToken);
@@ -1310,8 +1325,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	{
 		if (references is null || references.Count == 0)
 			return [];
-		if (references.Count > 24)
-			throw new ArgumentException("A tracker can have up to 24 links.", nameof(references));
+		if (references.Select(reference => reference.Kind).Distinct().Count() != references.Count)
+			throw new ArgumentException("A tracker can have only one link of each type.", nameof(references));
 
 		var result = new List<(FeatureReferenceKind Kind, string Url)>(references.Count);
 		foreach (var reference in references)
@@ -1337,9 +1352,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			result.Add((reference.Kind, uri.GetLeftPart(UriPartial.Path).TrimEnd('/')));
 		}
 
-		return [.. result.DistinctBy(reference => (reference.Kind, reference.Url), EqualityComparer<(FeatureReferenceKind Kind, string Url)>.Create(
-			(left, right) => left.Kind == right.Kind && string.Equals(left.Url, right.Url, StringComparison.OrdinalIgnoreCase),
-			value => HashCode.Combine(value.Kind, StringComparer.OrdinalIgnoreCase.GetHashCode(value.Url))))];
+		return [.. result];
 	}
 
 	private static string GetValidatedMediaExtension(string contentType, ReadOnlySpan<byte> content, out string normalizedContentType, out int maxSize)

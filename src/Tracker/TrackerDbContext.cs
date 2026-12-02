@@ -34,7 +34,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 		var featureReferences = modelBuilder.Entity<TrackedFeatureReference>();
 		featureReferences.HasKey(entity => entity.Id);
-		featureReferences.HasIndex(entity => new { entity.FeatureId, entity.SortOrder });
+		featureReferences.HasIndex(entity => new { entity.FeatureId, entity.Kind }).IsUnique();
 		featureReferences.Property(entity => entity.Kind).HasConversion<string>().HasMaxLength(32);
 		featureReferences.Property(entity => entity.Url).HasMaxLength(500).IsRequired();
 
