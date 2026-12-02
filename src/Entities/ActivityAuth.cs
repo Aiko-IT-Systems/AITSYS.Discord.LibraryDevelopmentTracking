@@ -49,6 +49,9 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	public async Task<AuthConfigResponse> GetAuthConfigAsync(HttpRequest request)
 	{
+		if (this.IsLocalDevAllowed(request))
+			return new AuthConfigResponse(this._config.DiscordConfig.EmulatedAppId?.ToString() ?? "0", false, true, true);
+
 		var application = await this.GetApplicationInfoAsync();
 		return new AuthConfigResponse(
 			application.Id.ToString(),

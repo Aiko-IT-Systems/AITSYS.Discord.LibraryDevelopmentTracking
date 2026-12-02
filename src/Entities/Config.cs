@@ -70,6 +70,9 @@ public class DiscordConfig
 	[JsonProperty("public_host")]
 	public string PublicHost { get; set; }
 
+	[JsonProperty("emulated_app_id")]
+	public ulong? EmulatedAppId { get; set; }
+
 	[JsonProperty("allow_local_dev")]
 	public bool AllowLocalDev { get; set; }
 

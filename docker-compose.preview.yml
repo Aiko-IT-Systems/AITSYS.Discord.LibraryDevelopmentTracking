@@ -1,0 +1,105 @@
+services:
+  tracker-preview-db:
+    image: postgres:17-alpine
+    restart: "no"
+    environment:
+      POSTGRES_DB: librarytracking
+      POSTGRES_USER: tracker
+      POSTGRES_PASSWORD: tracker-preview-only
+    volumes:
+      - tracker-preview-database:/var/lib/postgresql/data
+    networks:
+      tracker-preview-data:
+        aliases:
+          - tracker-preview-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracker -d librarytracking"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  tracker-preview-public-reader-provision:
+    image: postgres:17-alpine
+    restart: "no"
+    depends_on:
+      tracker-preview-db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: tracker-preview-only
+      PUBLIC_DB_PASSWORD: tracker-public-preview-only
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -h tracker-preview-db -U tracker -d librarytracking -v ON_ERROR_STOP=1 -v public_password="$$PUBLIC_DB_PASSWORD" -f /scripts/provision-public-reader.sql
+    volumes:
+      - ./db/provision-public-reader.sql:/scripts/provision-public-reader.sql:ro
+    networks:
+      - tracker-preview-data
+
+  tracker-preview-redis:
+    image: redis:8-alpine
+    restart: "no"
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    volumes:
+      - tracker-preview-cache:/data
+    networks:
+      tracker-preview-data:
+        aliases:
+          - tracker-preview-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  activity-preview:
+    build:
+      context: ./src
+      dockerfile: Dockerfile
+      args:
+        BUILD_CONFIGURATION: Debug
+    image: library-tracker-design-preview:local
+    container_name: library-tracker-design-preview
+    init: true
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    command: ["--design-preview"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://0.0.0.0:6975
+      TRACKER_DESIGN_PREVIEW: "1"
+      TRACKER_DATABASE_CONNECTION_STRING: Host=tracker-preview-db;Database=librarytracking;Username=tracker;Password=tracker-preview-only
+      TRACKER_REDIS_CONNECTION_STRING: tracker-preview-redis:6379,abortConnect=false
+      PUBLIC_TRACKER_DATABASE_CONNECTION_STRING: Host=tracker-preview-db;Database=librarytracking;Username=tracker_public;Password=tracker-public-preview-only;Application Name=LibraryTrackerPreview;Include Error Detail=false
+      GITHUB_TOKEN: ""
+      TRACKER_TRUSTED_PROXY_NETWORKS: ""
+    depends_on:
+      tracker-preview-db:
+        condition: service_healthy
+      tracker-preview-redis:
+        condition: service_healthy
+      tracker-preview-public-reader-provision:
+        condition: service_completed_successfully
+    networks:
+      - tracker-preview-data
+    ports:
+      - "127.0.0.1:6977:6975"
+    volumes:
+      - ./src/config.preview.json:/app/config.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6975/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  tracker-preview-data:
+    name: tracker-design-preview-data
+    driver: bridge
+
+volumes:
+  tracker-preview-database:
+    name: tracker-design-preview-database
+  tracker-preview-cache:
+    name: tracker-design-preview-cache

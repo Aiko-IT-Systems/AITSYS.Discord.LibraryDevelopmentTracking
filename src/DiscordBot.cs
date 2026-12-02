@@ -29,6 +29,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 using IPNetwork = System.Net.IPNetwork;
@@ -60,6 +61,8 @@ public sealed class DiscordBot
 
 	internal InteractivityExtension InteractivityExtension { get; private set; }
 
+	private readonly bool _designPreview;
+
 	internal static CancellationTokenSource Shutdown { get; } = new();
 	internal static TimeSpan InteractivityTimeout { get; } = TimeSpan.FromMinutes(5);
 
@@ -67,9 +70,10 @@ public sealed class DiscordBot
 
 	internal WebApplication WebApplication { get; private set; }
 
-	public DiscordBot(Config config, bool useProxy = false)
+	public DiscordBot(Config config, bool useProxy = false, bool designPreview = false)
 	{
 		ArgumentNullException.ThrowIfNull(config);
+		this._designPreview = designPreview;
 		Configuration = config;
 		var proxy = useProxy ? new WebProxy("127.0.0.1", 8000) : null;
 		NotionRestClient = new NotionRestClient(Configuration.NotionConfig, proxy);
@@ -169,6 +173,9 @@ public sealed class DiscordBot
 
 	public async Task StartAsync()
 	{
+		if (this._designPreview)
+			throw new InvalidOperationException("Design preview mode must use StartDesignPreviewAsync so it cannot connect to Discord.");
+
 		await this.RunServerAsync(Configuration);
 #if !DEBUG1
 		await this.DiscordClient.ConnectAsync();
@@ -179,6 +186,16 @@ public sealed class DiscordBot
 		}
 		await this.WebApplication.StopAsync();
 		await this.DiscordClient.DisconnectAsync();
+	}
+
+	public async Task StartDesignPreviewAsync()
+	{
+		if (!this._designPreview)
+			throw new InvalidOperationException("StartDesignPreviewAsync is only available in design preview mode.");
+
+		await this.RunServerAsync(Configuration);
+		await this.WebApplication.WaitForShutdownAsync();
+		await this.WebApplication.StopAsync();
 	}
 
 	private async Task RunServerAsync(Config config)
@@ -252,7 +269,8 @@ public sealed class DiscordBot
 		builder.Services.AddSingleton<TrackerUpdates>();
 		builder.Services.AddScoped<TrackerService>();
 		builder.Services.AddScoped<NotionImportService>();
-		builder.Services.AddHostedService<GitHubPullRequestPollingService>();
+		if (!this._designPreview)
+			builder.Services.AddHostedService<GitHubPullRequestPollingService>();
 		builder.Services.AddSingleton(new ActivityBootState(Guid.NewGuid().ToString("N")));
 		builder.Services.AddSingleton(this.DiscordClient);
 		builder.Services.AddSingleton<ActivitySessionStore>();

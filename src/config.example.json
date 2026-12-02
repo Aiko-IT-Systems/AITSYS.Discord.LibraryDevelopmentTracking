@@ -17,6 +17,7 @@
 		"discord_public_key": "YOUR_PUBLIC_KEY",
 		"port": 6975,
 		"public_host": "lib-tracking-dev.discord.aitsys.dev",
+		"emulated_app_id": null,
 		"allow_local_dev": true,
 		"enable_whitelist": true,
 		"user_allowlist_only": false,

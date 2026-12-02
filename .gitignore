@@ -109,6 +109,7 @@ $RECYCLE.BIN/
 
 config.json
 .env
+.local-preview/
 *.lscache
 **/node_modules/**
 src/wwwroot/app.js

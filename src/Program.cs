@@ -12,6 +12,15 @@ internal class Program
 
 	static async Task Main(string[] args)
 	{
+		var designPreview = args.Contains("--design-preview", StringComparer.Ordinal);
+		if (designPreview
+			&& (!string.Equals(Environment.GetEnvironmentVariable("TRACKER_DESIGN_PREVIEW"), "1", StringComparison.Ordinal)
+				|| !string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase)))
+			throw new InvalidOperationException("Design preview mode requires TRACKER_DESIGN_PREVIEW=1 and ASPNETCORE_ENVIRONMENT=Development.");
+
+		if (!designPreview && string.Equals(Environment.GetEnvironmentVariable("TRACKER_DESIGN_PREVIEW"), "1", StringComparison.Ordinal))
+			throw new InvalidOperationException("TRACKER_DESIGN_PREVIEW=1 requires the --design-preview argument.");
+
 		while (!RestartLock.IsCancellationRequested)
 		{
 			Config? config;
@@ -25,6 +34,13 @@ internal class Program
 				config.TrackerConfig.GitHubToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? config.TrackerConfig.GitHubToken;
 				if (int.TryParse(Environment.GetEnvironmentVariable("GITHUB_POLL_INTERVAL_SECONDS"), out var pollInterval))
 					config.TrackerConfig.GitHubPollIntervalSeconds = pollInterval;
+				if (designPreview)
+				{
+					config.DiscordConfig.AllowLocalDev = true;
+					config.DiscordConfig.DiscordToken = "LOCAL_DESIGN_PREVIEW_GATEWAY_DISABLED";
+					config.NotionConfig.NotionToken = "LOCAL_DESIGN_PREVIEW_NOTION_DISABLED";
+					config.TrackerConfig.GitHubToken = string.Empty;
+				}
 			}
 			catch (Exception ex)
 			{
@@ -33,10 +49,16 @@ internal class Program
 			}
 
 #if DEBUG
-			DiscordBot bot = new(config, false);
+			DiscordBot bot = new(config, false, designPreview);
 #else
-			DiscordBot bot = new(config, false);
+			DiscordBot bot = new(config, false, designPreview);
 #endif
+			if (designPreview)
+			{
+				await bot.StartDesignPreviewAsync();
+				return;
+			}
+
 			await bot.StartAsync();
 			if (!RestartLock.IsCancellationRequested)
 				Console.WriteLine("Restarting bot...");

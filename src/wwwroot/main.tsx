@@ -1112,7 +1112,7 @@ function App() {
 						</nav>
 						<footer className="viewer-card">
 							<div className="viewer-identity">
-								{viewer && <ViewerAvatar viewer={viewer} />}
+								{viewer && <ViewerAvatar viewer={viewer} onError={showError} />}
 								<button
 									className="sidebar-toggle"
 									type="button"
@@ -2316,7 +2316,13 @@ function App() {
 	);
 }
 
-function ViewerAvatar({ viewer }: { viewer: ViewerIdentity }) {
+function ViewerAvatar({
+	viewer,
+	onError,
+}: {
+	viewer: ViewerIdentity;
+	onError: (cause: unknown, title?: string) => void;
+}) {
 	const [failed, setFailed] = useState(false);
 	const name = viewer.displayName?.trim() || viewer.username;
 	if (!viewer.avatarHash || failed)
@@ -2338,7 +2344,7 @@ function ViewerAvatar({ viewer }: { viewer: ViewerIdentity }) {
 					Math.round(bounds.left + bounds.width / 2),
 					Math.round(bounds.bottom),
 				).catch((cause) =>
-					showError(cause, "Couldn't open this Discord profile"),
+					onError(cause, "Couldn't open this Discord profile"),
 				);
 			}}
 		>
