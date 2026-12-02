@@ -878,7 +878,6 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var dueBefore = now - pollInterval;
 		var duePullRequests = this._db.PullRequests
 			.Include(item => item.Implementation).ThenInclude(item => item.Feature)
-			.Include(item => item.Implementation).ThenInclude(item => item.PullRequest)
 			.Include(item => item.Implementation).ThenInclude(item => item.Releases)
 			.Where(item => item.State == PullRequestState.Open
 				&& !item.Implementation.ManualTracking
