@@ -357,8 +357,9 @@ button {
 }
 
 .library-sort-trigger {
-	flex: 0 0 auto;
-	min-width: max-content;
+	flex: 0 0 112px;
+	width: 112px;
+	max-width: none;
 	white-space: nowrap;
 }
 
