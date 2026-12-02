@@ -290,7 +290,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return new LibraryRepositoryUpdateResult(library.Name, library.RepositoryUrl, library.Implementations.Count, true);
 	}
 
-	public async Task<FeatureSummaryDto> CreateFeatureAsync(string title, string? description, CancellationToken cancellationToken = default)
+	public async Task<FeatureSummaryDto> CreateFeatureAsync(string title, string? description, DateOnly? discordReleaseDate = null, bool isActive = false, bool isPublic = false, CancellationToken cancellationToken = default)
 	{
 		var cleanTitle = title.Trim();
 		if (string.IsNullOrWhiteSpace(cleanTitle) || cleanTitle.Length > 200)
@@ -314,6 +314,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			Key = key,
 			Title = cleanTitle,
 			Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+			DiscordReleaseDate = discordReleaseDate,
+			IsActive = isActive,
+			IsPublic = isPublic,
 			SortOrder = sortOrder
 		};
 		var libraries = await this._db.Libraries.Where(library => library.IsActive).OrderBy(library => library.SortOrder).ToListAsync(cancellationToken);

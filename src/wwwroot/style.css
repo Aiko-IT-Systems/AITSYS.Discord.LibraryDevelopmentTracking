@@ -1056,41 +1056,33 @@ button {
 	padding: 2px;
 }
 
-.manage-create {
-	border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
-	padding-bottom: 20px;
-}
-
-.manage-create h3,
 .admin-list-heading h3 {
 	margin: 0;
-	color: var(--text-strong, #fff);
-	font-size: 15px;
-}
-
-.manage-create>form {
-	margin-top: 14px;
+	white-space: nowrap;
+	flex: 0 0 auto;
 }
 
 .admin-list-heading {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 14px;
+	gap: 16px;
 	margin-bottom: 10px;
 }
 
 .admin-list-tools {
 	display: flex;
-	flex: 1 1 200px;
+	flex: 0 1 420px;
+	min-width: 0;
 	align-items: center;
-	justify-content: flex-start;
+	justify-content: flex-end;
 	gap: 8px;
 }
 
 .admin-feature-search {
+	flex: 1 1 260px;
 	width: min(100%, 300px);
-	min-width: 60px;
+	min-width: 0;
 }
 
 .admin-list-heading p {
@@ -1117,6 +1109,10 @@ button {
 	border-radius: 8px;
 	padding: 11px 12px;
 	background: var(--background-base-low, #232428);
+}
+
+.publication-row[data-draft="true"] {
+	border-style: dashed;
 }
 
 .feature-edit-form {
@@ -1168,17 +1164,10 @@ button {
 }
 
 .feature-access-indicator {
-	display: inline-flex;
-	flex: 0 0 auto;
 	min-height: 28px;
-	align-items: center;
-	gap: 6px;
 	padding: 4px 9px;
 	border-radius: 999px;
-	background: var(--background-mod-subtle, rgba(255, 255, 255, .06));
-	color: var(--text-default, #dbdee1);
-	font-size: 12px;
-	white-space: nowrap;
+	font-size: 16px;
 }
 
 .feature-access-indicator.is-active {
@@ -1435,20 +1424,6 @@ button {
 }
 
 @media (max-width: 700px) {
-	.admin-list-heading {
-		align-items: stretch;
-		flex-direction: column;
-	}
-
-	.admin-list-tools {
-		flex-basis: auto;
-		justify-content: flex-start;
-	}
-
-	.admin-feature-search {
-		flex: 1 1 auto;
-	}
-
 	.publication-row {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -1650,5 +1625,21 @@ button {
 
 	.admin-row-actions {
 		align-self: flex-end;
+	}
+}
+
+@media (max-width: 480px) {
+	.admin-list-heading {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.admin-list-tools {
+		flex-basis: auto;
+		justify-content: flex-end;
+	}
+
+	.admin-feature-search {
+		flex: 1 1 auto;
 	}
 }

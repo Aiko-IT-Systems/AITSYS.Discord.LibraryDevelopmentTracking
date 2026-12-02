@@ -676,7 +676,7 @@ public sealed class DiscordBot
 
 			try
 			{
-				return Results.Json(await tracker.CreateFeatureAsync(payload.Title, payload.Description, cancellationToken), statusCode: StatusCodes.Status201Created);
+				return Results.Json(await tracker.CreateFeatureAsync(payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, cancellationToken), statusCode: StatusCodes.Status201Created);
 			}
 			catch (ArgumentException ex)
 			{
@@ -1447,7 +1447,7 @@ public sealed class DiscordBot
 	private sealed record UpdateLibraryRequest(string LibraryName, string Status, string? PrCommit, string? Version, string? Notes);
 	private sealed record CreateNotionRequest(string Title, string Description, bool AutoEnable = true);
 	private sealed record UpdateNotionMetadataRequest(string Title, string Description);
-	private sealed record CreateFeatureRequest(string Title, string? Description);
+	private sealed record CreateFeatureRequest(string Title, string? Description, DateOnly? DiscordReleaseDate = null, bool IsActive = false, bool IsPublic = false);
 	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic);
 	private sealed record SetFeaturePublicRequest(bool IsPublic);
 	private sealed record SetFeatureActiveRequest(bool IsActive);

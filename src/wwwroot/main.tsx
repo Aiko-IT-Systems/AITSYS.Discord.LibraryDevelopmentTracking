@@ -36,7 +36,8 @@ import {
 	Switch,
 	DatePicker,
 	Chip,
-    SearchBar,
+	SearchBar,
+	PlusIcon,
 } from "@discord/mana";
 import {
 	ArcElement,
@@ -305,6 +306,25 @@ const EditIcon: IconComponent = ({
 			fill={color}
 			d="m13.96 5.46 4.58 4.58a1 1 0 0 0 1.42 0l1.38-1.38a2 2 0 0 0 0-2.82l-3.18-3.18a2 2 0 0 0-2.82 0l-1.38 1.38a1 1 0 0 0 0 1.42ZM2.11 20.16l.73-4.22a3 3 0 0 1 .83-1.61l7.87-7.87a1 1 0 0 1 1.42 0l4.58 4.58a1 1 0 0 1 0 1.42l-7.87 7.87a3 3 0 0 1-1.6.83l-4.23.73a1.5 1.5 0 0 1-1.73-1.73Z"
 		/>
+	</svg>
+);
+const RefreshIcon: IconComponent = ({
+	size = 16,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path
+			fill={color}
+			d="M21 2a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 1 1 0-2h3.93A8 8 0 0 0 6.97 5.78a1 1 0 0 1-1.26-1.56A9.98 9.98 0 0 1 20 6V3a1 1 0 0 1 1-1ZM3 22a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h6a1 1 0 1 1 0 2H5.07a8 8 0 0 0 11.96 2.22 1 1 0 1 1 1.26 1.56A9.99 9.99 0 0 1 4 18v3a1 1 0 0 1-1 1Z"
+		></path>
 	</svg>
 );
 const AuditLogIcon: IconComponent = ({
@@ -625,9 +645,6 @@ function App() {
 	} | null>(null);
 	const [adminStatus, setAdminStatus] = useState("");
 	const [importBusy, setImportBusy] = useState(false);
-	const [createFeatureBusy, setCreateFeatureBusy] = useState(false);
-	const [newFeatureTitle, setNewFeatureTitle] = useState("");
-	const [newFeatureDescription, setNewFeatureDescription] = useState("");
 	const [featureVisibility, setFeatureVisibility] = useState<
 		FeatureVisibility[]
 	>([]);
@@ -635,6 +652,7 @@ function App() {
 	const [featureVisibilityLoaded, setFeatureVisibilityLoaded] =
 		useState(false);
 	const [featureEditId, setFeatureEditId] = useState<string | null>(null);
+	const [featureEditIsNew, setFeatureEditIsNew] = useState(false);
 	const [featureEditTitle, setFeatureEditTitle] = useState("");
 	const [featureEditDescription, setFeatureEditDescription] = useState("");
 	const [featureEditDate, setFeatureEditDate] = useState("");
@@ -903,39 +921,6 @@ function App() {
 		}
 	}
 
-	async function createFeature(event: React.FormEvent) {
-		event.preventDefault();
-		setCreateFeatureBusy(true);
-		setAdminStatus("Creating feature and its library implementation rows…");
-		try {
-			const feature = await fetchActivityJson<{ customId: string }>(
-				"/api/admin/tracker/features",
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						title: newFeatureTitle.trim(),
-						description: newFeatureDescription.trim() || null,
-					}),
-				},
-			);
-			setNewFeatureTitle("");
-			setNewFeatureDescription("");
-			setAdminStatus(
-				"Feature created with a Not Started row for each active library.",
-			);
-			await Promise.all([
-				loadNotions(false, feature.customId),
-				loadFeatureVisibility(),
-			]);
-		} catch (cause) {
-			showError(cause, "Couldn't create this feature");
-			setAdminStatus("Feature creation failed. Check the error above.");
-		} finally {
-			setCreateFeatureBusy(false);
-		}
-	}
-
 	async function loadFeatureVisibility(background = false) {
 		const visibilityRequest = ++featureVisibilityRequestId.current;
 		if (!background) setPublicationLoading(true);
@@ -960,6 +945,7 @@ function App() {
 	}
 
 	function beginFeatureEdit(feature: FeatureVisibility) {
+		setFeatureEditIsNew(false);
 		setFeatureEditId(feature.id);
 		setFeatureEditTitle(feature.title);
 		setFeatureEditDescription(feature.description ?? "");
@@ -968,33 +954,137 @@ function App() {
 		setFeatureEditIsPublic(feature.isPublic);
 	}
 
+	function beginFeatureCreate() {
+		setFeatureEditId(null);
+		setFeatureEditIsNew(true);
+		setFeatureEditTitle("");
+		setFeatureEditDescription("");
+		setFeatureEditDate("");
+		setFeatureEditIsActive(false);
+		setFeatureEditIsPublic(false);
+	}
+
 	async function saveFeatureMetadata(event: React.FormEvent) {
 		event.preventDefault();
-		if (!featureEditId) return;
+		if (!featureEditIsNew && !featureEditId) return;
 		setFeatureEditBusy(true);
 		try {
-			await fetchActivityJson(
-				`/api/admin/tracker/features/${encodeURIComponent(featureEditId)}`,
-				{
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						title: featureEditTitle.trim(),
-						description: featureEditDescription.trim() || null,
-						discordReleaseDate: featureEditDate || null,
-						isActive: featureEditIsActive,
-						isPublic: featureEditIsPublic,
-					}),
-				},
-			);
-			setAdminStatus("Feature settings updated.");
-			setFeatureEditId(null);
-			await Promise.all([loadFeatureVisibility(), loadNotions(true)]);
+			const payload = {
+				title: featureEditTitle.trim(),
+				description: featureEditDescription.trim() || null,
+				discordReleaseDate: featureEditDate || null,
+				isActive: featureEditIsActive,
+				isPublic: featureEditIsPublic,
+			};
+			if (featureEditIsNew) {
+				const feature = await fetchActivityJson<{ customId: string }>(
+					"/api/admin/tracker/features",
+					{
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify(payload),
+					},
+				);
+				setAdminStatus(
+					"Feature created with a Not Started row for each active library.",
+				);
+				setFeatureEditIsNew(false);
+				setFeatureEditId(null);
+				await Promise.all([
+					loadNotions(false, feature.customId),
+					loadFeatureVisibility(),
+				]);
+			} else {
+				await fetchActivityJson(
+					`/api/admin/tracker/features/${encodeURIComponent(featureEditId!)}`,
+					{
+						method: "PUT",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify(payload),
+					},
+				);
+				setAdminStatus("Feature settings updated.");
+				setFeatureEditId(null);
+				await Promise.all([loadFeatureVisibility(), loadNotions(true)]);
+			}
 		} catch (cause) {
-			showError(cause, "Couldn't update this feature");
+			showError(
+				cause,
+				featureEditIsNew
+					? "Couldn't create this feature"
+					: "Couldn't update this feature",
+			);
 		} finally {
 			setFeatureEditBusy(false);
 		}
+	}
+
+	function cancelFeatureEdit() {
+		setFeatureEditId(null);
+		setFeatureEditIsNew(false);
+	}
+
+	function renderFeatureEditForm() {
+		return (
+			<form
+				className="feature-edit-form"
+				onSubmit={(event) => void saveFeatureMetadata(event)}
+			>
+				<TextInput
+					label="Title"
+					maxLength={200}
+					required
+					value={featureEditTitle}
+					onChange={setFeatureEditTitle}
+				/>
+				<TextArea
+					label="Description"
+					rows={3}
+					maxLength={5000}
+					value={featureEditDescription}
+					onChange={setFeatureEditDescription}
+				/>
+				<DatePicker
+					label="Discord release date (optional)"
+					description="The date when this tracker was released in Discord (optional)"
+					value={parseDateOnly(featureEditDate)}
+					onChange={(date) => setFeatureEditDate(formatDateOnly(date))}
+				/>
+				<div className="feature-edit-visibility">
+					<Switch
+						label="Enabled"
+						description="This tracker will be available for library developers"
+						checked={featureEditIsActive}
+						disabled={featureEditBusy}
+						onChange={setFeatureEditIsActive}
+					/>
+					<Switch
+						label="Public"
+						description="This tracker will be visible to the public"
+						checked={featureEditIsPublic}
+						disabled={featureEditBusy}
+						onChange={setFeatureEditIsPublic}
+					/>
+				</div>
+				<div className="feature-edit-actions">
+					<Button
+						text="Cancel"
+						type="button"
+						size="md"
+						variant="secondary"
+						disabled={featureEditBusy}
+						onClick={cancelFeatureEdit}
+					/>
+					<Button
+						text={featureEditIsNew ? "Create tracker" : "Save changes"}
+						size="md"
+						type="submit"
+						loading={featureEditBusy}
+						disabled={!featureEditTitle.trim()}
+					/>
+				</div>
+			</form>
+		);
 	}
 
 	async function openLibraryAudit(library: Library) {
@@ -2347,37 +2437,9 @@ function App() {
 				<ModalBody>
 					<div className="manage-content">
 						<section>
-							<Heading level={3}>Create a feature</Heading>
-							<br />
-							<form
-								className="form-stack"
-								onSubmit={(event) => void createFeature(event)}
-							>
-								<TextInput
-									label="Title"
-									maxLength={200}
-									required
-									value={newFeatureTitle}
-									onChange={setNewFeatureTitle}
-								/>
-								<TextArea
-									label="Description (optional)"
-									rows={3}
-									maxLength={5000}
-									value={newFeatureDescription}
-									onChange={setNewFeatureDescription}
-								/>
-								<Button
-									text="Create feature"
-									type="submit"
-									loading={createFeatureBusy}
-									disabled={!newFeatureTitle.trim()}
-								/>
-							</form>
-						</section>
-						<section>
-								<Text variant="display-sm" className="admin-list-tools">
-									<Heading level={3}>Tracker access</Heading>
+							<div className="admin-list-heading">
+								<Heading level={3}>Tracker access</Heading>
+								<div className="admin-list-tools">
 									<SearchBar
 										query={adminFeatureSearch}
 										placeholder="Search features"
@@ -2388,158 +2450,110 @@ function App() {
 											setAdminFeatureSearch(query)
 										}
 									/>
-									<Button
-										text="Refresh"
+									<IconButton
+						aria-label="Add new tracker"
+						aria-controls="new-tracker-draft"
+						aria-expanded={featureEditIsNew}
 										size="md"
+										icon={PlusIcon}
+						disabled={featureEditBusy || featureEditIsNew || featureEditId !== null}
+						onClick={beginFeatureCreate}
+									/>
+									<IconButton
+										aria-label="Refresh tracker list"
+										size="md"
+										icon={RefreshIcon}
 										variant="secondary"
 										loading={publicationLoading}
 										onClick={() =>
 											void loadFeatureVisibility()
 										}
 									/>
-								</Text>
+								</div>
+							</div>
 							<div className="publication-list">
-								{visibleAdminFeatures.map((feature) => (
+							{featureEditIsNew && (
+								<div
+									id="new-tracker-draft"
+									className="publication-row"
+									data-active={featureEditIsActive}
+									data-draft="true"
+								>
+									<div className="publication-title">
+										<strong>{featureEditTitle || "New tracker"}</strong>
+										<span>
+											{featureEditDescription ||
+												(featureEditTitle
+													? "No description provided."
+													: "Unsaved draft")}
+										</span>
+									</div>
+									<div className="feature-access-summary">
+										{featureEditIsPublic && (
+											<Chip
+												text="Public"
+												icon={PublicFeatureIcon}
+												variant="grayDark"
+											/>
+										)}
+									</div>
+									{renderFeatureEditForm()}
+								</div>
+							)}
+							{visibleAdminFeatures.map((feature) => {
+								const isEditing = featureEditId === feature.id;
+								const isActive = isEditing
+									? featureEditIsActive
+									: feature.isActive;
+								const isPublic = isEditing
+									? featureEditIsPublic
+									: feature.isPublic;
+								const title = isEditing
+									? featureEditTitle || feature.title
+									: feature.title;
+								const description = isEditing
+									? featureEditDescription
+									: feature.description ?? "";
+								return (
 									<div
 										className="publication-row"
-										data-active={feature.isActive}
+										data-active={isActive}
 										key={feature.id}
 									>
 										<div className="publication-title">
-											<strong>{feature.title}</strong>
+											<strong>{title}</strong>
 											<span>
-												{feature.description ||
+												{description ||
 													"No description provided."}
 											</span>
 										</div>
 										<div className="feature-access-summary">
-											<span
-												className={`feature-access-indicator ${feature.isPublic ? "is-public" : "is-private"}`}
-											>
-												{feature.isPublic ? (
-													<PublicFeatureIcon />
-												) : (
-													<PrivateFeatureIcon />
-												)}
-												{feature.isPublic
-													? "Public"
-													: "Private"}
-											</span>
+											{isPublic && (
+												<Chip
+													text="Public"
+													icon={PublicFeatureIcon}
+													variant="grayDark"
+												/>
+											)}
 											<IconButton
 												aria-label={`Edit ${feature.title}`}
 												title={`Edit ${feature.title}`}
 												size="sm"
 												variant="secondary"
 												icon={EditIcon}
-												disabled={featureEditBusy}
-												onClick={() =>
-													beginFeatureEdit(feature)
+												disabled={
+													featureEditBusy ||
+													(featureEditId !== null && !isEditing) ||
+													featureEditIsNew
 												}
+												onClick={() => beginFeatureEdit(feature)}
 											/>
 										</div>
-										{featureEditId === feature.id && (
-											<form
-												className="feature-edit-form"
-												onSubmit={(event) =>
-													void saveFeatureMetadata(
-														event,
-													)
-												}
-											>
-												<TextInput
-													label="Title"
-													maxLength={200}
-													required
-													value={featureEditTitle}
-													onChange={
-														setFeatureEditTitle
-													}
-												/>
-												<TextArea
-													label="Description"
-													rows={3}
-													maxLength={5000}
-													value={
-														featureEditDescription
-													}
-													onChange={
-														setFeatureEditDescription
-													}
-												/>
-												<DatePicker
-													label="Discord release date (optional)"
-													description="The date when this tracker was released in Discord (optional)"
-													value={parseDateOnly(
-														featureEditDate,
-													)}
-													onChange={(date) =>
-														setFeatureEditDate(
-															formatDateOnly(
-																date,
-															),
-														)
-													}
-												/>
-												<div className="feature-edit-visibility">
-													<Switch
-														label="Enabled"
-														description="This tracker will be available for library developers"
-														checked={
-															featureEditIsActive
-														}
-														disabled={
-															featureEditBusy
-														}
-														onChange={
-															setFeatureEditIsActive
-														}
-													/>
-													<Switch
-														label="Public"
-														description="This tracker will be visible to the public"
-														checked={
-															featureEditIsPublic
-														}
-														disabled={
-															featureEditBusy
-														}
-														onChange={
-															setFeatureEditIsPublic
-														}
-													/>
-												</div>
-												<div className="feature-edit-actions">
-													<Button
-														text="Cancel"
-														type="button"
-														size="md"
-														variant="secondary"
-														disabled={
-															featureEditBusy
-														}
-														onClick={() =>
-															setFeatureEditId(
-																null,
-															)
-														}
-													/>
-													<Button
-														text="Save changes"
-														size="md"
-														type="submit"
-														loading={
-															featureEditBusy
-														}
-														disabled={
-															!featureEditTitle.trim()
-														}
-													/>
-												</div>
-											</form>
-										)}
+										{isEditing && renderFeatureEditForm()}
 									</div>
-								))}
-								{visibleAdminFeatures.length === 0 && (
+								);
+							})}
+								{visibleAdminFeatures.length === 0 && !featureEditIsNew && (
 									<Text
 										variant="text-sm/normal"
 										color="text-subtle"
