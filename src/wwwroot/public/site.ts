@@ -53,6 +53,8 @@ interface PublicFeatureDetails {
 	title: string;
 	description: string | null;
 	category: string | null;
+	references: { kind: string; url: string }[];
+	media: { id: string; description: string; contentType: string; url: string }[];
 	libraries: PublicLibraryStatus[];
 }
 
@@ -163,6 +165,36 @@ function safeCommitUrl(value: string | null): string | null {
 			&& !url.search
 			&& !url.hash
 			&& /^\/[^/]+\/[^/]+\/commit\/[0-9a-f]{7,40}\/?$/i.test(url.pathname)
+			? url.href
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+function safeDiscordAnnouncementUrl(value: string): string | null {
+	try {
+		const url = new URL(value);
+		return url.protocol === "https:"
+			&& ["discord.com", "discordapp.com"].includes(url.hostname)
+			&& !url.username
+			&& !url.password
+			&& (!url.port || url.port === "443")
+			&& !url.search
+			&& !url.hash
+			&& /^\/channels\/\d{17,20}\/\d{17,20}(?:\/\d{17,20})?\/?$/i.test(url.pathname)
+			? url.href
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+function safeFeatureMediaUrl(value: string): string | null {
+	try {
+		const url = new URL(value, window.location.origin);
+		return url.origin === window.location.origin
+			&& /^\/api\/v1\/trackers\/[^/]+\/media\/[0-9a-f-]{36}$/i.test(url.pathname)
 			? url.href
 			: null;
 	} catch {
@@ -317,6 +349,10 @@ function renderFeatureDetail(feature: PublicFeatureDetails | undefined, loading 
 	}
 
 	const heading = node("div", "detail-heading");
+	const botAvatar = brandAvatar.cloneNode(true) as HTMLImageElement;
+	botAvatar.className = "detail-avatar";
+	botAvatar.alt = "";
+	botAvatar.removeAttribute("id");
 	const headingCopy = node("div", "detail-heading-copy");
 	headingCopy.append(node("h2", "detail-title", feature.title));
 	if (feature.description)
@@ -338,8 +374,58 @@ function renderFeatureDetail(feature: PublicFeatureDetails | undefined, loading 
 	canvas.setAttribute("aria-label", "Implementation status breakdown");
 	chartFrame.append(canvas);
 	chartPanel.append(chartFrame);
-	heading.append(headingCopy);
+	heading.append(botAvatar, headingCopy);
 	detail.append(heading);
+	const referenceLinks = node("nav", "feature-reference-links");
+	for (const reference of feature.references ?? []) {
+		const url = reference.kind === "Announcement"
+			? safeDiscordAnnouncementUrl(reference.url)
+			: reference.kind === "ImplementationCommit"
+				? safeCommitUrl(reference.url)
+				: reference.kind === "ImplementationPullRequest"
+					? safePullRequestUrl(reference.url)
+					: null;
+		if (!url) continue;
+		const path = new URL(url).pathname.split("/").filter(Boolean);
+		const label = reference.kind === "Announcement"
+			? "Discord announcement"
+			: reference.kind === "ImplementationPullRequest"
+				? `PR #${path.at(-1)}`
+				: `Commit @${path.at(-1)!.slice(0, 7)}`;
+		const link = node("a", "reference-button", label);
+		link.href = url;
+		link.target = "_blank";
+		link.rel = "noopener noreferrer";
+		referenceLinks.append(link);
+	}
+	if (referenceLinks.childElementCount > 0)
+		detail.append(referenceLinks);
+	const mediaGallery = node("div", "feature-media-gallery");
+	for (const media of feature.media ?? []) {
+		const url = safeFeatureMediaUrl(media.url);
+		if (!url) continue;
+		const figure = node("figure", "feature-media-card");
+		if (media.contentType.startsWith("video/")) {
+			const video = node("video");
+			video.src = url;
+			video.controls = true;
+			video.preload = "metadata";
+			video.setAttribute("aria-label", media.description);
+			figure.append(video);
+		} else if (media.contentType.startsWith("image/")) {
+			const image = node("img");
+			image.src = url;
+			image.alt = media.description;
+			image.loading = "lazy";
+			figure.append(image);
+		} else {
+			continue;
+		}
+		figure.append(node("figcaption", "", media.description));
+		mediaGallery.append(figure);
+	}
+	if (mediaGallery.childElementCount > 0)
+		detail.append(mediaGallery);
 	chartsRow.append(languagePanel, chartPanel);
 	detail.append(chartsRow);
 
