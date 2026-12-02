@@ -141,6 +141,13 @@ public static class PublicSiteRoutes
 			var feature = await tracker.GetFeatureDetailsAsync(id, token);
 			return feature is null ? Results.NotFound() : Results.Json(feature);
 		});
+		app.MapGet("/api/v1/trackers/{id}/media/{mediaId:guid}", async (string id, Guid mediaId, PublicTrackerService tracker, CancellationToken token) =>
+		{
+			var media = await tracker.GetPublicMediaAsync(id, mediaId, token);
+			return media is null
+				? Results.NotFound()
+				: Results.File(media.Path, media.ContentType, enableRangeProcessing: media.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase));
+		});
 		app.MapFallback("/public/{**path}", async (HttpContext context, string? path) =>
 		{
 			if (string.Equals(path, "api", StringComparison.OrdinalIgnoreCase)

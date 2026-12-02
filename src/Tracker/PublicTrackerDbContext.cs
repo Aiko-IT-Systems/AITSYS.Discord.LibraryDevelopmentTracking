@@ -13,6 +13,8 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 public sealed class PublicTrackerDbContext(DbContextOptions<PublicTrackerDbContext> options) : DbContext(options)
 {
 	public DbSet<PublicFeatureRow> Features => this.Set<PublicFeatureRow>();
+	public DbSet<PublicFeatureReferenceRow> FeatureReferences => this.Set<PublicFeatureReferenceRow>();
+	public DbSet<PublicFeatureMediaRow> FeatureMedia => this.Set<PublicFeatureMediaRow>();
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
@@ -32,7 +34,41 @@ public sealed class PublicTrackerDbContext(DbContextOptions<PublicTrackerDbConte
 		features.Property(row => row.PullRequestLink).HasColumnName("PullRequestLink").HasColumnType("jsonb");
 		features.Property(row => row.CommitUrl).HasColumnName("CommitUrl");
 		features.Property(row => row.DiscordReleaseDate).HasColumnName("DiscordReleaseDate").HasColumnType("date");
+
+		var references = modelBuilder.Entity<PublicFeatureReferenceRow>();
+		references.HasNoKey().ToView("public_feature_references", "public");
+		references.Property(row => row.FeatureKey).HasColumnName("FeatureKey");
+		references.Property(row => row.Kind).HasColumnName("Kind");
+		references.Property(row => row.Url).HasColumnName("Url");
+		references.Property(row => row.SortOrder).HasColumnName("SortOrder");
+
+		var media = modelBuilder.Entity<PublicFeatureMediaRow>();
+		media.HasNoKey().ToView("public_feature_media", "public");
+		media.Property(row => row.FeatureKey).HasColumnName("FeatureKey");
+		media.Property(row => row.MediaId).HasColumnName("MediaId");
+		media.Property(row => row.StorageKey).HasColumnName("StorageKey");
+		media.Property(row => row.ContentType).HasColumnName("ContentType");
+		media.Property(row => row.Description).HasColumnName("Description");
+		media.Property(row => row.SortOrder).HasColumnName("SortOrder");
 	}
+}
+
+public sealed class PublicFeatureReferenceRow
+{
+	public required string FeatureKey { get; set; }
+	public required string Kind { get; set; }
+	public required string Url { get; set; }
+	public int SortOrder { get; set; }
+}
+
+public sealed class PublicFeatureMediaRow
+{
+	public required string FeatureKey { get; set; }
+	public Guid MediaId { get; set; }
+	public required string StorageKey { get; set; }
+	public required string ContentType { get; set; }
+	public required string Description { get; set; }
+	public int SortOrder { get; set; }
 }
 
 public sealed class PublicFeatureRow

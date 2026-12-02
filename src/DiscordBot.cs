@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
@@ -253,6 +254,7 @@ public sealed class DiscordBot
 		if (string.IsNullOrWhiteSpace(config.TrackerConfig?.DatabaseConnectionString))
 			throw new InvalidOperationException("TRACKER_DATABASE_CONNECTION_STRING must be configured.");
 		builder.Services.AddDbContext<TrackerDbContext>(options => options.UseNpgsql(config.TrackerConfig.DatabaseConnectionString));
+		builder.Services.AddSingleton<FeatureMediaStore>();
 		PublicSiteRoutes.AddServices(builder.Services);
 		if (string.IsNullOrWhiteSpace(config.TrackerConfig.RedisConnectionString))
 			throw new InvalidOperationException("tracker_config.redis_connection_string or TRACKER_REDIS_CONNECTION_STRING must be configured.");
@@ -677,7 +679,7 @@ public sealed class DiscordBot
 
 			try
 			{
-				return Results.Json(await tracker.CreateFeatureAsync(payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, cancellationToken), statusCode: StatusCodes.Status201Created);
+				return Results.Json(await tracker.CreateFeatureAsync(payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, payload.References, cancellationToken), statusCode: StatusCodes.Status201Created);
 			}
 			catch (ArgumentException ex)
 			{
@@ -710,7 +712,7 @@ public sealed class DiscordBot
 				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
-				await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, cancellationToken);
+				await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, payload.References, cancellationToken);
 				return Results.NoContent();
 			}
 			catch (ArgumentException ex)
@@ -721,6 +723,71 @@ public sealed class DiscordBot
 			{
 				return Results.NotFound(new { message = ex.Message });
 			}
+		});
+
+		this.WebApplication.MapPost("/api/admin/tracker/features/{featureId:guid}/media", async (
+			HttpContext context,
+			Guid featureId,
+			[FromForm] IFormFile? file,
+			[FromForm] string? description,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Tracker media is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+			if (file is null || file.Length is < 1 or > 25 * 1024 * 1024)
+				return Results.BadRequest(new { message = "Select a supported media file within the upload size limit." });
+
+			try
+			{
+				await using var source = file.OpenReadStream();
+				using var content = new MemoryStream((int)file.Length);
+				await source.CopyToAsync(content, cancellationToken);
+				var media = await tracker.AddFeatureMediaAsync(featureId, description ?? string.Empty, file.ContentType, content.ToArray(), cancellationToken);
+				return Results.Json(media, statusCode: StatusCodes.Status201Created);
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+		}).DisableAntiforgery();
+		this.WebApplication.MapDelete("/api/admin/tracker/features/{featureId:guid}/media/{mediaId:guid}", async (
+			HttpContext context,
+			Guid featureId,
+			Guid mediaId,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Tracker media is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+			try
+			{
+				await tracker.DeleteFeatureMediaAsync(featureId, mediaId, cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+		});
+		this.WebApplication.MapGet("/api/tracking/features/{featureId:guid}/media/{mediaId:guid}", async (
+			HttpContext context,
+			Guid featureId,
+			Guid mediaId,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) =>
+		{
+			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			return media is null
+				? Results.NotFound()
+				: Results.File(media.Path, media.ContentType, enableRangeProcessing: media.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase));
 		});
 
 		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/publication", async (
@@ -1453,8 +1520,8 @@ public sealed class DiscordBot
 	private sealed record UpdateLibraryRequest(string LibraryName, string Status, string? PrCommit, string? Version, string? Notes);
 	private sealed record CreateNotionRequest(string Title, string Description, bool AutoEnable = true);
 	private sealed record UpdateNotionMetadataRequest(string Title, string Description);
-	private sealed record CreateFeatureRequest(string Title, string? Description, DateOnly? DiscordReleaseDate = null, bool IsActive = false, bool IsPublic = false);
-	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic);
+	private sealed record CreateFeatureRequest(string Title, string? Description, DateOnly? DiscordReleaseDate = null, bool IsActive = false, bool IsPublic = false, FeatureReferenceInput[]? References = null);
+	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, FeatureReferenceInput[]? References = null);
 	private sealed record SetFeaturePublicRequest(bool IsPublic);
 	private sealed record SetFeatureActiveRequest(bool IsActive);
 	private sealed record SetManualImplementationRequest(string Status, string? Version, string? CommitUrl);

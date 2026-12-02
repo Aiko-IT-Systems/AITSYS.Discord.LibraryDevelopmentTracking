@@ -217,6 +217,72 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
                     b.ToTable("Features");
                 });
 
+            modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeatureMedia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("FeatureId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FeatureId", "SortOrder");
+
+                    b.ToTable("FeatureMedia");
+                });
+
+            modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeatureReference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FeatureId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FeatureId", "SortOrder");
+
+                    b.ToTable("FeatureReferences");
+                });
+
             modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedLibrary", b =>
                 {
                     b.Property<Guid>("Id")
@@ -381,6 +447,28 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
                     b.Navigation("Library");
                 });
 
+            modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeatureMedia", b =>
+                {
+                    b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeature", "Feature")
+                        .WithMany("Media")
+                        .HasForeignKey("FeatureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Feature");
+                });
+
+            modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeatureReference", b =>
+                {
+                    b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeature", "Feature")
+                        .WithMany("References")
+                        .HasForeignKey("FeatureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Feature");
+                });
+
             modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ImplementationAuditEntry", b =>
                 {
                     b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.FeatureImplementation", "Implementation")
@@ -439,6 +527,10 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
             modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeature", b =>
                 {
                     b.Navigation("Implementations");
+
+                    b.Navigation("Media");
+
+                    b.Navigation("References");
                 });
 
             modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedLibrary", b =>

@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, IDistributedCache cache, ILogger<TrackerService> logger, Config config, TrackerWriteCoordinator writes, TrackerUpdates updates)
+public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, IDistributedCache cache, ILogger<TrackerService> logger, Config config, TrackerWriteCoordinator writes, TrackerUpdates updates, FeatureMediaStore imageStore)
 {
 	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private static readonly JsonSerializerOptions s_cacheOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -26,6 +26,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private readonly Config _config = config;
 	private readonly TrackerWriteCoordinator _writes = writes;
 	private readonly TrackerUpdates _updates = updates;
+	private readonly FeatureMediaStore _imageStore = imageStore;
 
 	private Task SaveChangesAsync(CancellationToken cancellationToken)
 		=> this._writes.CommitAsync(() => this._db.SaveChangesAsync(cancellationToken), cancellationToken);
@@ -87,6 +88,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var revision = this._writes.Revision;
 		var feature = await this._db.Features.AsNoTracking()
 			.AsSplitQuery()
+			.Include(item => item.References)
+			.Include(item => item.Media)
 			.Include(item => item.Implementations).ThenInclude(item => item.Library)
 			.Include(item => item.Implementations).ThenInclude(item => item.PullRequest)
 			.Include(item => item.Implementations).ThenInclude(item => item.Releases)
@@ -123,7 +126,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				.ToDictionary(GetStatusLabel, status => group.Count(library => library.Status == GetStatusLabel(status)))))
 			.ToList();
 
-		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key), statusCounts, languageCounts, libraries);
+		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key), statusCounts, languageCounts, libraries,
+			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
+			[.. feature.Media.OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))]);
 		await this.TryWriteCacheAsync(cacheKey, details, revision, cancellationToken);
 		return details;
 	}
@@ -290,7 +295,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return new LibraryRepositoryUpdateResult(library.Name, library.RepositoryUrl, library.Implementations.Count, true);
 	}
 
-	public async Task<FeatureSummaryDto> CreateFeatureAsync(string title, string? description, DateOnly? discordReleaseDate = null, bool isActive = false, bool isPublic = false, CancellationToken cancellationToken = default)
+	public async Task<FeatureSummaryDto> CreateFeatureAsync(string title, string? description, DateOnly? discordReleaseDate = null, bool isActive = false, bool isPublic = false, IReadOnlyList<FeatureReferenceInput>? references = null, CancellationToken cancellationToken = default)
 	{
 		var cleanTitle = title.Trim();
 		if (string.IsNullOrWhiteSpace(cleanTitle) || cleanTitle.Length > 200)
@@ -308,6 +313,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			key = $"{keyBase}-{id.ToString("N")[..8]}";
 
 		var sortOrder = (await this._db.Features.Select(feature => (int?)feature.SortOrder).MaxAsync(cancellationToken) ?? -1) + 1;
+		var normalizedReferences = NormalizeFeatureReferences(references);
 		var feature = new TrackedFeature
 		{
 			Id = id,
@@ -319,6 +325,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			IsPublic = isPublic,
 			SortOrder = sortOrder
 		};
+		feature.References.AddRange(normalizedReferences.Select((reference, index) => new TrackedFeatureReference
+		{
+			Kind = reference.Kind,
+			Url = reference.Url,
+			SortOrder = index
+		}));
 		var libraries = await this._db.Libraries.Where(library => library.IsActive).OrderBy(library => library.SortOrder).ToListAsync(cancellationToken);
 		foreach (var library in libraries)
 		{
@@ -335,32 +347,107 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 	public async Task<IReadOnlyList<FeatureVisibilityDto>> GetFeatureVisibilityAsync(CancellationToken cancellationToken = default)
 	{
-		return await this._db.Features.AsNoTracking()
+		var features = await this._db.Features.AsNoTracking()
+			.Include(feature => feature.References)
+			.Include(feature => feature.Media)
 			.OrderByDescending(feature => feature.DiscordReleaseDate ?? DateOnly.FromDateTime(feature.CreatedAt.UtcDateTime))
 			.ThenByDescending(feature => feature.SortOrder)
 			.ThenBy(feature => feature.Title)
-			.Select(feature => new FeatureVisibilityDto(feature.Id, feature.Title, feature.Description, feature.DiscordReleaseDate, feature.IsActive, feature.IsPublic))
 			.ToListAsync(cancellationToken);
+		return [.. features.Select(feature => new FeatureVisibilityDto(feature.Id, feature.Title, feature.Description, feature.DiscordReleaseDate, feature.IsActive, feature.IsPublic,
+			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
+			[.. feature.Media.OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))]))];
 	}
 
-	public async Task UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, bool isActive, bool isPublic, CancellationToken cancellationToken = default)
+	public async Task UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, bool isActive, bool isPublic, IReadOnlyList<FeatureReferenceInput>? references = null, CancellationToken cancellationToken = default)
 	{
 		var cleanTitle = title.Trim();
 		if (string.IsNullOrWhiteSpace(cleanTitle) || cleanTitle.Length > 200)
 			throw new ArgumentException("A feature title of 1–200 characters is required.", nameof(title));
 		if (description?.Length > 5000)
 			throw new ArgumentException("Feature descriptions cannot exceed 5,000 characters.", nameof(description));
+		var normalizedReferences = references is null ? null : NormalizeFeatureReferences(references);
 
-		var feature = await this._db.Features.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+		var feature = await this._db.Features.Include(item => item.References).FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
 			?? throw new KeyNotFoundException("The feature was not found.");
 		feature.Title = cleanTitle;
 		feature.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
 		feature.DiscordReleaseDate = discordReleaseDate;
 		feature.IsActive = isActive;
 		feature.IsPublic = isPublic;
+		if (normalizedReferences is not null)
+		{
+			feature.References.Clear();
+			feature.References.AddRange(normalizedReferences.Select((reference, index) => new TrackedFeatureReference
+			{
+				FeatureId = featureId,
+				Kind = reference.Kind,
+				Url = reference.Url,
+				SortOrder = index
+			}));
+		}
 		feature.UpdatedAt = DateTimeOffset.UtcNow;
 		await this.SaveChangesAsync(cancellationToken);
 		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+	}
+
+	public async Task<FeatureMediaDto> AddFeatureMediaAsync(Guid featureId, string description, string contentType, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+	{
+		if (description.Trim().Length is < 1 or > 300)
+			throw new ArgumentException("Provide a description of 1–300 characters for this media.", nameof(description));
+		var extension = GetValidatedMediaExtension(contentType, content.Span, out var normalizedContentType, out var maxSize);
+		if (content.Length is < 1 || content.Length > maxSize)
+			throw new ArgumentException($"This media file must be {maxSize / (1024 * 1024)} MB or smaller.", nameof(content));
+		var feature = await this._db.Features.Include(item => item.Media)
+			.FirstOrDefaultAsync(item => item.Id == featureId && item.IsActive, cancellationToken)
+			?? throw new KeyNotFoundException("The active tracker was not found.");
+		if (feature.Media.Count >= 8)
+			throw new ArgumentException("A tracker can have up to eight gallery items.", nameof(featureId));
+
+		var storageKey = await this._imageStore.SaveAsync(content, extension, cancellationToken);
+		var media = new TrackedFeatureMedia
+		{
+			FeatureId = featureId,
+			StorageKey = storageKey,
+			ContentType = normalizedContentType,
+			Description = description.Trim(),
+			SortOrder = feature.Media.Count
+		};
+		this._db.FeatureMedia.Add(media);
+		try
+		{
+			await this.SaveChangesAsync(cancellationToken);
+		}
+		catch
+		{
+			await this._imageStore.DeleteAsync(storageKey);
+			throw;
+		}
+		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+		return ToFeatureMediaDto(featureId, media);
+	}
+
+	public async Task DeleteFeatureMediaAsync(Guid featureId, Guid mediaId, CancellationToken cancellationToken = default)
+	{
+		var media = await this._db.FeatureMedia.Include(item => item.Feature)
+			.FirstOrDefaultAsync(item => item.Id == mediaId && item.FeatureId == featureId, cancellationToken)
+			?? throw new KeyNotFoundException("The tracker media item was not found.");
+		this._db.FeatureMedia.Remove(media);
+		await this.SaveChangesAsync(cancellationToken);
+		await this._imageStore.DeleteAsync(media.StorageKey);
+		await this.InvalidateFeatureAsync(media.Feature.Key, media.Feature.Id, cancellationToken);
+	}
+
+	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default)
+	{
+		var media = await this._db.FeatureMedia.AsNoTracking()
+			.Where(item => item.Id == mediaId && item.FeatureId == featureId && item.Feature.IsActive && (includeUnpublished || item.Feature.IsPublic))
+			.Select(item => new { item.StorageKey, item.ContentType })
+			.FirstOrDefaultAsync(cancellationToken);
+		if (media is null)
+			return null;
+		var path = this._imageStore.GetPath(media.StorageKey);
+		return path is null ? null : new FeatureMediaFile(path, media.ContentType);
 	}
 
 	public async Task SetFeaturePublicAsync(Guid featureId, bool isPublic, CancellationToken cancellationToken = default)
@@ -1177,7 +1264,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	}
 
 	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
-		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v3";
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v4";
 
 	internal async Task InvalidateFeatureAsync(string featureKey, Guid featureId, CancellationToken cancellationToken)
 	{
@@ -1185,7 +1272,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		[
 			"tracker:features:all:v2", "tracker:features:public:v2",
 			"tracker:pending-work:all:v1", "tracker:pending-work:public:v1",
-			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v4",
+			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v5",
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: true),
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: false),
 			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: true),
@@ -1218,12 +1305,90 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private static partial Regex CleanNameRegex();
 	[GeneratedRegex("[^a-z0-9.+-]+")]
 	private static partial Regex CleanTitleREgex();
+
+	private static (FeatureReferenceKind Kind, string Url)[] NormalizeFeatureReferences(IReadOnlyList<FeatureReferenceInput>? references)
+	{
+		if (references is null || references.Count == 0)
+			return [];
+		if (references.Count > 24)
+			throw new ArgumentException("A tracker can have up to 24 links.", nameof(references));
+
+		var result = new List<(FeatureReferenceKind Kind, string Url)>(references.Count);
+		foreach (var reference in references)
+		{
+			var value = reference.Url?.Trim();
+			if (string.IsNullOrWhiteSpace(value) || value.Length > 500 || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+				|| uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo) || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+				throw new ArgumentException("Feature links must be valid HTTPS URLs without credentials, query strings, or fragments.", nameof(references));
+
+			var path = uri.AbsolutePath;
+			var valid = reference.Kind switch
+			{
+				FeatureReferenceKind.ImplementationCommit => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/commit/[0-9a-f]{7,40}/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+				FeatureReferenceKind.ImplementationPullRequest => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/pull/[1-9][0-9]*/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+				FeatureReferenceKind.Announcement => (uri.Host.Equals("discord.com", StringComparison.OrdinalIgnoreCase) || uri.Host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase))
+					&& Regex.IsMatch(path, "^/channels/[0-9]{17,20}/[0-9]{17,20}(?:/[0-9]{17,20})?/?$", RegexOptions.CultureInvariant),
+				_ => false
+			};
+			if (!valid)
+				throw new ArgumentException($"The URL is not a valid {reference.Kind} link.", nameof(references));
+			result.Add((reference.Kind, uri.GetLeftPart(UriPartial.Path).TrimEnd('/')));
+		}
+
+		return [.. result.DistinctBy(reference => (reference.Kind, reference.Url), EqualityComparer<(FeatureReferenceKind Kind, string Url)>.Create(
+			(left, right) => left.Kind == right.Kind && string.Equals(left.Url, right.Url, StringComparison.OrdinalIgnoreCase),
+			value => HashCode.Combine(value.Kind, StringComparer.OrdinalIgnoreCase.GetHashCode(value.Url))))];
+	}
+
+	private static string GetValidatedMediaExtension(string contentType, ReadOnlySpan<byte> content, out string normalizedContentType, out int maxSize)
+	{
+		if (contentType.Equals("image/png", StringComparison.OrdinalIgnoreCase) && content.StartsWith(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }))
+		{
+			normalizedContentType = "image/png";
+			maxSize = 5 * 1024 * 1024;
+			return ".png";
+		}
+		if (contentType.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase) && content.Length >= 3 && content[0] == 0xff && content[1] == 0xd8 && content[2] == 0xff)
+		{
+			normalizedContentType = "image/jpeg";
+			maxSize = 5 * 1024 * 1024;
+			return ".jpg";
+		}
+		if (contentType.Equals("image/webp", StringComparison.OrdinalIgnoreCase) && content.Length >= 12 && content[..4].SequenceEqual("RIFF"u8) && content[8..12].SequenceEqual("WEBP"u8))
+		{
+			normalizedContentType = "image/webp";
+			maxSize = 5 * 1024 * 1024;
+			return ".webp";
+		}
+		if (contentType.Equals("video/mp4", StringComparison.OrdinalIgnoreCase) && content.Length >= 12 && content[4..8].SequenceEqual("ftyp"u8))
+		{
+			normalizedContentType = "video/mp4";
+			maxSize = 25 * 1024 * 1024;
+			return ".mp4";
+		}
+		if (contentType.Equals("video/webm", StringComparison.OrdinalIgnoreCase) && content.Length >= 4 && content[..4].SequenceEqual(new byte[] { 0x1a, 0x45, 0xdf, 0xa3 }))
+		{
+			normalizedContentType = "video/webm";
+			maxSize = 25 * 1024 * 1024;
+			return ".webm";
+		}
+		throw new ArgumentException("Upload a PNG, JPEG, or WebP image, or an MP4 or WebM video.", nameof(contentType));
+	}
+
+	private static FeatureMediaDto ToFeatureMediaDto(Guid featureId, TrackedFeatureMedia media)
+		=> new(media.Id, media.Description, media.ContentType, media.SortOrder, $"/api/tracking/features/{featureId:D}/media/{media.Id:D}");
 }
 
 public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount);
-public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic);
+public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media);
+public sealed record FeatureReferenceInput(FeatureReferenceKind Kind, string Url);
+public sealed record FeatureReferenceDto(string Kind, string Url);
+public sealed record FeatureMediaDto(Guid Id, string Description, string ContentType, int SortOrder, string Url);
+public sealed record FeatureMediaFile(string Path, string ContentType);
 public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status);
-public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries);
+public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media);
 public sealed record StatusCountDto(string Name, int Count);
 public sealed record LanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
 public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, bool ManualTracking, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, PullRequestDto? PullRequest);

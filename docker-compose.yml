@@ -16,6 +16,7 @@ services:
       TZ: ${TZ:-UTC}
       TRACKER_DATABASE_CONNECTION_STRING: Host=tracker-db;Database=librarytracking;Username=tracker;Password=${TRACKER_DB_PASSWORD:?Set TRACKER_DB_PASSWORD in .env}
       TRACKER_REDIS_CONNECTION_STRING: tracker-redis:6379,abortConnect=false
+      FEATURE_MEDIA_STORAGE_PATH: /var/lib/library-tracker/feature-media
       TRACKER_TRUSTED_PROXY_NETWORKS: ${TRACKER_TRUSTED_PROXY_NETWORKS:-}
       DCS_OAUTH_RSA_KEY_PATH: /var/lib/library-tracker/oauth/dcs_oauth_rsa.sdcs
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
@@ -40,6 +41,7 @@ services:
     volumes:
       - ./src/config.json:/app/config.json
       - tracker-oauth-key:/var/lib/library-tracker/oauth
+      - tracker-feature-media:/var/lib/library-tracker/feature-media
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6975/health > /dev/null || exit 1"]
       interval: 30s
@@ -123,3 +125,4 @@ volumes:
   tracker-database:
   tracker-cache:
   tracker-oauth-key:
+  tracker-feature-media:

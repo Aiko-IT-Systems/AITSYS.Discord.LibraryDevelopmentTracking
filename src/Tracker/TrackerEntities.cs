@@ -36,6 +36,37 @@ public sealed class TrackedFeature
 	public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 	public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 	public List<FeatureImplementation> Implementations { get; set; } = [];
+	public List<TrackedFeatureReference> References { get; set; } = [];
+	public List<TrackedFeatureMedia> Media { get; set; } = [];
+}
+
+public enum FeatureReferenceKind
+{
+	ImplementationCommit,
+	ImplementationPullRequest,
+	Announcement
+}
+
+public sealed class TrackedFeatureReference
+{
+	public Guid Id { get; set; } = Guid.NewGuid();
+	public Guid FeatureId { get; set; }
+	public TrackedFeature Feature { get; set; } = null!;
+	public FeatureReferenceKind Kind { get; set; }
+	public required string Url { get; set; }
+	public int SortOrder { get; set; }
+}
+
+public sealed class TrackedFeatureMedia
+{
+	public Guid Id { get; set; } = Guid.NewGuid();
+	public Guid FeatureId { get; set; }
+	public TrackedFeature Feature { get; set; } = null!;
+	public required string StorageKey { get; set; }
+	public required string ContentType { get; set; }
+	public required string Description { get; set; }
+	public int SortOrder { get; set; }
+	public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public sealed class TrackedLibrary

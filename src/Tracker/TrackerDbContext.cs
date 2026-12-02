@@ -9,6 +9,8 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options) : DbContext(options)
 {
 	public DbSet<TrackedFeature> Features => this.Set<TrackedFeature>();
+	public DbSet<TrackedFeatureReference> FeatureReferences => this.Set<TrackedFeatureReference>();
+	public DbSet<TrackedFeatureMedia> FeatureMedia => this.Set<TrackedFeatureMedia>();
 	public DbSet<TrackedLibrary> Libraries => this.Set<TrackedLibrary>();
 	public DbSet<FeatureImplementation> Implementations => this.Set<FeatureImplementation>();
 	public DbSet<TrackedPullRequest> PullRequests => this.Set<TrackedPullRequest>();
@@ -27,6 +29,21 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 		features.Property(entity => entity.Category).HasMaxLength(120);
 		features.Property(entity => entity.DiscordReleaseDate).HasColumnType("date");
 		features.Property(entity => entity.ExternalReference).HasMaxLength(200);
+		features.HasMany(entity => entity.References).WithOne(entity => entity.Feature).HasForeignKey(entity => entity.FeatureId).OnDelete(DeleteBehavior.Cascade);
+		features.HasMany(entity => entity.Media).WithOne(entity => entity.Feature).HasForeignKey(entity => entity.FeatureId).OnDelete(DeleteBehavior.Cascade);
+
+		var featureReferences = modelBuilder.Entity<TrackedFeatureReference>();
+		featureReferences.HasKey(entity => entity.Id);
+		featureReferences.HasIndex(entity => new { entity.FeatureId, entity.SortOrder });
+		featureReferences.Property(entity => entity.Kind).HasConversion<string>().HasMaxLength(32);
+		featureReferences.Property(entity => entity.Url).HasMaxLength(500).IsRequired();
+
+		var featureMedia = modelBuilder.Entity<TrackedFeatureMedia>();
+		featureMedia.HasKey(entity => entity.Id);
+		featureMedia.HasIndex(entity => new { entity.FeatureId, entity.SortOrder });
+		featureMedia.Property(entity => entity.StorageKey).HasMaxLength(80).IsRequired();
+		featureMedia.Property(entity => entity.ContentType).HasMaxLength(32).IsRequired();
+		featureMedia.Property(entity => entity.Description).HasMaxLength(300).IsRequired();
 
 		var libraries = modelBuilder.Entity<TrackedLibrary>();
 		libraries.HasKey(entity => entity.Id);

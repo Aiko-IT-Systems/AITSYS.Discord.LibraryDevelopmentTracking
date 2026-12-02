@@ -38,8 +38,8 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 RUN groupadd --system appgroup \
 	&& useradd --system --gid appgroup appuser \
-	&& mkdir -p /var/lib/library-tracker/oauth \
-	&& chown appuser:appgroup /var/lib/library-tracker /var/lib/library-tracker/oauth
+	&& mkdir -p /var/lib/library-tracker/oauth /var/lib/library-tracker/feature-media \
+	&& chown -R appuser:appgroup /var/lib/library-tracker
 WORKDIR /app
 
 ENV DOTNET_EnableDiagnostics=0

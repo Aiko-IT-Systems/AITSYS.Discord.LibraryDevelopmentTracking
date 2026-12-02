@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributedCache cache, ILogger<PublicTrackerService> logger, TrackerWriteCoordinator writes)
+public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributedCache cache, ILogger<PublicTrackerService> logger, TrackerWriteCoordinator writes, FeatureMediaStore imageStore)
 {
 	private const string OverviewCacheKey = "public:catalogue:overview:v3";
 	private static readonly JsonSerializerOptions s_pullRequestJsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -19,6 +19,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 	private readonly IDistributedCache _cache = cache;
 	private readonly ILogger<PublicTrackerService> _logger = logger;
 	private readonly TrackerWriteCoordinator _writes = writes;
+	private readonly FeatureMediaStore _imageStore = imageStore;
 
 	public Task<PublicCatalogueOverviewDto> GetOverviewAsync(CancellationToken cancellationToken = default)
 		=> this.ReadCurrentAsync(revision => this.LoadOverviewAsync(revision, cancellationToken), cancellationToken);
@@ -76,7 +77,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 
 	private async Task<PublicFeatureDetailsDto?> LoadFeatureDetailsAsync(string key, long revision, CancellationToken cancellationToken)
 	{
-		var cacheKey = $"public:feature:{key}:detail:v4";
+		var cacheKey = $"public:feature:{key}:detail:v5";
 		var cached = await this.ReadAsync<PublicFeatureDetailsDto>(cacheKey, cancellationToken);
 		if (cached is not null)
 			return await this._db.Features.AnyAsync(row => row.FeatureKey == key, cancellationToken) ? cached : null;
@@ -89,7 +90,19 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 			return null;
 
 		var first = rows[0];
-		var details = new PublicFeatureDetailsDto(first.FeatureKey, first.Title, first.Description, first.Category,
+		var references = await this._db.FeatureReferences.AsNoTracking()
+			.Where(row => row.FeatureKey == key)
+			.OrderBy(row => row.SortOrder)
+			.Select(row => new PublicFeatureReferenceDto(row.Kind, row.Url))
+			.ToListAsync(cancellationToken);
+		var mediaRows = await this._db.FeatureMedia.AsNoTracking()
+			.Where(row => row.FeatureKey == key)
+			.OrderBy(row => row.SortOrder)
+			.Select(row => new { row.MediaId, row.Description, row.ContentType })
+			.ToListAsync(cancellationToken);
+		var media = mediaRows.Select(row => new PublicFeatureMediaDto(row.MediaId, row.Description, row.ContentType,
+			$"/api/v1/trackers/{Uri.EscapeDataString(key)}/media/{row.MediaId:D}")).ToList();
+		var details = new PublicFeatureDetailsDto(first.FeatureKey, first.Title, first.Description, first.Category, references, media,
 			[.. rows.Where(row => row.LibraryName is not null && row.Language is not null && row.Status is not null).Select(row => new PublicLibraryStatusDto(
 				row.LibraryName!,
 				row.Language!,
@@ -100,6 +113,19 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 				row.CommitUrl))]);
 		await this.WriteAsync(cacheKey, details, revision, cancellationToken);
 		return details;
+	}
+
+	public async Task<PublicFeatureMediaFile?> GetPublicMediaAsync(string key, Guid mediaId, CancellationToken cancellationToken = default)
+	{
+		var media = await this._db.FeatureMedia.AsNoTracking()
+			.Where(row => row.FeatureKey == key && row.MediaId == mediaId)
+			.Select(row => new { row.StorageKey, row.ContentType })
+			.FirstOrDefaultAsync(cancellationToken);
+		if (media is null)
+			return null;
+
+		var path = this._imageStore.GetPath(media.StorageKey);
+		return path is null ? null : new PublicFeatureMediaFile(path, media.ContentType);
 	}
 
 	private async Task<T> ReadCurrentAsync<T>(Func<long, Task<T>> load, CancellationToken cancellationToken)
@@ -152,4 +178,7 @@ public sealed record PublicFeatureSummaryDto(string Key, string Title, string? D
 public sealed record PublicFeatureStatsDto(string Key, IReadOnlyList<PublicStatusCountDto> StatusCounts, IReadOnlyList<PublicLanguageCountDto> LanguageBreakdown);
 public sealed record PublicStatusCountDto(string Name, int Count);
 public sealed record PublicLanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
-public sealed record PublicFeatureDetailsDto(string Key, string Title, string? Description, string? Category, IReadOnlyList<PublicLibraryStatusDto> Libraries);
+public sealed record PublicFeatureDetailsDto(string Key, string Title, string? Description, string? Category, IReadOnlyList<PublicFeatureReferenceDto> References, IReadOnlyList<PublicFeatureMediaDto> Media, IReadOnlyList<PublicLibraryStatusDto> Libraries);
+public sealed record PublicFeatureReferenceDto(string Kind, string Url);
+public sealed record PublicFeatureMediaDto(Guid Id, string Description, string ContentType, string Url);
+public sealed record PublicFeatureMediaFile(string Path, string ContentType);
