@@ -505,7 +505,7 @@ export function TrackerAdminModal({
 						size="sm"
 						type="submit"
 						loading={featureEditBusy}
-						disabled={!featureEditTitle.trim()}
+						disabled={featureEditBusy || !featureEditTitle.trim()}
 					/>
 				</div>
 			</form>

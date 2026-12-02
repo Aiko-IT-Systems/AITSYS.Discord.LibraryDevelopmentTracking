@@ -723,6 +723,10 @@ public sealed class DiscordBot
 			{
 				return Results.NotFound(new { message = ex.Message });
 			}
+			catch (DbUpdateConcurrencyException)
+			{
+				return Results.Conflict(new { message = "This save conflicted with another update. Refresh the tracker and try again." });
+			}
 		});
 
 		this.WebApplication.MapPost("/api/admin/tracker/features/{featureId:guid}/media", async (
@@ -1479,26 +1483,52 @@ public sealed class DiscordBot
 		if (string.IsNullOrWhiteSpace(sessionCookie))
 			return;
 
-		context.Response.Cookies.Delete(
-			ActivityAuthService.SessionCookieName,
-			CreateSessionCookieOptions(TimeSpan.Zero, partitioned ?? ShouldPartitionCookies(context.Request)));
+		if (partitioned.HasValue)
+		{
+			context.Response.Cookies.Delete(
+				ActivityAuthService.SessionCookieName,
+				CreateSessionCookieOptions(TimeSpan.Zero, partitioned.Value));
+			return;
+		}
+
+		ExpireCookieVariants(context, ActivityAuthService.SessionCookieName);
 	}
 
 	private static void EnsureBootMarker(HttpContext context, ActivityBootState bootState, bool partitioned)
 	{
-		var currentMarker = context.Request.Cookies[ActivityBootState.CookieName];
-		if (!string.Equals(currentMarker, bootState.BootId, StringComparison.Ordinal))
+		var cookiePrefix = $"{ActivityBootState.CookieName}=";
+		var markers = context.Request.Headers.Cookie
+			.SelectMany(header => (header ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			.Where(cookie => cookie.StartsWith(cookiePrefix, StringComparison.Ordinal))
+			.Select(cookie => cookie[cookiePrefix.Length..])
+			.ToArray();
+		var hasCurrentMarker = markers.Any(marker => string.Equals(marker, bootState.BootId, StringComparison.Ordinal));
+		var hasStaleMarker = markers.Any(marker => !string.Equals(marker, bootState.BootId, StringComparison.Ordinal));
+		var hasDuplicateMarkers = markers.Length > 1;
+
+		if (!hasCurrentMarker || hasStaleMarker)
 		{
 			ExpireSessionCookieIfPresent(
 				context,
 				context.Request.Cookies[ActivityAuthService.SessionCookieName],
-				partitioned);
+				partitioned: null);
 		}
 
-		context.Response.Cookies.Append(
-			ActivityBootState.CookieName,
-			bootState.BootId,
-			CreateSessionCookieOptions(TimeSpan.FromDays(30), partitioned));
+		if (hasDuplicateMarkers || !hasCurrentMarker)
+		{
+			ExpireCookieVariants(context, ActivityBootState.CookieName);
+			context.Response.Cookies.Append(
+				ActivityBootState.CookieName,
+				bootState.BootId,
+				CreateSessionCookieOptions(TimeSpan.FromDays(30), partitioned));
+		}
+	}
+
+	private static void ExpireCookieVariants(HttpContext context, string cookieName)
+	{
+		var expired = $"{cookieName}=; Expires={DateTimeOffset.UnixEpoch.ToString("R", CultureInfo.InvariantCulture)}; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=None";
+		context.Response.Headers.Append("Set-Cookie", expired);
+		context.Response.Headers.Append("Set-Cookie", $"{expired}; Partitioned");
 	}
 
 	private static void AddPublicApiRateLimitHeaders(HttpContext context, PartitionedRateLimiter<HttpContext> clientLimiter)

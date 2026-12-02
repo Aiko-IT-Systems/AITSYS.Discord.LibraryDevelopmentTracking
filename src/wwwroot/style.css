@@ -126,6 +126,28 @@ button {
 	height: 40px;
 }
 
+.sidebar-tools .self-actor {
+	display: grid;
+	width: 40px;
+	height: 40px;
+	flex: 0 0 40px;
+	place-items: center;
+	padding: 2px;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	cursor: pointer;
+}
+
+.sidebar-tools .self-actor:hover {
+	background: var(--background-modifier-hover, rgba(255, 255, 255, .08));
+}
+
+.sidebar-tools .self-actor:focus-visible {
+	outline: 2px solid var(--text-link, #00a8fc);
+	outline-offset: 2px;
+}
+
 .inbox-action>button {
 	width: 40px;
 	height: 40px;
@@ -1135,20 +1157,19 @@ button {
 
 .feature-media-pending {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: center;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: stretch;
 	gap: 8px;
 	margin-top: 6px;
 }
 
 .feature-media-pending > div {
-	grid-column: 1;
+	grid-column: 1 / -1;
 	min-width: 0;
 }
 
 .feature-media-pending > button {
-	grid-column: 2;
-	grid-row: 1 / span 2;
+	justify-self: end;
 }
 
 .native-field {

@@ -2,6 +2,8 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using System.Text.RegularExpressions;
+
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public sealed class FeatureMediaStore
@@ -31,7 +33,7 @@ public sealed class FeatureMediaStore
 
 	public string? GetPath(string storageKey)
 	{
-		if (storageKey.Length is < 36 or > 40 || storageKey.Any(character => !char.IsAsciiHexDigit(character) && character != '.'))
+		if (!Regex.IsMatch(storageKey, @"\A[0-9a-f]{32}\.(?:png|jpe?g|webp|mp4|webm)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
 			return null;
 
 		var path = Path.Combine(this._root, storageKey);

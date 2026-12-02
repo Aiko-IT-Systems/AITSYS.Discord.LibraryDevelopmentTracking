@@ -51,6 +51,7 @@ export function useFeatureAdmin({
 	const [featureEditPendingFiles, setFeatureEditPendingFiles] = useState<PendingFeatureMedia[]>([]);
 	const [featureEditRemovedMediaIds, setFeatureEditRemovedMediaIds] = useState<string[]>([]);
 	const [featureEditBusy, setFeatureEditBusy] = useState(false);
+	const featureSaveInFlight = useRef(false);
 	const [publicationLoading, setPublicationLoading] = useState(false);
 	const featureVisibilityRequestId = useRef(0);
 
@@ -110,7 +111,8 @@ export function useFeatureAdmin({
 
 	async function saveFeatureMetadata(event: SubmitEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!featureEditIsNew && !featureEditId) return;
+		if (featureSaveInFlight.current || (!featureEditIsNew && !featureEditId)) return;
+		featureSaveInFlight.current = true;
 		setFeatureEditBusy(true);
 		let metadataSaved = false;
 		try {
@@ -189,6 +191,7 @@ export function useFeatureAdmin({
 					: "Couldn't update this feature",
 			);
 		} finally {
+			featureSaveInFlight.current = false;
 			setFeatureEditBusy(false);
 		}
 	}

@@ -367,43 +367,47 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (description?.Length > 5000)
 			throw new ArgumentException("Feature descriptions cannot exceed 5,000 characters.", nameof(description));
 		var normalizedReferences = references is null ? null : NormalizeFeatureReferences(references);
-
-		var feature = await this._db.Features.Include(item => item.References).FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
-			?? throw new KeyNotFoundException("The feature was not found.");
-		feature.Title = cleanTitle;
-		feature.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-		feature.DiscordReleaseDate = discordReleaseDate;
-		feature.IsActive = isActive;
-		feature.IsPublic = isPublic;
-		if (normalizedReferences is not null)
+		var featureKey = await this._writes.RunExclusiveAsync(async () =>
 		{
-			var existingReferences = feature.References.ToDictionary(reference => reference.Kind);
-			var referencesByKind = normalizedReferences.ToDictionary(reference => reference.Kind);
-			foreach (var existing in feature.References.Where(reference => !referencesByKind.ContainsKey(reference.Kind)).ToArray())
-				feature.References.Remove(existing);
-
-			for (var index = 0; index < normalizedReferences.Length; index++)
+			var feature = await this._db.Features.Include(item => item.References).FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+				?? throw new KeyNotFoundException("The feature was not found.");
+			feature.Title = cleanTitle;
+			feature.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+			feature.DiscordReleaseDate = discordReleaseDate;
+			feature.IsActive = isActive;
+			feature.IsPublic = isPublic;
+			if (normalizedReferences is not null)
 			{
-				var reference = normalizedReferences[index];
-				if (existingReferences.TryGetValue(reference.Kind, out var existing))
-				{
-					existing.Url = reference.Url;
-					existing.SortOrder = index;
-					continue;
-				}
+				var existingReferences = feature.References.ToDictionary(reference => reference.Kind);
+				var referencesByKind = normalizedReferences.ToDictionary(reference => reference.Kind);
+				foreach (var existing in feature.References.Where(reference => !referencesByKind.ContainsKey(reference.Kind)).ToArray())
+					feature.References.Remove(existing);
 
-				feature.References.Add(new TrackedFeatureReference
+				for (var index = 0; index < normalizedReferences.Length; index++)
 				{
-					FeatureId = featureId,
-					Kind = reference.Kind,
-					Url = reference.Url,
-					SortOrder = index
-				});
+					var reference = normalizedReferences[index];
+					if (existingReferences.TryGetValue(reference.Kind, out var existing))
+					{
+						existing.Url = reference.Url;
+						existing.SortOrder = index;
+						continue;
+					}
+
+					feature.References.Add(new TrackedFeatureReference
+					{
+						FeatureId = featureId,
+						Kind = reference.Kind,
+						Url = reference.Url,
+						SortOrder = index
+					});
+				}
 			}
-		}
-		feature.UpdatedAt = DateTimeOffset.UtcNow;
-		await this.SaveChangesAsync(cancellationToken);
-		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+			feature.UpdatedAt = DateTimeOffset.UtcNow;
+			await this._db.SaveChangesAsync(cancellationToken);
+			this._writes.RecordWrite();
+			return feature.Key;
+		}, cancellationToken);
+		await this.InvalidateFeatureAsync(featureKey, featureId, cancellationToken);
 	}
 
 	public async Task<FeatureMediaDto> AddFeatureMediaAsync(Guid featureId, string description, string contentType, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
@@ -1343,7 +1347,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/commit/[0-9a-f]{7,40}/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
 				FeatureReferenceKind.ImplementationPullRequest => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
 					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/pull/[1-9][0-9]*/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-				FeatureReferenceKind.Announcement => (uri.Host.Equals("discord.com", StringComparison.OrdinalIgnoreCase) || uri.Host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase))
+				FeatureReferenceKind.Announcement => new[] { "discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com" }
+					.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
 					&& Regex.IsMatch(path, "^/channels/[0-9]{17,20}/[0-9]{17,20}(?:/[0-9]{17,20})?/?$", RegexOptions.CultureInvariant),
 				_ => false
 			};

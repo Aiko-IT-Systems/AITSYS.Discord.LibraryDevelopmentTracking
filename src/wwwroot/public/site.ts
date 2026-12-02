@@ -176,7 +176,7 @@ function safeDiscordAnnouncementUrl(value: string): string | null {
 	try {
 		const url = new URL(value);
 		return url.protocol === "https:"
-			&& ["discord.com", "discordapp.com"].includes(url.hostname)
+			&& ["discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"].includes(url.hostname)
 			&& !url.username
 			&& !url.password
 			&& (!url.port || url.port === "443")
