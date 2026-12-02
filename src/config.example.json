@@ -48,5 +48,10 @@
 		"redis_connection_string": "localhost:6379,abortConnect=false",
 		"github_token": "SET_WITH_GITHUB_TOKEN",
 		"github_poll_interval_seconds": 3600
+	},
+	"design_mode": {
+		"enabled": false,
+		"grant_admin": false,
+		"preview_pending_work": false
 	}
 }

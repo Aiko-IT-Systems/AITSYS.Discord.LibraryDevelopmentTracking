@@ -664,6 +664,7 @@ function App() {
 	const [librarySort, setLibrarySort] =
 		useState<LibrarySortOption>("name-ascending");
 	const [librarySortMenuOpen, setLibrarySortMenuOpen] = useState(false);
+	const [librarySearch, setLibrarySearch] = useState("");
 	const librarySortButtonRef = useRef<HTMLButtonElement>(null);
 	const [loadingNotions, setLoadingNotions] = useState(false);
 	const [loadingDetails, setLoadingDetails] = useState(false);
@@ -1168,8 +1169,11 @@ function App() {
 					);
 				if (!alive) return;
 				setSession(newSession);
-				localPendingPreviewRef.current = config.localDevActive;
-				setLocalPendingPreview(config.localDevActive);
+				const previewPendingWork =
+					config.localDevActive ||
+					(config.designModeActive && config.previewPendingWork);
+				localPendingPreviewRef.current = previewPendingWork;
+				setLocalPendingPreview(previewPendingWork);
 				if (!config.localDevActive && config.activityRequired)
 					await setActivityPresence({
 						activity: {
@@ -1346,38 +1350,48 @@ function App() {
 		(sum, item) => sum + item.count,
 		0,
 	);
-	const sortedLibraries = [...(currentNotion?.libraries ?? [])].sort(
-		(a, b) => {
-			let comparison: number;
-			switch (librarySort) {
-				case "name-ascending":
-				case "name-descending":
-					comparison = librarySortCollator.compare(a.name, b.name);
-					break;
-				case "language-ascending":
-				case "language-descending":
-					comparison = librarySortCollator.compare(
-						a.language,
-						b.language,
-					);
-					break;
-				case "status-ascending":
-				case "status-descending": {
-					const aStatus = statuses.indexOf(a.status);
-					const bStatus = statuses.indexOf(b.status);
-					comparison =
-						(aStatus === -1 ? statuses.length : aStatus) -
-						(bStatus === -1 ? statuses.length : bStatus);
-					break;
+	const libraryQuery = librarySearch.trim().toLocaleLowerCase();
+	const sortedLibraries = [...(currentNotion?.libraries ?? [])]
+		.filter(
+			(library) =>
+				!libraryQuery ||
+				library.name.toLocaleLowerCase().includes(libraryQuery) ||
+				library.language.toLocaleLowerCase().includes(libraryQuery),
+		)
+		.sort(
+			(a, b) => {
+				let comparison: number;
+				switch (librarySort) {
+					case "name-ascending":
+					case "name-descending":
+						comparison = librarySortCollator.compare(a.name, b.name);
+						break;
+					case "language-ascending":
+					case "language-descending":
+						comparison = librarySortCollator.compare(
+							a.language,
+							b.language,
+						);
+						break;
+					case "status-ascending":
+					case "status-descending": {
+						const aStatus = statuses.indexOf(a.status);
+						const bStatus = statuses.indexOf(b.status);
+						comparison =
+							(aStatus === -1 ? statuses.length : aStatus) -
+							(bStatus === -1 ? statuses.length : bStatus);
+						break;
+					}
+					default:
+						comparison = 0;
+						break;
 				}
-				default:
-					comparison = 0;
-					break;
-			}
 
-			return librarySort.endsWith("ascending") ? comparison : -comparison;
-		},
-	);
+				return librarySort.endsWith("ascending")
+					? comparison
+					: -comparison;
+			},
+		);
 	const repositoryButtonNameLength = Math.max(
 		0,
 		...(currentNotion?.libraries ?? [])
@@ -1680,9 +1694,6 @@ function App() {
 											{currentNotion.icon || "📄"}
 										</span>
 										<div>
-											<span className="eyebrow">
-												Implementation tracking
-											</span>
 											<Heading level={1}>
 												{currentNotion.title}
 											</Heading>
@@ -1765,45 +1776,6 @@ function App() {
 										<header className="surface-heading">
 											<div>
 												<Heading level={2}>
-													Implementation status
-												</Heading>
-												<Text
-													variant="text-sm/normal"
-													color="text-subtle"
-													tag="p"
-												>
-													Current progress across
-													tracked libraries
-												</Text>
-											</div>
-											<IconButton
-												aria-label="Share"
-												variant="secondary"
-												icon={ShareImageIcon}
-												loading={
-													shareChartBusy === "status"
-												}
-												onClick={() =>
-													openShareChartDialog(
-														"status",
-													)
-												}
-											/>
-										</header>
-										<div className="chart-canvas doughnut">
-											<StatusChart
-												kind="doughnut"
-												notion={currentNotion}
-												onReady={(chart) => {
-													statusChart.current = chart;
-												}}
-											/>
-										</div>
-									</article>
-									<article className="surface chart-panel">
-										<header className="surface-heading">
-											<div>
-												<Heading level={2}>
 													Language support
 												</Heading>
 												<Text
@@ -1858,6 +1830,14 @@ function App() {
 											</Text>
 										</div>
 										<div className="library-table-controls">
+											<SearchBar
+												className="library-search"
+												query={librarySearch}
+												onChange={setLibrarySearch}
+												onClear={() => setLibrarySearch("")}
+												placeholder="Search libraries"
+												aria-label="Search libraries"
+											/>
 											<Button
 												ref={librarySortButtonRef}
 												className="library-sort-trigger"
@@ -1926,7 +1906,14 @@ function App() {
 												</TableRow>
 											</TableHeader>
 											<TableBody>
-												{sortedLibraries.map(
+												{sortedLibraries.length === 0 ? (
+													<TableRow>
+														<TableCell colSpan={5}>
+															No libraries match this search.
+														</TableCell>
+													</TableRow>
+												) : (
+													sortedLibraries.map(
 													(library) => (
 														<TableRow
 															key={library.name}
@@ -2049,6 +2036,7 @@ function App() {
 															</TableCell>
 														</TableRow>
 													),
+													)
 												)}
 											</TableBody>
 										</Table>

@@ -16,6 +16,24 @@ public class Config
 
 	[JsonProperty("tracker_config")]
 	public TrackerConfig TrackerConfig { get; set; } = new();
+
+	[JsonProperty("design_mode")]
+	public DesignModeConfig DesignMode { get; set; } = new();
+}
+
+public sealed class DesignModeConfig
+{
+	[JsonProperty("enabled")]
+	public bool Enabled { get; set; }
+
+	[JsonProperty("grant_admin")]
+	public bool GrantAdmin { get; set; }
+
+	[JsonProperty("preview_pending_work")]
+	public bool PreviewPendingWork { get; set; }
+
+	[JsonIgnore]
+	public bool IsActive { get; internal set; }
 }
 
 public sealed class TrackerConfig

@@ -330,7 +330,7 @@ public sealed class DiscordBot
 		this.WebApplication.Use(async (context, next) =>
 		{
 			if (!PublicSiteRoutes.IsPublicPath(context.Request.Path))
-				EnsureBootMarker(context, bootState, HostAllowlist.IsDiscordWorkerRequest(context.Request));
+				EnsureBootMarker(context, bootState, ShouldPartitionCookies(context.Request));
 			await next();
 		});
 		this.WebApplication.MapHealthChecks("/health");
@@ -496,8 +496,9 @@ public sealed class DiscordBot
 			if (session is not null)
 			{
 				var instanceId = context.Request.Query["instance_id"].ToString();
-				if (instanceId is ActivityAuthService.ApplicationChannelInstanceId
-					|| !string.Equals(session.LaunchContext?.InstanceId ?? string.Empty, instanceId, StringComparison.Ordinal))
+				if (!auth.IsDesignModeActive
+					&& (instanceId is ActivityAuthService.ApplicationChannelInstanceId
+						|| !string.Equals(session.LaunchContext?.InstanceId ?? string.Empty, instanceId, StringComparison.Ordinal)))
 				{
 					try
 					{
@@ -582,7 +583,7 @@ public sealed class DiscordBot
 				context.Response.Cookies.Append(
 					ActivityAuthService.SessionCookieName,
 					session.SessionId,
-					CreateSessionCookieOptions(ttl, HostAllowlist.IsDiscordWorkerRequest(context.Request)));
+					CreateSessionCookieOptions(ttl, ShouldPartitionCookies(context.Request)));
 				return Results.Json(new AuthExchangeResponse(sessionResponse));
 			}
 			catch (UnauthorizedAccessException ex)
@@ -1343,7 +1344,7 @@ public sealed class DiscordBot
 			sessions.RemoveSession(context.Request.Cookies[ActivityAuthService.SessionCookieName]);
 			context.Response.Cookies.Delete(
 				ActivityAuthService.SessionCookieName,
-				CreateSessionCookieOptions(TimeSpan.Zero, HostAllowlist.IsDiscordWorkerRequest(context.Request)));
+				CreateSessionCookieOptions(TimeSpan.Zero, ShouldPartitionCookies(context.Request)));
 			return Results.Ok();
 		});
 
@@ -1366,7 +1367,7 @@ public sealed class DiscordBot
 
 	private static bool CanViewUnpublishedActivityFeatures(HttpContext context, ActivityAuthService auth)
 	{
-		return auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession
+		return auth.IsLocalDevAllowed(context.Request) || auth.IsDesignModeAdmin || (context.Items[typeof(ActivitySession)] is ActivitySession
 		{ LaunchContext.GuildId: { } guildId }
 			&& Configuration.DiscordConfig.AllowedGuildIds.Contains(guildId));
 	}
@@ -1376,6 +1377,10 @@ public sealed class DiscordBot
 			|| path.Equals("/discord.png", StringComparison.OrdinalIgnoreCase)
 			|| path.Equals("/style.css")
 			|| path.Equals("/health");
+
+	private static bool ShouldPartitionCookies(HttpRequest request)
+		=> HostAllowlist.IsDiscordWorkerRequest(request)
+			|| HostAllowlist.IsLocalHost(request.Host.Host);
 
 	private static CookieOptions CreateSessionCookieOptions(TimeSpan ttl, bool partitioned = false)
 	{
@@ -1396,20 +1401,20 @@ public sealed class DiscordBot
 
 	private static SessionResponse BuildLocalDevSession()
 		=> new(
-			new ViewerIdentity("0", "Local Dev", "Local Development", null, "Admin", [.. Configuration.DiscordConfig.LibraryRoleMapping.Values]),
+			new ViewerIdentity("856780995629154305", "Lulalaby", "Lala", null, "Admin", [.. Configuration.DiscordConfig.LibraryRoleMapping.Values]),
 			new AuthorizationSnapshot(true, false, true, false, false),
 			true,
 			null,
 			null);
 
-	private static void ExpireSessionCookieIfPresent(HttpContext context, string? sessionCookie)
+	private static void ExpireSessionCookieIfPresent(HttpContext context, string? sessionCookie, bool? partitioned = null)
 	{
 		if (string.IsNullOrWhiteSpace(sessionCookie))
 			return;
 
 		context.Response.Cookies.Delete(
 			ActivityAuthService.SessionCookieName,
-			CreateSessionCookieOptions(TimeSpan.Zero, HostAllowlist.IsDiscordWorkerRequest(context.Request)));
+			CreateSessionCookieOptions(TimeSpan.Zero, partitioned ?? ShouldPartitionCookies(context.Request)));
 	}
 
 	private static void EnsureBootMarker(HttpContext context, ActivityBootState bootState, bool partitioned)
@@ -1419,7 +1424,8 @@ public sealed class DiscordBot
 		{
 			ExpireSessionCookieIfPresent(
 				context,
-				context.Request.Cookies[ActivityAuthService.SessionCookieName]);
+				context.Request.Cookies[ActivityAuthService.SessionCookieName],
+				partitioned);
 		}
 
 		context.Response.Cookies.Append(

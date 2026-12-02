@@ -63,7 +63,7 @@ button {
 
 .navigation-primary {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	grid-template-columns: auto minmax(0, 1fr) auto;
 	align-items: center;
 	gap: 16px;
 	min-height: 64px;
@@ -108,9 +108,9 @@ button {
 }
 
 .topbar-tracker-select {
-	width: min(40vw, 420px);
+	width: min(100%, 840px);
 	min-width: 220px;
-	justify-self: center;
+	justify-self: stretch;
 }
 
 .sidebar-tools {
@@ -304,9 +304,8 @@ button {
 
 .chart-grid {
 	display: grid;
-	grid-template-columns: minmax(260px, .85fr) minmax(350px, 1.45fr);
+	grid-template-columns: minmax(0, 1fr);
 	gap: 14px;
-	max-width: 1440px;
 	margin: 0 auto 16px;
 }
 
@@ -342,9 +341,18 @@ button {
 
 .library-table-controls {
 	display: flex;
-	flex: 0 0 auto;
+	flex: 1 1 400px;
+	min-width: 0;
 	align-items: center;
+	justify-content: flex-end;
 	gap: 8px;
+}
+
+.library-search {
+	width: 100%;
+	min-width: 0;
+	max-width: 520px;
+	flex: 1 1 280px;
 }
 
 .library-sort-popover {
@@ -1287,6 +1295,21 @@ button {
 	.topbar-tracker-select {
 		width: 100%;
 		min-width: 0;
+	}
+
+	.libraries-panel > .surface-heading {
+		align-items: stretch;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.library-table-controls {
+		width: 100%;
+		flex: 0 1 auto;
+	}
+
+	.library-search {
+		max-width: none;
 	}
 
 	.sidebar-tools {

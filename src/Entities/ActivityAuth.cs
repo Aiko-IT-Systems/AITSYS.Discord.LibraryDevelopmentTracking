@@ -45,19 +45,36 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	public bool IsLocalDevAllowed(HttpRequest request)
 		=> this._config.DiscordConfig.AllowLocalDev
+			&& !this._config.DesignMode.IsActive
 			&& HostAllowlist.IsLocalHost(request.Host.Host);
+
+	public bool IsDesignModeAdmin
+		=> this._config.DesignMode.IsActive && this._config.DesignMode.GrantAdmin;
+
+	public bool IsDesignModeActive => this._config.DesignMode.IsActive;
 
 	public async Task<AuthConfigResponse> GetAuthConfigAsync(HttpRequest request)
 	{
 		if (this.IsLocalDevAllowed(request))
-			return new AuthConfigResponse(this._config.DiscordConfig.EmulatedAppId?.ToString() ?? "0", false, true, true);
+			return new AuthConfigResponse(this._config.DiscordConfig.EmulatedAppId?.ToString() ?? "0", false, true, true, false, false);
+
+		if (this._config.DesignMode.IsActive && HostAllowlist.IsLocalHost(request.Host.Host))
+			return new AuthConfigResponse(
+				this._config.DiscordConfig.EmulatedAppId!.Value.ToString(),
+				true,
+				true,
+				false,
+				true,
+				this._config.DesignMode.PreviewPendingWork);
 
 		var application = await this.GetApplicationInfoAsync();
 		return new AuthConfigResponse(
 			application.Id.ToString(),
 			!this.IsLocalDevAllowed(request),
 			this._config.DiscordConfig.AllowLocalDev,
-			this.IsLocalDevAllowed(request));
+			this.IsLocalDevAllowed(request),
+			false,
+			false);
 	}
 
 	public async Task<string> GetDiscordActivityHostAsync()
@@ -69,7 +86,12 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 	public async Task<AuthExchangeResult> ExchangeCodeAsync(string code, string? instanceId, string? requestedChannelId)
 	{
 		var application = await this.GetApplicationInfoAsync(forceRefresh: false);
-		var oauthClient = this.GetOrCreateOAuthClient(application.Id);
+		var oauthApplicationId = this._config.DesignMode.IsActive
+			? this._config.DiscordConfig.EmulatedAppId!.Value
+			: application.Id;
+		if (this._config.DesignMode.IsActive && application.Id != oauthApplicationId)
+			throw new InvalidOperationException("discord_config.emulated_app_id must match the configured bot application ID in design mode.");
+		var oauthClient = this.GetOrCreateOAuthClient(oauthApplicationId);
 		var token = await oauthClient.ExchangeAccessTokenAsync(code);
 		var user = await oauthClient.GetCurrentUserAsync(token);
 		var type = "External";
@@ -86,7 +108,11 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			guilds = [];
 		}
 
-		if (guilds.Count is not 0 && guilds.Any(guild => guild.Id == this._config.DiscordConfig.DiscordGuild) && this._discordClient.Guilds[this._config.DiscordConfig.DiscordGuild].TryGetMember(user.Id, out var member))
+		if (!this._config.DesignMode.IsActive
+			&& guilds.Count is not 0
+			&& guilds.Any(guild => guild.Id == this._config.DiscordConfig.DiscordGuild)
+			&& this._discordClient.Guilds.TryGetValue(this._config.DiscordConfig.DiscordGuild, out var guild)
+			&& guild.TryGetMember(user.Id, out var member))
 		{
 			libraries = [];
 			foreach (var library in this._config.DiscordConfig.LibraryRoleMapping)
@@ -103,9 +129,21 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		else if (user.Id is 856780995629154305)
 			type = "Admin";
 
-		var launchContext = await this.ResolveLaunchContextAsync(requestedChannelId, instanceId, user.Id);
+		// Local Discord Test Mode can provide a synthetic instance ID. It cannot
+		// be verified through the bot REST client, and design mode has no gateway
+		// cache. Keep this bypass scoped to the guarded local preview process.
+		var launchContext = this._config.DesignMode.IsActive
+			? null
+			: await this.ResolveLaunchContextAsync(requestedChannelId, instanceId, user.Id);
 
-		var authorization = this.Authorize(application, user.Id, guilds.Select(g => g.Id));
+		var authorization = this.IsDesignModeAdmin
+			? new AuthorizationSnapshot(true, false, false, false, false)
+			: this.Authorize(application, user.Id, guilds.Select(g => g.Id));
+		if (this.IsDesignModeAdmin)
+		{
+			type = "Admin";
+			libraries = [.. this._config.DiscordConfig.LibraryRoleMapping.Values];
+		}
 		if (!authorization.IsAuthorized)
 		{
 			this._logger.LogWarning("Denied activity access for user {UserId}.", user.Id);
@@ -210,12 +248,18 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	public async Task<AuthorizationSnapshot> ReauthorizeAsync(ActivitySession session)
 	{
+		if (this.IsDesignModeAdmin)
+			return new AuthorizationSnapshot(true, false, false, false, false);
+
 		var application = await this.GetApplicationInfoAsync(forceRefresh: true);
 		return this.Authorize(application, session.UserId, session.GuildIds);
 	}
 
 	public async Task<(string Type, string[]? Libraries)> RefreshLibraryRolesAsync(ActivitySession session, CancellationToken cancellationToken)
 	{
+		if (this.IsDesignModeAdmin)
+			return ("Admin", [.. this._config.DiscordConfig.LibraryRoleMapping.Values]);
+
 		var type = session.Type is "Admin" or "Employee" ? session.Type : "External";
 		if (!this._discordClient.Guilds.TryGetValue(this._config.DiscordConfig.DiscordGuild, out var guild))
 		{
@@ -268,6 +312,9 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	public async Task<bool> CanEditLibraryAsync(ActivitySession session, string libraryName)
 	{
+		if (this.IsDesignModeAdmin)
+			return true;
+
 		var user = await this._discordClient.GetUserAsync(session.UserId);
 		return user.IsStaff
 			|| session.UserId is 856780995629154305
@@ -277,6 +324,9 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	public async Task<bool> CanManageNotionsAsync(ActivitySession session)
 	{
+		if (this.IsDesignModeAdmin)
+			return true;
+
 		if (session.UserId is 856780995629154305)
 			return true;
 
@@ -351,7 +401,13 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 	private sealed record CachedApplicationInfo(DiscordApplication Application, DateTimeOffset ExpiresAt);
 }
 
-internal sealed record AuthConfigResponse(string AppId, bool ActivityRequired, bool LocalDevAllowed, bool LocalDevActive);
+internal sealed record AuthConfigResponse(
+	string AppId,
+	bool ActivityRequired,
+	bool LocalDevAllowed,
+	bool LocalDevActive,
+	bool DesignModeActive,
+	bool PreviewPendingWork);
 
 internal sealed record AuthExchangeRequest(string Code, string? InstanceId, string? GuildId, string? ChannelId);
 

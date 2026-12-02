@@ -29,6 +29,7 @@ internal class Program
 				var configContent = await File.ReadAllTextAsync("config.json");
 				config = Newtonsoft.Json.JsonConvert.DeserializeObject<Config>(configContent) ?? throw new Exception("Failed to load configuration.");
 				config.TrackerConfig ??= new();
+				config.DesignMode ??= new();
 				config.TrackerConfig.DatabaseConnectionString = Environment.GetEnvironmentVariable("TRACKER_DATABASE_CONNECTION_STRING") ?? string.Empty;
 				config.TrackerConfig.RedisConnectionString = Environment.GetEnvironmentVariable("TRACKER_REDIS_CONNECTION_STRING") ?? config.TrackerConfig.RedisConnectionString;
 				config.TrackerConfig.GitHubToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? config.TrackerConfig.GitHubToken;
@@ -36,8 +37,17 @@ internal class Program
 					config.TrackerConfig.GitHubPollIntervalSeconds = pollInterval;
 				if (designPreview)
 				{
+					if (!config.DesignMode.Enabled)
+						throw new InvalidOperationException("Design preview mode requires design_mode.enabled=true in config.json.");
+					if (config.DiscordConfig.EmulatedAppId is null or 0)
+						throw new InvalidOperationException("Design preview mode requires discord_config.emulated_app_id.");
+					if (string.IsNullOrWhiteSpace(config.DiscordConfig.DiscordToken))
+						throw new InvalidOperationException("Design preview mode requires discord_config.discord_token for Discord REST operations.");
+					if (string.IsNullOrWhiteSpace(config.DiscordConfig.DiscordClientSecret))
+						throw new InvalidOperationException("Design preview mode requires discord_config.discord_client_secret for OAuth.");
+
+					config.DesignMode.IsActive = true;
 					config.DiscordConfig.AllowLocalDev = true;
-					config.DiscordConfig.DiscordToken = "LOCAL_DESIGN_PREVIEW_GATEWAY_DISABLED";
 					config.NotionConfig.NotionToken = "LOCAL_DESIGN_PREVIEW_NOTION_DISABLED";
 					config.TrackerConfig.GitHubToken = string.Empty;
 				}

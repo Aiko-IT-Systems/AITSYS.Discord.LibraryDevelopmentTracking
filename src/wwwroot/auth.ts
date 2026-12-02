@@ -25,6 +25,8 @@ export type AuthConfigResponse = {
 	activityRequired: boolean;
 	localDevAllowed: boolean;
 	localDevActive: boolean;
+	designModeActive: boolean;
+	previewPendingWork: boolean;
 };
 
 /**
@@ -144,14 +146,24 @@ export async function enforceOrientation() {
 }
 
 /**
- * Ensures the Activity has an authenticated backend session and Discord SDK
- * auth context.
+ * Ensures the Activity has a backend session and initializes the Discord SDK
+ * when embedded. The local mock-session mode skips OAuth; design mode uses the
+ * normal Discord OAuth flow.
  */
 export async function ensureActivitySession(
 	onProgress: (message: string, value: number) => void,
 ) {
 	const config = await getAuthConfig();
 	if (config.localDevActive) {
+		if (isEmbeddedLocalPreview()) {
+			onProgress("Connecting to Discord Activity SDK.", 20);
+			void getDiscordSdk(config.appId).catch((error) => {
+				console.warn(
+					"Discord Activity SDK could not initialize in local preview.",
+					error,
+				);
+			});
+		}
 		const session = await getSession();
 		if (!session) {
 			throw new Error(
@@ -202,7 +214,7 @@ export async function ensureActivitySession(
  */
 export async function openActivityLink(url: string) {
 	const config = await getAuthConfig();
-	if (config.localDevActive || !config.activityRequired) {
+	if (!shouldUseDiscordSdk(config)) {
 		window.open(url, "_blank", "noopener,noreferrer");
 		return;
 	}
@@ -211,15 +223,14 @@ export async function openActivityLink(url: string) {
 	await discordSdk.commands.openExternalLink({ url });
 }
 
-/** Opens Discord's anchored profile popout, or does nothing in local preview. */
+/** Opens Discord's anchored profile popout when the Activity SDK is available. */
 export async function openActivityUserPopout(
 	userId: string,
 	x: number,
 	y: number,
 ) {
 	const config = await getAuthConfig();
-	if (config.localDevActive || !config.activityRequired)
-		return;
+	if (!shouldUseDiscordSdk(config)) return;
 	const discordSdk = await getDiscordSdk(config.appId);
 	return discordSdk.commands.openUserPopout({ user_id: userId, x, y });
 }
@@ -227,7 +238,7 @@ export async function openActivityUserPopout(
 /** Opens Discord's native share-moment dialog for an uploaded Activity image. */
 export async function openActivityShareMoment(mediaUrl: string) {
 	const config = await getAuthConfig();
-	if (config.localDevActive || !config.activityRequired) {
+	if (!shouldUseDiscordSdk(config)) {
 		throw new Error(
 			"Chart sharing is only available inside the Discord Activity.",
 		);
@@ -244,7 +255,7 @@ export async function openActivityShareContent(
 	content: string,
 ) {
 	const config = await getAuthConfig();
-	if (config.localDevActive || !config.activityRequired) {
+	if (!shouldUseDiscordSdk(config)) {
 		throw new Error(
 			"Chart sharing is only available inside the Discord Activity.",
 		);
@@ -269,7 +280,7 @@ export async function openActivityShareContent(
  */
 export async function shareActivityLink(customId: string, message: string) {
 	const config = await getAuthConfig();
-	if (config.localDevActive || !config.activityRequired) {
+	if (!shouldUseDiscordSdk(config)) {
 		throw new Error("Activity links can only be shared inside Discord.");
 	}
 
@@ -324,9 +335,7 @@ export async function getIncomingCustomId(config?: AuthConfigResponse) {
 	const fromQuery = new URLSearchParams(window.location.search).get(
 		"custom_id",
 	);
-	if (resolvedConfig.localDevActive || !resolvedConfig.activityRequired) {
-		return fromQuery;
-	}
+	if (!shouldUseDiscordSdk(resolvedConfig)) return fromQuery;
 
 	const discordSdk = await getDiscordSdk(resolvedConfig.appId);
 	return discordSdk.customId || fromQuery;
@@ -410,6 +419,20 @@ async function getDiscordSdk(appId: string) {
 
 	await cachedDiscordSdk.ready();
 	return cachedDiscordSdk;
+}
+
+function shouldUseDiscordSdk(config: AuthConfigResponse) {
+	return (
+		config.activityRequired ||
+		(config.localDevActive && isEmbeddedLocalPreview())
+	);
+}
+
+function isEmbeddedLocalPreview() {
+	return (
+		["localhost", "127.0.0.1"].includes(window.location.hostname) &&
+		window.parent !== window
+	);
 }
 
 async function authorizeWithDiscord(
