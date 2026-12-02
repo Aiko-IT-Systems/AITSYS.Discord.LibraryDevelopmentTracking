@@ -23,6 +23,7 @@ import {
 	TableRow,
 	Switch,
 	TrashIcon,
+	UploadIcon,
 	Text,
 	TextArea,
 	TextInput,
@@ -353,6 +354,7 @@ export function TrackerAdminModal({
 	onClose,
 	controller,
 }: TrackerAdminModalProps) {
+	const featureMediaInputRef = useRef<HTMLInputElement>(null);
 	const {
 		adminStatus,
 		featureVisibility,
@@ -396,6 +398,12 @@ export function TrackerAdminModal({
 	} = controller;
 
 	function renderFeatureEditForm() {
+		const featureMediaCount =
+			featureEditMedia.length -
+			featureEditRemovedMediaIds.length +
+			featureEditPendingFiles.length;
+		const canAddFeatureMedia = !featureEditBusy && featureMediaCount < 8;
+
 		return (
 			<form
 				className="feature-edit-form"
@@ -449,18 +457,31 @@ export function TrackerAdminModal({
 						Add up to eight images or videos. Images and GIFs can be
 						50 MB; videos can be 500 MB.
 					</Text>
+					<div className="feature-media-upload-controls">
+						<Button
+							text="Add attachments"
+							type="button"
+							size="md"
+							variant="secondary"
+							icon={UploadIcon}
+							disabled={!canAddFeatureMedia}
+							onClick={() => featureMediaInputRef.current?.click()}
+						/>
+						<Text
+							variant="text-sm/normal"
+							color="text-subtle"
+							tag="span"
+						>
+							{featureMediaCount} / 8 attachments
+						</Text>
+					</div>
 					<input
-						className="feature-media-input"
+						ref={featureMediaInputRef}
 						type="file"
+						hidden
 						accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
 						multiple
-						disabled={
-							featureEditBusy ||
-							featureEditMedia.length -
-								featureEditRemovedMediaIds.length +
-								featureEditPendingFiles.length >=
-								8
-						}
+						disabled={!canAddFeatureMedia}
 						onChange={(event) => {
 							addFeatureEditFiles(event.currentTarget.files);
 							event.currentTarget.value = "";
@@ -503,7 +524,7 @@ export function TrackerAdminModal({
 												aria-label={media.isPublic ? "Make attachment private" : "Make attachment public"}
 												title={media.isPublic ? "Public attachment" : "Private attachment"}
 												size="sm"
-												variant="secondary"
+												variant={media.isPublic ? "primary" : "secondary"}
 												icon={media.isPublic ? PublicFeatureIcon : PrivateFeatureIcon}
 												disabled={featureEditBusy}
 												onClick={() => toggleFeatureMediaVisibility(media.id)}

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { StrictMode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	Combobox,
@@ -1211,4 +1211,4 @@ function App() {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing React root element.");
-createRoot(root).render(<App />);
+createRoot(root).render(<StrictMode><App /></StrictMode>);
