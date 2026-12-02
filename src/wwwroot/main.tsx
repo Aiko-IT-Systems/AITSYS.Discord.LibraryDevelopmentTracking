@@ -52,7 +52,8 @@ import {
 	GitHubIcon,
 	InboxIcon,
 	InviteIcon,
-	LalaCatIcon,
+	LalaCatShrugIcon,
+	LalaCatSmugIcon,
 	PublicFeatureIcon,
 	RefreshIcon,
 	ShareImageIcon,
@@ -531,6 +532,11 @@ function App() {
 	});
 	const openLibraryEditor = libraryEditor.openLibraryEditor;
 	const viewer = session?.user;
+	const canViewDiscordAnnouncement =
+		!!viewer &&
+		["Admin", "Bot Developer", "Library Developer", "Employee"].includes(
+			viewer.type,
+		);
 	const canEditLibrary = (library: Library) =>
 		!!viewer &&
 		["Admin", "Library Developer", "Employee"].includes(viewer.type) &&
@@ -916,9 +922,8 @@ function App() {
 												aria-label="Open Gremlin documentation commit"
 												title="Open Gremlin documentation commit"
 												variant="secondary"
-												icon={LalaCatIcon}
+												icon={!gremlinDocumentationCommitUrl ? LalaCatShrugIcon : LalaCatSmugIcon}
 												disabled={
-													!currentTracker.publicPageUrl ||
 													!gremlinDocumentationCommitUrl
 												}
 												onClick={() =>
@@ -932,7 +937,6 @@ function App() {
 												variant="secondary"
 												icon={GitHubIcon}
 												disabled={
-													!currentTracker.publicPageUrl ||
 													!documentationPullRequestUrl
 												}
 												onClick={() =>
@@ -946,7 +950,7 @@ function App() {
 												variant="secondary"
 												icon={DiscordAnnouncementIcon}
 												disabled={
-													!currentTracker.publicPageUrl ||
+													!canViewDiscordAnnouncement ||
 													!announcementUrl
 												}
 												onClick={() =>

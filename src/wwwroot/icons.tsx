@@ -51,6 +51,28 @@ export const LalaCatIcon: IconComponent = ({ size = 20, className }) => (
 	/>
 );
 
+export const LalaCatShrugIcon: IconComponent = ({ size = 20, className }) => (
+	<img
+		className={className}
+		src={`${window.location.port === "5173" ? "/wwwroot" : ""}/lala_cat_shrug.png`}
+		width={size}
+		height={size}
+		alt=""
+		aria-hidden="true"
+	/>
+);
+
+export const LalaCatSmugIcon: IconComponent = ({ size = 20, className }) => (
+	<img
+		className={className}
+		src={`${window.location.port === "5173" ? "/wwwroot" : ""}/lala_cat_smug.png`}
+		width={size}
+		height={size}
+		alt=""
+		aria-hidden="true"
+	/>
+);
+
 export const GitHubIcon: IconComponent = ({
 	size = 20,
 	color = "currentColor",

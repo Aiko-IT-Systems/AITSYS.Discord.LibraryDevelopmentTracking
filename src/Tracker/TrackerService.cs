@@ -126,7 +126,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				.ToDictionary(GetStatusLabel, status => group.Count(library => library.Status == GetStatusLabel(status)))))
 			.ToList();
 
-		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key), statusCounts, languageCounts, libraries,
+		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, feature.IsPublic ? BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key) : null, statusCounts, languageCounts, libraries,
 			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
 			[.. feature.Media.Where(media => includeUnpublished || media.IsPublic).OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))]);
 		await this.TryWriteCacheAsync(cacheKey, details, revision, cancellationToken);
@@ -1315,7 +1315,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		[
 			"tracker:features:all:v2", "tracker:features:public:v2",
 			"tracker:pending-work:all:v1", "tracker:pending-work:public:v1",
-			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v6",
+			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v7",
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: true),
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: false),
 			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: true),
