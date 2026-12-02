@@ -544,11 +544,6 @@ button {
 	flex: 0 0 auto;
 }
 
-.note-trigger-anchor {
-	display: inline-flex;
-	flex: 0 0 auto;
-}
-
 .version-cell {
 	display: flex;
 	align-items: center;

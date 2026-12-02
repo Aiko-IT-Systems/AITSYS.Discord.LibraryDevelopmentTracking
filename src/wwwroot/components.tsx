@@ -4,7 +4,6 @@ import {
 	Button,
 	Chip,
 	DatePicker,
-	ExternalLinkIcon,
 	Form,
 	Heading,
 	IconButton,
@@ -33,7 +32,6 @@ import {
 	ImplementationLink,
 	LibraryNotes,
 	formatDateOnly,
-	isGitHubRepositoryUrl,
 	librarySortCollator,
 	librarySortOptions,
 	parseDateOnly,
@@ -42,6 +40,7 @@ import {
 	type LibrarySortOption,
 	type TrackerDetails,
 	type ImplementationAudit,
+	LibraryLink,
 } from "./functions";
 import {
 	AuditLogIcon,
@@ -57,6 +56,8 @@ type LibrariesTableProps = {
 	canEditLibrary: (library: Library) => boolean;
 	onEditLibrary: (library: Library) => void;
 	onOpenLibraryAudit: (library: Library) => void;
+	canFilterOwn: boolean;
+	ownLibraryNames: string[];
 };
 
 export function LibrariesTable({
@@ -64,10 +65,17 @@ export function LibrariesTable({
 	canEditLibrary,
 	onEditLibrary,
 	onOpenLibraryAudit,
+	canFilterOwn,
+	ownLibraryNames,
 }: LibrariesTableProps) {
 	const [librarySearch, setLibrarySearch] = useState("");
 	const [librarySort, setLibrarySort] =
 		useState<LibrarySortOption>("name-ascending");
+	const [ownLibrariesFilter, setOwnLibrariesFilter] = useState(false);
+	const ownLibraryNameSet = useMemo(
+		() => new Set(ownLibraryNames),
+		[ownLibraryNames],
+	);
 	const [librarySortMenuOpen, setLibrarySortMenuOpen] = useState(false);
 	const librarySortButtonRef = useRef<HTMLButtonElement>(null);
 	const libraryQuery = librarySearch.trim().toLocaleLowerCase();
@@ -76,13 +84,15 @@ export function LibrariesTable({
 			[...tracker.libraries]
 				.filter(
 					(library) =>
-						!libraryQuery ||
-						library.name
-							.toLocaleLowerCase()
-							.includes(libraryQuery) ||
-						library.language
-							.toLocaleLowerCase()
-							.includes(libraryQuery),
+						(!ownLibrariesFilter ||
+							ownLibraryNameSet.has(library.name)) &&
+						(!libraryQuery ||
+							library.name
+								.toLocaleLowerCase()
+								.includes(libraryQuery) ||
+							library.language
+								.toLocaleLowerCase()
+								.includes(libraryQuery)),
 				)
 				.sort((a, b) => {
 					let comparison: number;
@@ -118,7 +128,13 @@ export function LibrariesTable({
 						? comparison
 						: -comparison;
 				}),
-		[tracker.libraries, libraryQuery, librarySort],
+		[
+			tracker.libraries,
+			libraryQuery,
+			librarySort,
+			ownLibrariesFilter,
+			ownLibraryNameSet,
+		],
 	);
 	return (
 		<section className="surface libraries-panel">
@@ -130,6 +146,12 @@ export function LibrariesTable({
 					</Text>
 				</div>
 				<div className="library-table-controls">
+					<Switch
+						label="Show only my libraries"
+						checked={ownLibrariesFilter}
+						onChange={setOwnLibrariesFilter}
+						disabled={!canFilterOwn}
+					/>
 					<SearchBar
 						className="library-search"
 						query={librarySearch}
@@ -193,7 +215,7 @@ export function LibrariesTable({
 						{sortedLibraries.length === 0 ? (
 							<TableRow>
 								<TableCell colSpan={5}>
-									No libraries match this search.
+									No libraries match these filters.
 								</TableCell>
 							</TableRow>
 						) : (
@@ -201,11 +223,6 @@ export function LibrariesTable({
 								const LanguageIcon = getLanguageIcon(
 									library.language,
 								);
-								const repositoryUrl =
-									library.repositoryUrl &&
-									isGitHubRepositoryUrl(library.repositoryUrl)
-										? library.repositoryUrl
-										: null;
 								const canEdit = canEditLibrary(library);
 								return (
 									<TableRow key={library.name}>
@@ -215,7 +232,9 @@ export function LibrariesTable({
 													size={20}
 													className="library-language-icon"
 												/>
-												<strong>{library.name}</strong>
+												<LibraryLink
+													library={library}
+												/>
 											</div>
 										</TableCell>
 										<TableCell>
@@ -275,25 +294,6 @@ export function LibrariesTable({
 														if (canEdit)
 															void onOpenLibraryAudit(
 																library,
-															);
-													}}
-												/>
-												<IconButton
-													className="library-repository-link"
-													aria-label={`Open ${library.name} GitHub repository`}
-													title={
-														repositoryUrl
-															? `Open ${library.name} GitHub repository`
-															: "No GitHub repository linked"
-													}
-													variant="secondary"
-													size="sm"
-													icon={ExternalLinkIcon}
-													disabled={!repositoryUrl}
-													onClick={() => {
-														if (repositoryUrl)
-															void openActivityLink(
-																repositoryUrl,
 															);
 													}}
 												/>

@@ -4,6 +4,7 @@ import {
 	BasePopover,
 	CircleInfoIcon,
 	IconButton,
+	Text,
 	type RadioGroupOption,
 } from "@discord/mana";
 import { Chart } from "chart.js";
@@ -216,6 +217,40 @@ export function getImplementationLinkLabel(library: Library): string {
 	return "Open";
 }
 
+export function LibraryLink({ library }: { library: Library }) {
+	const url = library.repositoryUrl;
+	if (!url || !isGitHubRepositoryUrl(url)) {
+		return (
+			<Text
+				variant="text-md/normal"
+			>
+				{library.name}
+			</Text>
+		);
+	}
+
+	return (
+		<Anchor
+			href={url}
+			aria-label={`Open ${library.name} GitHub repository`}
+			onClick={(event) => {
+				if (
+					event.button !== 0 ||
+					event.metaKey ||
+					event.ctrlKey ||
+					event.shiftKey ||
+					event.altKey
+				)
+					return;
+				event.preventDefault();
+				void openActivityLink(url);
+			}}
+		>
+			{library.name}
+		</Anchor>
+	);
+}
+
 export function ImplementationLink({ library }: { library: Library }) {
 	const url = getImplementationLinkUrl(library);
 	if (!url) return <>—</>;
@@ -393,27 +428,22 @@ export function LibraryNotes({
 	name: string;
 	note?: string | null;
 }) {
-	const triggerRef = useRef<HTMLSpanElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
 	const [open, setOpen] = useState(false);
 	return (
 		<>
-			<span ref={triggerRef} className="note-trigger-anchor">
-				<IconButton
-					className="note-trigger"
-					size="sm"
-					variant="secondary"
-					icon={CircleInfoIcon}
-					aria-label={`View notes for ${name}`}
-					title={
-						note
-							? `View notes for ${name}`
-							: "No implementation note"
-					}
-					disabled={!note}
-					aria-expanded={open}
-					onClick={() => setOpen((current) => !current)}
-				/>
-			</span>
+			<IconButton
+				ref={triggerRef}
+				className="note-trigger"
+				size="sm"
+				variant="secondary"
+				icon={CircleInfoIcon}
+				aria-label={`View notes for ${name}`}
+				title={note ? `View notes for ${name}` : "No implementation note"}
+				disabled={!note}
+				aria-expanded={open}
+				onClick={() => setOpen((current) => !current)}
+			/>
 			<BasePopover
 				targetElementRef={triggerRef}
 				shouldShow={open && !!note}

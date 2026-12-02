@@ -1006,6 +1006,8 @@ function App() {
 									onOpenLibraryAudit={(library) =>
 										void openLibraryAudit(library)
 									}
+									canFilterOwn={viewer.type === "Library Developer"}
+									ownLibraryNames={viewer.libraries ?? []}
 								/>
 							</>
 						)}
