@@ -29,7 +29,11 @@ export type FeatureVisibility = {
 	discordReleaseDate: string | null;
 	isActive: boolean;
 	isPublic: boolean;
+	references: FeatureReference[];
+	media: FeatureMedia[];
 };
+export type FeatureReference = { kind: "ImplementationCommit" | "ImplementationPullRequest" | "Announcement"; url: string };
+export type FeatureMedia = { id: string; description: string; contentType: string; sortOrder: number; url: string };
 export type ImplementationAudit = {
 	eventType: string;
 	summary: string;
@@ -87,6 +91,8 @@ export type TrackerDetails = {
 	statusCounts: StatusCount[];
 	languageBreakdown: LanguageBreakdown[];
 	libraries: Library[];
+	references: FeatureReference[];
+	media: FeatureMedia[];
 };
 export type ShareImageResponse = { mediaUrl: string };
 export type ChartKind = "doughnut" | "bar";

@@ -192,6 +192,43 @@ button {
 	gap: 16px;
 }
 
+.tracker-feature-icon {
+	width: 48px;
+	height: 48px;
+	flex: 0 0 48px;
+	border-radius: 14px;
+	object-fit: cover;
+}
+
+.tracker-feature-references {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: -10px 0 18px 64px;
+}
+
+.tracker-feature-media {
+	display: grid;
+	grid-auto-columns: minmax(240px, 34vw);
+	grid-auto-flow: column;
+	gap: 12px;
+	margin: 0 0 20px 64px;
+	overflow-x: auto;
+	overscroll-behavior-inline: contain;
+	scroll-snap-type: x mandatory;
+}
+
+.tracker-feature-media img,
+.tracker-feature-media video {
+	width: 100%;
+	max-height: 340px;
+	border: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+	border-radius: 8px;
+	object-fit: contain;
+	background: #090a0d;
+	scroll-snap-align: start;
+}
+
 .page-icon {
 	display: grid;
 	width: 48px;
@@ -1047,6 +1084,81 @@ button {
 	padding-top: 8px;
 }
 
+.feature-media-editor {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+}
+
+.feature-media-editor > p {
+	margin: 0;
+}
+
+.feature-media-input {
+	max-width: 100%;
+	color: var(--text-default, #dbdee1);
+}
+
+.feature-media-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 9px;
+}
+
+.feature-media-item,
+.feature-media-pending {
+	min-width: 0;
+	margin: 0;
+	border: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+	border-radius: 8px;
+	padding: 8px;
+	background: var(--background-base-low, #232428);
+}
+
+.feature-media-item img,
+.feature-media-item video {
+	display: block;
+	width: 100%;
+	max-height: 140px;
+	border-radius: 5px;
+	object-fit: contain;
+	background: #090a0d;
+}
+
+.feature-media-item figcaption {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 6px;
+}
+
+.feature-media-item figcaption > span,
+.feature-media-pending > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.feature-media-pending {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	margin-top: 6px;
+}
+
+.feature-media-pending > div {
+	grid-column: 1;
+	min-width: 0;
+}
+
+.feature-media-pending > button {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+}
+
 .native-field {
 	display: grid;
 	gap: 6px;
@@ -1506,6 +1618,15 @@ button {
 
 	.page-title {
 		gap: 10px;
+	}
+
+	.tracker-feature-references,
+	.tracker-feature-media {
+		margin-left: 0;
+	}
+
+	.tracker-feature-media {
+		grid-auto-columns: minmax(220px, 82vw);
 	}
 
 	.page-icon {

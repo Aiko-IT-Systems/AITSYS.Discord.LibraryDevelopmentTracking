@@ -866,6 +866,7 @@ function App() {
 							<>
 								<header className="page-header">
 									<div className="page-title">
+						<img className="tracker-feature-icon" src="/discord.png" alt="" />
 										<div>
 											<Heading level={1}>
 												{currentTracker.title}
@@ -919,6 +920,26 @@ function App() {
 										</ButtonGroup>
 									</div>
 								</header>
+				{currentTracker.references.length > 0 && (
+					<nav className="tracker-feature-references" aria-label="Feature references">
+						{currentTracker.references.map((reference, index) => {
+							const segments = new URL(reference.url).pathname.split("/").filter(Boolean);
+							const label = reference.kind === "Announcement"
+								? "Discord announcement"
+								: reference.kind === "ImplementationPullRequest"
+									? `PR #${segments.at(-1)}`
+									: `Commit @${segments.at(-1)?.slice(0, 7)}`;
+							return <Button key={`${reference.kind}:${reference.url}:${index}`} text={label} size="sm" variant="secondary" onClick={() => void openActivityLink(reference.url)} />;
+						})}
+					</nav>
+				)}
+				{currentTracker.media.length > 0 && (
+					<div className="tracker-feature-media" aria-label="Feature media">
+						{currentTracker.media.map((media) => media.contentType.startsWith("video/")
+							? <video key={media.id} src={media.url} controls preload="metadata" aria-label={media.description} />
+							: <img key={media.id} src={media.url} alt={media.description} loading="lazy" />)}
+					</div>
+				)}
 								<section
 									className="metrics-grid"
 									aria-label="Implementation status"

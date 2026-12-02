@@ -369,6 +369,19 @@ export function TrackerAdminModal({
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
+		featureEditCommitUrls,
+		setFeatureEditCommitUrls,
+		featureEditPullRequestUrls,
+		setFeatureEditPullRequestUrls,
+		featureEditAnnouncementUrl,
+		setFeatureEditAnnouncementUrl,
+		featureEditMedia,
+		featureEditPendingFiles,
+		featureEditRemovedMediaIds,
+		addFeatureEditFiles,
+		updatePendingFeatureMediaDescription,
+		removeFeatureEditMedia,
+		removePendingFeatureEditFile,
 		featureEditBusy,
 		publicationLoading,
 		loadFeatureVisibility,
@@ -407,6 +420,63 @@ export function TrackerAdminModal({
 						setFeatureEditDate(formatDateOnly(date))
 					}
 				/>
+				<TextArea
+					label="Implementation commits (one GitHub commit URL per line)"
+					rows={3}
+					maxLength={5000}
+					value={featureEditCommitUrls}
+					description="Commits that demonstrate or preview the implementation."
+					onChange={setFeatureEditCommitUrls}
+				/>
+				<TextArea
+					label="Implementation pull requests (one GitHub PR URL per line)"
+					rows={3}
+					maxLength={5000}
+					value={featureEditPullRequestUrls}
+					description="Pull requests related to the implementation."
+					onChange={setFeatureEditPullRequestUrls}
+				/>
+				<TextInput
+					label="Original Discord announcement or channel URL"
+					maxLength={500}
+					value={featureEditAnnouncementUrl}
+					onChange={setFeatureEditAnnouncementUrl}
+				/>
+				<section className="feature-media-editor">
+					<Text variant="text-md/medium" tag="h3">Gallery media</Text>
+					<Text variant="text-sm/normal" color="text-subtle" tag="p">Add up to eight images or short videos. Images can be 5 MB; videos can be 25 MB.</Text>
+					<input
+						className="feature-media-input"
+						type="file"
+						accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+						multiple
+						disabled={featureEditBusy || featureEditMedia.length - featureEditRemovedMediaIds.length + featureEditPendingFiles.length >= 8}
+						onChange={(event) => {
+							addFeatureEditFiles(event.currentTarget.files);
+							event.currentTarget.value = "";
+						}}
+					/>
+					<div className="feature-media-grid">
+						{featureEditMedia.filter((media) => !featureEditRemovedMediaIds.includes(media.id)).map((media) => (
+							<figure key={media.id} className="feature-media-item">
+								{media.contentType.startsWith("video/")
+									? <video src={media.url} controls preload="metadata" />
+									: <img src={media.url} alt={media.description} />}
+								<figcaption>
+									<Text variant="text-sm/normal" tag="span">{media.description}</Text>
+									<Button text="Remove" size="sm" variant="secondary" type="button" disabled={featureEditBusy} onClick={() => removeFeatureEditMedia(media.id)} />
+								</figcaption>
+							</figure>
+						))}
+						{featureEditPendingFiles.map(({ id, file, description }) => (
+							<div className="feature-media-pending" key={id}>
+								<Text variant="text-sm/normal" tag="span">{file.name}</Text>
+								<TextInput label="Description" required maxLength={300} value={description} onChange={(value) => updatePendingFeatureMediaDescription(id, value)} />
+								<Button text="Remove" size="sm" variant="secondary" type="button" disabled={featureEditBusy} onClick={() => removePendingFeatureEditFile(id)} />
+							</div>
+						))}
+					</div>
+				</section>
 				<div className="feature-edit-visibility">
 					<Switch
 						label="Enabled"
@@ -904,13 +974,17 @@ export function AuditLogModal({
 								key={`${entry.occurredAt}-${index}`}
 							>
 								<div className="audit-entry-heading">
-									<strong>{entry.summary}</strong>
-									<time dateTime={entry.occurredAt}>
-										{new Intl.DateTimeFormat(undefined, {
-											dateStyle: "medium",
-											timeStyle: "short",
-										}).format(new Date(entry.occurredAt))}
-									</time>
+									<Text variant="text-md/medium" color="text-default" tag="strong">
+										{entry.summary}
+									</Text>
+									<Text variant="text-sm/normal" color="text-subtle" tag="span">
+										<time dateTime={entry.occurredAt}>
+											{new Intl.DateTimeFormat(undefined, {
+												dateStyle: "medium",
+												timeStyle: "short",
+											}).format(new Date(entry.occurredAt))}
+										</time>
+									</Text>
 								</div>
 								{entry.actorDiscordUserId ? (
 									<button
@@ -973,11 +1047,11 @@ export function AuditLogModal({
 								)}
 								{(entry.previousValue || entry.newValue) && (
 									<div className="audit-values">
-										<span>
+										<Text variant="text-sm/normal" color="text-default" tag="span">
 											{entry.previousValue || "—"}
-										</span>
+										</Text>
 										<span aria-hidden="true">→</span>
-										<span>{entry.newValue || "—"}</span>
+										<Text variant="text-sm/normal" color="text-default" tag="span">{entry.newValue || "—"}</Text>
 									</div>
 								)}
 							</article>

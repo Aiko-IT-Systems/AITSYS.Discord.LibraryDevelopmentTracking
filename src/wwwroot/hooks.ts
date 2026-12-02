@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type SubmitEvent } from "react";
-import type { FeatureVisibility, Library, LibraryEditField } from "./functions";
+import type { FeatureMedia, FeatureReference, FeatureVisibility, Library, LibraryEditField } from "./functions";
 
 type ActivityJsonFetcher = <T>(
 	input: RequestInfo | URL,
@@ -18,6 +18,8 @@ type TrackerLoader = (
 	targetCustomId?: string | null,
 	background?: boolean,
 ) => Promise<boolean>;
+
+type PendingFeatureMedia = { id: string; file: File; description: string };
 
 type FeatureAdminOptions = {
 	fetchActivityJson: ActivityJsonFetcher;
@@ -42,6 +44,12 @@ export function useFeatureAdmin({
 	const [featureEditDate, setFeatureEditDate] = useState("");
 	const [featureEditIsActive, setFeatureEditIsActive] = useState(false);
 	const [featureEditIsPublic, setFeatureEditIsPublic] = useState(false);
+	const [featureEditCommitUrls, setFeatureEditCommitUrls] = useState("");
+	const [featureEditPullRequestUrls, setFeatureEditPullRequestUrls] = useState("");
+	const [featureEditAnnouncementUrl, setFeatureEditAnnouncementUrl] = useState("");
+	const [featureEditMedia, setFeatureEditMedia] = useState<FeatureMedia[]>([]);
+	const [featureEditPendingFiles, setFeatureEditPendingFiles] = useState<PendingFeatureMedia[]>([]);
+	const [featureEditRemovedMediaIds, setFeatureEditRemovedMediaIds] = useState<string[]>([]);
 	const [featureEditBusy, setFeatureEditBusy] = useState(false);
 	const [publicationLoading, setPublicationLoading] = useState(false);
 	const featureVisibilityRequestId = useRef(0);
@@ -76,6 +84,12 @@ export function useFeatureAdmin({
 		setFeatureEditDate(feature.discordReleaseDate ?? "");
 		setFeatureEditIsActive(feature.isActive);
 		setFeatureEditIsPublic(feature.isPublic);
+		setFeatureEditCommitUrls(feature.references.filter((reference) => reference.kind === "ImplementationCommit").map((reference) => reference.url).join("\n"));
+		setFeatureEditPullRequestUrls(feature.references.filter((reference) => reference.kind === "ImplementationPullRequest").map((reference) => reference.url).join("\n"));
+		setFeatureEditAnnouncementUrl(feature.references.find((reference) => reference.kind === "Announcement")?.url ?? "");
+		setFeatureEditMedia(feature.media);
+		setFeatureEditPendingFiles([]);
+		setFeatureEditRemovedMediaIds([]);
 	}
 
 	function beginFeatureCreate() {
@@ -86,22 +100,36 @@ export function useFeatureAdmin({
 		setFeatureEditDate("");
 		setFeatureEditIsActive(false);
 		setFeatureEditIsPublic(false);
+		setFeatureEditCommitUrls("");
+		setFeatureEditPullRequestUrls("");
+		setFeatureEditAnnouncementUrl("");
+		setFeatureEditMedia([]);
+		setFeatureEditPendingFiles([]);
+		setFeatureEditRemovedMediaIds([]);
 	}
 
 	async function saveFeatureMetadata(event: SubmitEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!featureEditIsNew && !featureEditId) return;
 		setFeatureEditBusy(true);
+		let metadataSaved = false;
 		try {
+			const references: FeatureReference[] = [
+				...featureEditCommitUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean).map((url) => ({ kind: "ImplementationCommit" as const, url })),
+				...featureEditPullRequestUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean).map((url) => ({ kind: "ImplementationPullRequest" as const, url })),
+				...(featureEditAnnouncementUrl.trim() ? [{ kind: "Announcement" as const, url: featureEditAnnouncementUrl.trim() }] : []),
+			];
 			const payload = {
 				title: featureEditTitle.trim(),
 				description: featureEditDescription.trim() || null,
 				discordReleaseDate: featureEditDate || null,
 				isActive: featureEditIsActive,
 				isPublic: featureEditIsPublic,
+				references,
 			};
+			let targetFeatureId = featureEditId;
 			if (featureEditIsNew) {
-				const feature = await fetchActivityJson<{ customId: string }>(
+				const feature = await fetchActivityJson<{ id: string; customId: string }>(
 					"/api/admin/tracker/features",
 					{
 						method: "POST",
@@ -109,15 +137,11 @@ export function useFeatureAdmin({
 						body: JSON.stringify(payload),
 					},
 				);
-				setAdminStatus(
-					"Feature created with a Not Started row for each active library.",
-				);
+				targetFeatureId = feature.id;
+				metadataSaved = true;
 				setFeatureEditIsNew(false);
-				setFeatureEditId(null);
-				await Promise.all([
-					loadTrackers(false, feature.customId),
-					loadFeatureVisibility(),
-				]);
+				setFeatureEditId(feature.id);
+				await loadTrackers(false, feature.customId);
 			} else {
 				await fetchActivityJson(
 					`/api/admin/tracker/features/${encodeURIComponent(featureEditId!)}`,
@@ -127,17 +151,40 @@ export function useFeatureAdmin({
 						body: JSON.stringify(payload),
 					},
 				);
-				setAdminStatus("Feature settings updated.");
-				setFeatureEditId(null);
-				await Promise.all([
-					loadFeatureVisibility(),
-					loadTrackers(true),
-				]);
+				metadataSaved = true;
 			}
+			if (targetFeatureId && featureEditRemovedMediaIds.length > 0) {
+				const removedMediaIds = [...featureEditRemovedMediaIds];
+				while (removedMediaIds.length > 0) {
+					const id = removedMediaIds[0];
+					await fetchActivityJson(`/api/admin/tracker/features/${encodeURIComponent(targetFeatureId)}/media/${encodeURIComponent(id)}`, { method: "DELETE" });
+					removedMediaIds.shift();
+					setFeatureEditRemovedMediaIds([...removedMediaIds]);
+					setFeatureEditMedia((current) => current.filter((media) => media.id !== id));
+				}
+			}
+			if (targetFeatureId && featureEditPendingFiles.length > 0) {
+				const pendingFiles = [...featureEditPendingFiles];
+				while (pendingFiles.length > 0) {
+					const pending = pendingFiles[0];
+					const body = new FormData();
+					body.append("file", pending.file);
+					body.append("description", pending.description);
+					const media = await fetchActivityJson<FeatureMedia>(`/api/admin/tracker/features/${encodeURIComponent(targetFeatureId)}/media`, { method: "POST", body });
+					pendingFiles.shift();
+					setFeatureEditPendingFiles([...pendingFiles]);
+					setFeatureEditMedia((current) => [...current, media]);
+				}
+			}
+			setAdminStatus(featureEditIsNew ? "Feature created." : "Feature settings updated.");
+			setFeatureEditId(null);
+			await Promise.all([loadFeatureVisibility(), loadTrackers(true)]);
 		} catch (cause) {
 			showError(
 				cause,
-				featureEditIsNew
+				metadataSaved
+					? "Tracker saved, but some media changes failed"
+					: featureEditIsNew
 					? "Couldn't create this feature"
 					: "Couldn't update this feature",
 			);
@@ -149,6 +196,26 @@ export function useFeatureAdmin({
 	function cancelFeatureEdit() {
 		setFeatureEditId(null);
 		setFeatureEditIsNew(false);
+		setFeatureEditPendingFiles([]);
+		setFeatureEditRemovedMediaIds([]);
+	}
+
+	function addFeatureEditFiles(files: FileList | null) {
+		if (!files) return;
+		const available = Math.max(0, 8 - featureEditMedia.length + featureEditRemovedMediaIds.length - featureEditPendingFiles.length);
+		setFeatureEditPendingFiles((current) => [...current, ...Array.from(files).slice(0, available).map((file) => ({ id: crypto.randomUUID(), file, description: file.name.replace(/\.[^.]+$/, "").slice(0, 300) || "Feature media" }))]);
+	}
+
+	function updatePendingFeatureMediaDescription(id: string, description: string) {
+		setFeatureEditPendingFiles((current) => current.map((item) => item.id === id ? { ...item, description } : item));
+	}
+
+	function removeFeatureEditMedia(mediaId: string) {
+		setFeatureEditRemovedMediaIds((current) => current.includes(mediaId) ? current : [...current, mediaId]);
+	}
+
+	function removePendingFeatureEditFile(id: string) {
+		setFeatureEditPendingFiles((current) => current.filter((item) => item.id !== id));
 	}
 
 	const visibleAdminFeatures = useMemo(
@@ -178,6 +245,19 @@ export function useFeatureAdmin({
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
+		featureEditCommitUrls,
+		setFeatureEditCommitUrls,
+		featureEditPullRequestUrls,
+		setFeatureEditPullRequestUrls,
+		featureEditAnnouncementUrl,
+		setFeatureEditAnnouncementUrl,
+		featureEditMedia,
+		featureEditPendingFiles,
+		featureEditRemovedMediaIds,
+		addFeatureEditFiles,
+		updatePendingFeatureMediaDescription,
+		removeFeatureEditMedia,
+		removePendingFeatureEditFile,
 		featureEditBusy,
 		publicationLoading,
 		loadFeatureVisibility,
