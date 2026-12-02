@@ -47,7 +47,7 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 					: PullRequestState.Open;
 
 			return new(
-				new PullRequestSnapshot(payload.Title, state, payload.Draft, payload.MergedAt, payload.ClosedAt, payload.HtmlUrl),
+				new PullRequestSnapshot(payload.Title, state, payload.Draft, payload.MergedAt, payload.ClosedAt, payload.HtmlUrl, payload.MergeCommitSha),
 				now,
 				null);
 		}
@@ -70,6 +70,65 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 			this._logger.LogWarning(ex, "Failed to fetch GitHub PR {Repository}/{Number}.", trackedPullRequest.RepositoryName, trackedPullRequest.Number);
 			return new(null, DateTimeOffset.UtcNow, null);
 		}
+	}
+
+	public async Task<IReadOnlyList<GitHubReleaseSnapshot>?> GetRecentPublishedReleasesAsync(string repositoryOwner, string repositoryName, CancellationToken cancellationToken)
+	{
+		try
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			var releases = await this._client.Repository.Release.GetAll(repositoryOwner, repositoryName, new ApiOptions { PageSize = 100, PageCount = 5 });
+			return [.. releases
+				.Where(release => !release.Draft && release.PublishedAt is not null && !string.IsNullOrWhiteSpace(release.TagName))
+				.Select(release => new GitHubReleaseSnapshot(release.TagName, release.HtmlUrl, release.PublishedAt!.Value))];
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			this._logger.LogWarning(ex, "Failed to list GitHub releases for {RepositoryOwner}/{RepositoryName}.", repositoryOwner, repositoryName);
+			return null;
+		}
+	}
+
+	public async Task<GitHubReleaseSnapshot?> FindEarliestReleaseContainingCommitAsync(
+		string repositoryOwner,
+		string repositoryName,
+		string mergeCommitSha,
+		DateTimeOffset mergedAt,
+		IReadOnlyList<GitHubReleaseSnapshot> releases,
+		CancellationToken cancellationToken)
+	{
+		foreach (var release in releases
+			.Where(release => release.PublishedAt >= mergedAt && release.TagName.Length <= 100)
+			.OrderBy(release => release.PublishedAt))
+		{
+			try
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				var comparison = await this._client.Repository.Commit.Compare(repositoryOwner, repositoryName, mergeCommitSha, release.TagName);
+				if (string.Equals(comparison.Status, "ahead", StringComparison.OrdinalIgnoreCase)
+					|| string.Equals(comparison.Status, "identical", StringComparison.OrdinalIgnoreCase))
+					return release;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (NotFoundException ex)
+			{
+				this._logger.LogDebug(ex, "GitHub could not compare merged PR commit {CommitSha} with release tag {TagName} in {RepositoryOwner}/{RepositoryName}.", mergeCommitSha, release.TagName, repositoryOwner, repositoryName);
+			}
+			catch (Exception ex)
+			{
+				this._logger.LogWarning(ex, "Failed to compare merged PR commit {CommitSha} with release tag {TagName} in {RepositoryOwner}/{RepositoryName}.", mergeCommitSha, release.TagName, repositoryOwner, repositoryName);
+				return null;
+			}
+		}
+
+		return null;
 	}
 
 	public static bool TryParsePullRequestUrl(string? value, out ParsedPullRequestUrl? pullRequest)
@@ -122,5 +181,6 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 public sealed record ParsedPullRequestUrl(string Owner, string Repository, int Number, string Url);
 public sealed record ParsedRepositoryUrl(string Owner, string Name, string Url);
 public sealed record GitHubRepositoryInfo(string Url, string Language);
-public sealed record PullRequestSnapshot(string? Title, PullRequestState State, bool IsDraft, DateTimeOffset? MergedAt, DateTimeOffset? ClosedAt, string? Url);
-public sealed record PullRequestFetchResult(PullRequestSnapshot? Snapshot, DateTimeOffset CheckedAt, TimeSpan? RetryAfter);
+public sealed record PullRequestSnapshot(string? Title, PullRequestState State, bool IsDraft, DateTimeOffset? MergedAt, DateTimeOffset? ClosedAt, string? Url, string? MergeCommitSha = null);
+public sealed record GitHubReleaseSnapshot(string TagName, string? Url, DateTimeOffset PublishedAt);
+public sealed record PullRequestFetchResult(PullRequestSnapshot? Snapshot, DateTimeOffset CheckedAt, TimeSpan? RetryAfter, GitHubReleaseSnapshot? DiscoveredRelease = null);

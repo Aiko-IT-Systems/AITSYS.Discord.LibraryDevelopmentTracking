@@ -879,8 +879,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var duePullRequests = this._db.PullRequests
 			.Include(item => item.Implementation).ThenInclude(item => item.Feature)
 			.Include(item => item.Implementation).ThenInclude(item => item.Releases)
-			.Where(item => item.State == PullRequestState.Open
-				&& !item.Implementation.ManualTracking
+			.Where(item => !item.Implementation.ManualTracking
+				&& (item.State == PullRequestState.Open
+					|| (item.State == PullRequestState.Merged && item.Implementation.Status == ImplementationStatus.ReadyForRelease))
 				&& ((item.NextCheckAt != null && item.NextCheckAt <= now)
 					|| (item.NextCheckAt == null && (item.LastCheckedAt == null || item.LastCheckedAt <= dueBefore)))
 				&& item.Implementation.Status != ImplementationStatus.Released);
@@ -892,8 +893,34 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			return 0;
 
 		var results = new Dictionary<Guid, PullRequestFetchResult>(pullRequests.Count);
+		var releasesByRepository = new Dictionary<string, IReadOnlyList<GitHubReleaseSnapshot>?>(StringComparer.OrdinalIgnoreCase);
 		foreach (var pullRequest in pullRequests)
-			results.Add(pullRequest.Id, await this._gitHub.FetchAsync(pullRequest, cancellationToken));
+		{
+			var result = await this._gitHub.FetchAsync(pullRequest, cancellationToken);
+			if (result.Snapshot is { State: PullRequestState.Merged, MergedAt: { } mergedAt, MergeCommitSha: { Length: > 0 } mergeCommitSha })
+			{
+				var repositoryKey = $"{pullRequest.RepositoryOwner}/{pullRequest.RepositoryName}";
+				if (!releasesByRepository.TryGetValue(repositoryKey, out var releases))
+				{
+					releases = await this._gitHub.GetRecentPublishedReleasesAsync(pullRequest.RepositoryOwner, pullRequest.RepositoryName, cancellationToken);
+					releasesByRepository[repositoryKey] = releases;
+				}
+
+				if (releases is not null)
+				{
+					var discoveredRelease = await this._gitHub.FindEarliestReleaseContainingCommitAsync(
+						pullRequest.RepositoryOwner,
+						pullRequest.RepositoryName,
+						mergeCommitSha,
+						mergedAt,
+						releases,
+						cancellationToken);
+					result = result with { DiscoveredRelease = discoveredRelease };
+				}
+			}
+
+			results.Add(pullRequest.Id, result);
+		}
 
 		var changed = 0;
 		var updatedFeatureIds = new HashSet<Guid>();
@@ -924,7 +951,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return changed;
 	}
 
-	private static int ApplyPollResults(IReadOnlyList<TrackedPullRequest> pullRequests, IReadOnlyDictionary<Guid, PullRequestFetchResult> results, HashSet<Guid> updatedFeatureIds, TimeSpan pollInterval)
+	private int ApplyPollResults(IReadOnlyList<TrackedPullRequest> pullRequests, IReadOnlyDictionary<Guid, PullRequestFetchResult> results, HashSet<Guid> updatedFeatureIds, TimeSpan pollInterval)
 	{
 		var changed = 0;
 		foreach (var pullRequest in pullRequests)
@@ -962,6 +989,36 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			}
 
 			RecalculateStatus(implementation, previousStatus, "github-poll", null);
+			if (results[pullRequest.Id].DiscoveredRelease is { } discoveredRelease
+				&& pullRequest.State == PullRequestState.Merged
+				&& implementation.Status == ImplementationStatus.ReadyForRelease)
+			{
+				var existingRelease = implementation.Releases.FirstOrDefault(release => string.Equals(release.Version, discoveredRelease.TagName, StringComparison.OrdinalIgnoreCase));
+				if (existingRelease is null)
+				{
+					this._db.Releases.Add(new TrackedRelease
+					{
+						ImplementationId = implementation.Id,
+						Version = discoveredRelease.TagName,
+						ReleaseUrl = discoveredRelease.Url,
+						ReleasedAt = discoveredRelease.PublishedAt
+					});
+				}
+				else if (existingRelease.ReleaseUrl is null)
+				{
+					existingRelease.ReleaseUrl = discoveredRelease.Url;
+				}
+
+				var releasePreviousStatus = implementation.Status;
+				implementation.Status = ImplementationStatus.Released;
+				implementation.UpdatedAt = DateTimeOffset.UtcNow;
+				AddStatusEvent(implementation, releasePreviousStatus, "github-release", null);
+				AddAudit(implementation, "github-release-discovered", "GitHub release contains the merged pull request", releasePreviousStatus.ToString(), $"{discoveredRelease.TagName} · Released", "github", null, "GitHub automation");
+				if (!snapshotChanged)
+					changed++;
+				updatedFeatureIds.Add(implementation.Feature.Id);
+			}
+
 			if (implementation.Status != previousStatus || snapshotChanged)
 			{
 				updatedFeatureIds.Add(implementation.Feature.Id);
