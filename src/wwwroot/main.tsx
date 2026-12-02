@@ -18,6 +18,8 @@ import {
 	GearIcon,
 	Card,
 	ButtonGroup,
+	Button,
+	XIcon,
 } from "@discord/mana";
 import {
 	ArcElement,
@@ -705,19 +707,26 @@ function App() {
 					</aside>
 					<main className="main-content" ref={mainContentRef}>
 						{error && (
-							<div className="error-banner" role="alert">
-								<div>
-									<strong>{error.title}</strong>
-									<span>{error.message}</span>
+							<Card type="danger" padding={16} className="error-banner">
+								<div className="error-div">
+									<Text
+										variant="heading-lg/bold"
+										tag="strong"
+									>
+										{error.title}
+									</Text>
+									<Text variant="text-sm/normal" tag="span">
+										{error.message}
+									</Text>
 								</div>
-								<button
-									type="button"
+								<IconButton
+									variant="icon-only"
 									aria-label="Dismiss error"
+									title="Dismiss error"
 									onClick={clearError}
-								>
-									×
-								</button>
-							</div>
+									icon={XIcon}
+								/>
+							</Card>
 						)}
 						{loadingDetails && (
 							<section
@@ -726,13 +735,12 @@ function App() {
 								aria-label="Loading tracker details"
 							>
 								<header className="dashboard-skeleton-header">
-									<span className="skeleton-block skeleton-page-icon" />
 									<div className="dashboard-skeleton-title">
-										<span className="skeleton-block skeleton-eyebrow" />
 										<span className="skeleton-block skeleton-title" />
 										<span className="skeleton-block skeleton-description" />
 									</div>
 									<div className="dashboard-skeleton-actions">
+										<span className="skeleton-block dashboard-skeleton-sync" />
 										<span className="skeleton-block" />
 										<span className="skeleton-block" />
 									</div>
@@ -749,40 +757,54 @@ function App() {
 										</div>
 									))}
 								</div>
-								<div className="dashboard-skeleton-charts">
-									<div className="dashboard-skeleton-surface">
-										<div className="dashboard-skeleton-surface-heading">
-											<span className="skeleton-block" />
-											<span className="skeleton-block" />
-										</div>
-										<div className="dashboard-skeleton-donut">
-											<span className="skeleton-block" />
-										</div>
-									</div>
-									<div className="dashboard-skeleton-surface">
+								<div className="dashboard-skeleton-chart">
+									<div className="dashboard-skeleton-surface dashboard-skeleton-language-chart">
 										<div className="dashboard-skeleton-surface-heading">
 											<span className="skeleton-block" />
 											<span className="skeleton-block" />
 										</div>
 										<div className="dashboard-skeleton-bars">
 											{[
-												34, 56, 72, 48, 88, 62, 42, 80,
+												20, 42, 32, 18, 24, 38, 30, 34,
+												20, 22, 38, 74, 20, 28, 94,
 											].map((height, index) => (
 												<span
-													className="skeleton-block"
+													className="dashboard-skeleton-language-column"
 													key={index}
-													style={{
-														height: `${height}%`,
-													}}
-												/>
+												>
+													<span
+														className="skeleton-block"
+														style={{
+															height: `${height}%`,
+														}}
+													/>
+													<span className="skeleton-block" />
+												</span>
 											))}
+										</div>
+										<div className="dashboard-skeleton-language-legend">
+											{Array.from(
+												{ length: 5 },
+												(_, index) => (
+													<span key={index}>
+														<i className="skeleton-block" />
+														<i className="skeleton-block" />
+													</span>
+												),
+											)}
 										</div>
 									</div>
 								</div>
 								<div className="dashboard-skeleton-surface dashboard-skeleton-table">
 									<div className="dashboard-skeleton-surface-heading">
-										<span className="skeleton-block" />
-										<span className="skeleton-block" />
+										<div className="dashboard-skeleton-table-title">
+											<span className="skeleton-block" />
+											<span className="skeleton-block" />
+										</div>
+										<div className="dashboard-skeleton-table-controls">
+											<span className="skeleton-block" />
+											<span className="skeleton-block" />
+										</div>
 									</div>
 									<div className="dashboard-skeleton-table-heading">
 										{Array.from(
@@ -800,15 +822,23 @@ function App() {
 											className="dashboard-skeleton-table-row"
 											key={row}
 										>
-											{Array.from(
-												{ length: 5 },
-												(_, column) => (
-													<span
-														className="skeleton-block"
-														key={column}
-													/>
-												),
-											)}
+											<span className="dashboard-skeleton-library">
+												<i className="skeleton-block" />
+												<i className="skeleton-block" />
+											</span>
+											<span className="dashboard-skeleton-status">
+												<i className="skeleton-block" />
+											</span>
+											<span className="skeleton-block dashboard-skeleton-version" />
+											<span className="dashboard-skeleton-implementation">
+												<i className="skeleton-block" />
+											</span>
+											<span className="dashboard-skeleton-row-actions">
+												<i className="skeleton-block" />
+												<i className="skeleton-block" />
+												<i className="skeleton-block" />
+												<i className="skeleton-block" />
+											</span>
 										</div>
 									))}
 								</div>
@@ -816,7 +846,6 @@ function App() {
 						)}
 						{!currentTracker && !loadingDetails && (
 							<section className="welcome-panel">
-								<span className="welcome-icon">▤</span>
 								<Heading level={1}>
 									{trackers.length
 										? "Select a tracker"
@@ -858,13 +887,12 @@ function App() {
 												? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentTracker.lastEditedAt))}`
 												: "Loaded from database"}
 										</span>
-										<ButtonGroup size="sm">
+										<ButtonGroup size="md">
 											<IconButton
 												aria-label="Open public tracker page"
 												title="Open public tracker page"
 												variant="secondary"
 												icon={PublicFeatureIcon}
-												size="sm"
 												disabled={
 													!currentTracker.publicPageUrl
 												}
@@ -880,7 +908,6 @@ function App() {
 												title="Invite to Discord Activity"
 												variant="secondary"
 												icon={InviteIcon}
-												size="sm"
 												loading={shareBusy}
 												disabled={
 													!currentTracker.customId
