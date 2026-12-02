@@ -709,7 +709,7 @@ public sealed class DiscordBot
 				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
-				await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, cancellationToken);
+				await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, cancellationToken);
 				return Results.NoContent();
 			}
 			catch (ArgumentException ex)
@@ -785,6 +785,9 @@ public sealed class DiscordBot
 				return Results.Json(new { message = "You are not allowed to view this library's history." }, statusCode: StatusCodes.Status403Forbidden);
 
 			var entries = await tracker.GetImplementationAuditAsync(implementationId, cancellationToken);
+			if (this._designPreview)
+				return Results.Json(entries);
+
 			return Results.Json(entries.Select(entry =>
 			{
 				return ulong.TryParse(entry.ActorDiscordUserId, out var actorId)
@@ -833,6 +836,71 @@ public sealed class DiscordBot
 			{
 				logger.LogError(ex, "Failed to update manual tracking for implementation {ImplementationId}.", implementationId);
 				return Results.Problem("The manual update could not be saved right now.", statusCode: StatusCodes.Status500InternalServerError);
+			}
+		});
+
+		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/edit", async (
+			HttpContext context,
+			Guid implementationId,
+			UpdateImplementationDetailsRequest payload,
+			TrackerService tracker,
+			ActivityAuthService auth,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			var localDev = auth.IsLocalDevAllowed(context.Request);
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			if (!localDev && session is null)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (payload is null)
+				return Results.BadRequest(new { message = "An implementation update is required." });
+			var status = ImplementationStatus.NotStarted;
+			if (!payload.AutoTrack
+				&& (!Enum.TryParse<ImplementationStatus>(payload.Status?.Replace(" ", string.Empty), true, out status)
+					|| !Enum.IsDefined(status)))
+				return Results.BadRequest(new { message = "Select a valid implementation status." });
+
+			try
+			{
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+					return Results.NotFound(new { message = "The implementation was not found." });
+				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
+				if (library is null)
+					return Results.NotFound(new { message = "The implementation was not found." });
+				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
+
+				await tracker.UpdateImplementationDetailsAsync(
+					implementationId,
+					payload.AutoTrack,
+					status,
+					payload.PullRequestUrl,
+					payload.Version,
+					payload.CommitUrl,
+					payload.RepositoryUrl,
+					payload.Notes,
+					payload.ReleaseUrl,
+					session is null ? null : checked((long)session.UserId),
+					session?.Username ?? "Local Development",
+					cancellationToken: cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to update implementation {ImplementationId}.", implementationId);
+				return Results.Problem("The implementation could not be updated right now.", statusCode: StatusCodes.Status500InternalServerError);
 			}
 		});
 
@@ -1380,10 +1448,11 @@ public sealed class DiscordBot
 	private sealed record CreateNotionRequest(string Title, string Description, bool AutoEnable = true);
 	private sealed record UpdateNotionMetadataRequest(string Title, string Description);
 	private sealed record CreateFeatureRequest(string Title, string? Description);
-	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate);
+	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic);
 	private sealed record SetFeaturePublicRequest(bool IsPublic);
 	private sealed record SetFeatureActiveRequest(bool IsActive);
 	private sealed record SetManualImplementationRequest(string Status, string? Version, string? CommitUrl);
+	private sealed record UpdateImplementationDetailsRequest(bool AutoTrack, string? Status, string? PullRequestUrl, string? Version, string? CommitUrl, string? RepositoryUrl, string? Notes, string? ReleaseUrl);
 	private sealed record AddPullRequestRequest(string Url);
 	private sealed record SetLibraryRepositoryRequest(string? RepositoryUrl);
 	private sealed record RecordReleaseRequest(string Version, string? ReleaseUrl);

@@ -524,13 +524,89 @@ button {
 .surface-heading h2 {
 	margin: 0;
 	color: var(--text-strong, #f2f3f5);
-	font-size: 15px;
+	font-size: 17px;
 }
 
 .surface-heading p {
 	margin: 4px 0 0;
 	color: var(--text-muted, #949ba4);
-	font-size: 12px;
+	font-size: 13px;
+}
+
+.library-table-controls {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 8px;
+}
+
+.library-sort-popover {
+	width: 280px;
+	max-width: min(280px, calc(100vw - 24px));
+	gap: 0;
+	padding: 8px;
+	text-align: left;
+}
+
+.library-sort-popover .mana-control-group-label {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.library-sort-popover .mana-radio-group-list {
+	gap: 2px;
+	padding: 0;
+}
+
+.library-sort-popover .mana-radio {
+	align-items: center;
+	flex-direction: row-reverse;
+	justify-content: space-between;
+	min-height: 36px;
+	gap: 10px;
+	padding: 8px;
+	border-radius: 6px;
+}
+
+.library-sort-popover .mana-radio:hover {
+	background: var(--background-modifier-hover, rgba(255, 255, 255, .06));
+}
+
+.library-sort-popover .mana-radio-body {
+	flex: 1 1 auto;
+	text-align: left;
+}
+
+.library-sort-popover .mana-radio-label {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.libraries-panel .mana-table-column-label {
+	font-size: 13px;
+}
+
+.libraries-panel .implementation-column {
+	width: 172px;
+	min-width: 172px;
+}
+
+.libraries-panel .actions-column {
+	width: 152px;
+	min-width: 152px;
+}
+
+.audit-modal-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
 }
 
 .chart-canvas {
@@ -560,19 +636,42 @@ button {
 }
 
 .library-repository-link {
-	border: 0;
-	padding: 0;
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	text-align: left;
-	cursor: pointer;
+	flex: 0 0 auto;
+	max-width: 100%;
 }
 
-.library-repository-link:hover,
-.library-repository-link:focus-visible {
-	color: var(--text-link, #00a8fc);
-	text-decoration: underline;
+.library-repository-link .mana-button-children {
+	display: grid;
+	width: 100%;
+	grid-template-columns: 20px minmax(0, 1fr) 16px;
+	align-items: center;
+	gap: 8px;
+}
+
+.library-repository-link .mana-button-icon {
+	display: contents;
+}
+
+.library-repository-link .mana-button-icon > img,
+.library-repository-link .library-language-icon-placeholder {
+	grid-column: 1;
+	grid-row: 1;
+}
+
+.library-repository-link .library-language-icon-placeholder {
+	display: block;
+}
+
+.library-repository-link .mana-button-icon > svg {
+	grid-column: 3;
+	grid-row: 1;
+}
+
+.library-repository-link .mana-button-text {
+	grid-column: 2;
+	grid-row: 1;
+	min-width: 0;
+	text-align: left;
 }
 
 .version-cell {
@@ -1041,12 +1140,15 @@ button {
 }
 
 .publication-title {
-	display: grid;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
 	min-width: 0;
 	gap: 4px;
 }
 
 .publication-title strong {
+	max-width: 100%;
 	overflow: hidden;
 	color: var(--text-strong, #f2f3f5);
 	text-overflow: ellipsis;
@@ -1058,11 +1160,62 @@ button {
 	font-size: 11px;
 }
 
-.feature-access-actions {
+.feature-access-summary {
 	display: flex;
-	flex-wrap: wrap;
+	align-items: center;
 	justify-content: flex-end;
 	gap: 8px;
+}
+
+.feature-access-indicator {
+	display: inline-flex;
+	flex: 0 0 auto;
+	min-height: 28px;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 9px;
+	border-radius: 999px;
+	background: var(--background-mod-subtle, rgba(255, 255, 255, .06));
+	color: var(--text-default, #dbdee1);
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.feature-access-indicator.is-active {
+	color: var(--text-positive, #23a55a);
+}
+
+.feature-access-indicator.is-muted {
+	opacity: .55;
+}
+
+.feature-access-dot {
+	width: 7px;
+	height: 7px;
+	flex: 0 0 auto;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.feature-access-summary > .mana-button {
+	flex: 0 0 auto;
+}
+
+.publication-row[data-active="false"] .publication-title {
+	opacity: .58;
+}
+
+.feature-edit-visibility {
+	display: grid;
+	gap: 12px;
+}
+
+.feature-edit-visibility .mana-switch {
+	width: 100%;
+}
+
+.feature-edit-visibility .mana-switch-body {
+	text-align: left;
 }
 
 .admin-list {
@@ -1300,8 +1453,9 @@ button {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.feature-access-actions {
+	.feature-access-summary {
 		justify-content: flex-start;
+		flex-wrap: wrap;
 	}
 
 	body {

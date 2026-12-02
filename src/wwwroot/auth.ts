@@ -211,7 +211,7 @@ export async function openActivityLink(url: string) {
 	await discordSdk.commands.openExternalLink({ url });
 }
 
-/** Opens Discord's anchored profile popout for a user in Activity history. */
+/** Opens Discord's anchored profile popout, or does nothing in local preview. */
 export async function openActivityUserPopout(
 	userId: string,
 	x: number,
@@ -219,9 +219,7 @@ export async function openActivityUserPopout(
 ) {
 	const config = await getAuthConfig();
 	if (config.localDevActive || !config.activityRequired)
-		throw new Error(
-			"User popouts are only available inside the Discord Activity.",
-		);
+		return;
 	const discordSdk = await getDiscordSdk(config.appId);
 	return discordSdk.commands.openUserPopout({ user_id: userId, x, y });
 }

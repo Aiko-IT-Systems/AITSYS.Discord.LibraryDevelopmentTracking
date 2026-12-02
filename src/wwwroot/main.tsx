@@ -2,8 +2,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	Badge,
+	BasePopover,
 	Button,
 	Checkbox,
+	ExternalLinkIcon,
 	Heading,
 	Modal,
 	ModalActionBar,
@@ -12,6 +14,8 @@ import {
 	NumberBadge,
 	ProgressBar,
 	Popover,
+	RadioGroup,
+	Select,
 	Table,
 	TableBody,
 	TableCell,
@@ -19,8 +23,18 @@ import {
 	TableHeader,
 	TableRow,
 	TextArea,
+	Text,
 	TextInput,
 	Tooltip as ManaTooltip,
+	type IconComponent,
+	type RadioGroupOption,
+	IconButton,
+	PencilIcon,
+	XIcon,
+	CheckIcon,
+	ButtonGroup,
+	Switch,
+	DatePicker,
 } from "@discord/mana";
 import {
 	ArcElement,
@@ -112,6 +126,7 @@ type Library = {
 	implementationUrl?: string | null;
 	commitUrl?: string | null;
 	notes?: string | null;
+	manualTracking: boolean;
 	releases?: { version: string; url?: string | null; releasedAt: string }[];
 	pullRequest?: {
 		url: string;
@@ -145,6 +160,218 @@ const statuses = [
 	"Ready For Release",
 	"Released",
 ];
+const languageIconUrls: Record<string, string> = {
+	c: "https://cdn.discordapp.com/emojis/1403420439388094575.webp?size=32",
+	"c++": "https://cdn.discordapp.com/emojis/1403420442244546732.webp?size=32",
+	"c#": "https://cdn.discordapp.com/emojis/1403420442244546732.webp?size=32",
+	dart: "https://cdn.discordapp.com/emojis/1403420445977350207.webp?size=32",
+	elixir: "https://cdn.discordapp.com/emojis/1403420448963694602.webp?size=32",
+	go: "https://cdn.discordapp.com/emojis/1403420450922696844.webp?size=32",
+	java: "https://cdn.discordapp.com/emojis/1403420452843425873.webp?size=32",
+	javascript:
+		"https://cdn.discordapp.com/emojis/1403420455196692633.webp?size=32",
+	kotlin: "https://cdn.discordapp.com/emojis/1403420457432121446.webp?size=32",
+	lua: "https://cdn.discordapp.com/emojis/1407859842860847215.webp?size=32",
+	php: "https://cdn.discordapp.com/emojis/1407859842860847215.webp?size=32",
+	python: "https://cdn.discordapp.com/emojis/1403420466017996911.webp?size=32",
+	ruby: "https://cdn.discordapp.com/emojis/1403420468773388379.webp?size=32",
+	rust: "https://cdn.discordapp.com/emojis/1403420503007432795.webp?size=32",
+	typescript:
+		"https://cdn.discordapp.com/emojis/1577162579326017546.webp?size=32",
+};
+const languageImageIcons = Object.fromEntries(
+	Object.entries(languageIconUrls).map(([language, src]) => [
+		language,
+		(({ size = 20, className }) => (
+			<span className={className} aria-hidden="true">
+				<img src={src} width={size} height={size} alt="" />
+				<ExternalLinkIcon size={16} />
+			</span>
+		)) as IconComponent,
+	]),
+) as Record<string, IconComponent>;
+
+const RepositoryLinkIcon: IconComponent = ({ size = 20, className }) => (
+	<span className={className} aria-hidden="true">
+		<span
+			className="library-language-icon-placeholder"
+			style={{ width: size, height: size }}
+		/>
+		<ExternalLinkIcon size={16} />
+	</span>
+);
+function getLanguageIcon(language: string): IconComponent {
+	return (
+		languageImageIcons[language.trim().toLowerCase()] ?? RepositoryLinkIcon
+	);
+}
+const librarySortCollator = new Intl.Collator(undefined, {
+	sensitivity: "base",
+	numeric: true,
+});
+type LibrarySortOption =
+	| "name-ascending"
+	| "name-descending"
+	| "language-ascending"
+	| "language-descending"
+	| "status-ascending"
+	| "status-descending";
+const librarySortOptions: RadioGroupOption[] = [
+	{ value: "name-ascending", name: "Library (A–Z)" },
+	{ value: "name-descending", name: "Library (Z–A)" },
+	{ value: "language-ascending", name: "Language (A–Z)" },
+	{ value: "language-descending", name: "Language (Z–A)" },
+	{ value: "status-ascending", name: "Status (Not Started first)" },
+	{ value: "status-descending", name: "Status (Released first)" },
+];
+const LibrarySortIcon: IconComponent = ({
+	size = 16,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke={color}
+		strokeWidth="2"
+		strokeLinecap="round"
+		strokeLinejoin="round"
+		aria-hidden="true"
+	>
+		<path d="M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3" />
+	</svg>
+);
+const ShareImageIcon: IconComponent = ({
+	size = 16,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path
+			fill={color}
+			d="M21.7 7.3a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4L18.58 9H13a7 7 0 0 0-7 7v4a1 1 0 1 1-2 0v-4a9 9 0 0 1 9-9h5.59l-3.3-3.3a1 1 0 0 1 1.42-1.4l5 5Z"
+		/>
+	</svg>
+);
+const InviteIcon: IconComponent = ({
+	size = 20,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path
+			fill={color}
+			d="M14.5 8a3 3 0 1 0-2.7-4.3c-.2.4.06.86.44 1.12a5 5 0 0 1 2.14 3.08c.01.06.06.1.12.1ZM16.62 13.17c-.22.29-.65.37-.92.14-.34-.3-.7-.57-1.09-.82-.52-.33-.7-1.05-.47-1.63.11-.27.2-.57.26-.87.11-.54.55-1 1.1-.92 1.6.2 3.04.92 4.15 1.98.3.27-.25.95-.65.95a3 3 0 0 0-2.38 1.17ZM15.19 15.61c.13.16.02.39-.19.39a3 3 0 0 0-1.52 5.59c.2.12.26.41.02.41h-8a.5.5 0 0 1-.5-.5v-2.1c0-.25-.31-.33-.42-.1-.32.67-.67 1.58-.88 2.54a.2.2 0 0 1-.2.16A1.5 1.5 0 0 1 2 20.5a7.5 7.5 0 0 1 13.19-4.89ZM9.5 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM15.5 22Z"
+		/>
+		<path
+			fill={color}
+			d="M19 14a1 1 0 0 1 1 1v3h3a1 1 0 0 1 0 2h-3v3a1 1 0 0 1-2 0v-3h-3a1 1 0 1 1 0-2h3v-3a1 1 0 0 1 1-1Z"
+		/>
+	</svg>
+);
+const EditIcon: IconComponent = ({
+	size = 16,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path
+			fill={color}
+			d="m13.96 5.46 4.58 4.58a1 1 0 0 0 1.42 0l1.38-1.38a2 2 0 0 0 0-2.82l-3.18-3.18a2 2 0 0 0-2.82 0l-1.38 1.38a1 1 0 0 0 0 1.42ZM2.11 20.16l.73-4.22a3 3 0 0 1 .83-1.61l7.87-7.87a1 1 0 0 1 1.42 0l4.58 4.58a1 1 0 0 1 0 1.42l-7.87 7.87a3 3 0 0 1-1.6.83l-4.23.73a1.5 1.5 0 0 1-1.73-1.73Z"
+		/>
+	</svg>
+);
+const AuditLogIcon: IconComponent = ({
+	size = 20,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path
+			fill={color}
+			fillRule="evenodd"
+			d="M4.5 5.04A3 3 0 0 0 2 8v12a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V8a3 3 0 0 0-2.5-2.96c-.27-.04-.5.18-.5.46V6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-.5c0-.28-.23-.5-.5-.46ZM7 14a1 1 0 0 1 1-1h8a1 1 0 1 1 0 2H8a1 1 0 0 1-1-1Zm0 4a1 1 0 0 1 1-1h5a1 1 0 1 1 0 2H8a1 1 0 0 1-1-1Z"
+			clipRule="evenodd"
+		/>
+		<path
+			fill={color}
+			d="M7 5a1 1 0 0 1 1-1h1c.55 0 .98-.47 1.24-.96a2 2 0 0 1 3.52 0c.26.49.69.96 1.24.96h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5Z"
+		/>
+	</svg>
+);
+const PrivateFeatureIcon: IconComponent = ({
+	size = 16,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path
+			fill={color}
+			fillRule="evenodd"
+			d="M6 9h1V6a5 5 0 0 1 10 0v3h1a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Zm9-3v3H9V6a3 3 0 1 1 6 0Zm-1 8a2 2 0 0 1-1 1.73V18a1 1 0 1 1-2 0v-2.27A2 2 0 1 1 14 14Z"
+			clipRule="evenodd"
+		/>
+	</svg>
+);
+const PublicFeatureIcon: IconComponent = ({
+	size = 16,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path
+			fill={color}
+			fillRule="evenodd"
+			d="M23 12a11 11 0 1 1-22 0 11 11 0 0 1 22 0Zm-4.16 5.85A9 9 0 0 0 15 3.52V4a3 3 0 0 1-3 3h-.77c-.13 0-.23.1-.23.23A2.77 2.77 0 0 1 8.23 10c-.13 0-.23.1-.23.23v1.52c0 .14.11.25.25.25H13a3 3 0 0 1 3 3v.77c0 .13.1.23.23.23 1.2 0 2.23.77 2.61 1.85ZM3.18 10.18A9 9 0 0 0 11 20.94v-2.7c0-.14-.1-.24-.23-.24h-.65A2.12 2.12 0 0 1 8 15.88c0-.56-.22-1.1-.62-1.5l-4.2-4.2Z"
+			clipRule="evenodd"
+		/>
+	</svg>
+);
 const statusColors: Record<string, string> = {
 	"Not Started": "#80848e",
 	"In Progress": "#da8a3a",
@@ -169,6 +396,96 @@ function isGitHubRepositoryUrl(value: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+function parseDateOnly(value: string): Date | null {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+	if (!match) return null;
+
+	const [, yearPart, monthPart, dayPart] = match;
+	const year = Number(yearPart);
+	const month = Number(monthPart);
+	const day = Number(dayPart);
+	const date = new Date(year, month - 1, day, 12);
+	return date.getFullYear() === year &&
+		date.getMonth() === month - 1 &&
+		date.getDate() === day
+		? date
+		: null;
+}
+
+function formatDateOnly(date: Date | null): string {
+	if (!date) return "";
+
+	const year = String(date.getFullYear()).padStart(4, "0");
+	const month = String(date.getMonth() + 1).padStart(2, "0");
+	const day = String(date.getDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
+}
+
+function getImplementationLinkUrl(library: Library): string | null {
+	return (
+		library.pullRequest?.url ??
+		library.commitUrl ??
+		library.implementationUrl ??
+		null
+	);
+}
+
+function getImplementationLinkLabel(library: Library): string {
+	const pullRequestUrl =
+		library.pullRequest?.url ?? library.implementationUrl;
+	if (pullRequestUrl) {
+		try {
+			const pullRequestNumber = new URL(pullRequestUrl).pathname.match(
+				/\/pull\/(\d+)(?:\/|$)/i,
+			)?.[1];
+			if (pullRequestNumber) return `#${pullRequestNumber}`;
+		} catch {
+			// Use the generic label for references that aren't absolute URLs.
+		}
+	}
+
+	const commitUrl = library.commitUrl ?? library.implementationUrl;
+	if (commitUrl) {
+		try {
+			const pathSegments = new URL(commitUrl).pathname
+				.split("/")
+				.filter(Boolean);
+			const commitSegmentIndex = pathSegments.findIndex((segment) =>
+				["commit", "commits"].includes(segment.toLowerCase()),
+			);
+			const commitSha =
+				commitSegmentIndex >= 0
+					? pathSegments[commitSegmentIndex + 1]
+					: null;
+			if (commitSha && /^[a-f\d]{7,40}$/i.test(commitSha)) {
+				return `${commitSha.slice(0, 7)}`;
+			}
+		} catch {
+			// Use the generic label for references that aren't absolute URLs.
+		}
+	}
+
+	return "Open";
+}
+
+function ImplementationLinkButton({ library }: { library: Library }) {
+	const url = getImplementationLinkUrl(library);
+	if (!url) return <>—</>;
+
+	const label = getImplementationLinkLabel(library);
+	return (
+		<Button
+			text={label}
+			minWidth={124}
+			icon={ExternalLinkIcon}
+			iconPosition="end"
+			variant="secondary"
+			aria-label={`Open implementation reference ${label}`}
+			onClick={() => void openActivityLink(url)}
+		/>
+	);
 }
 
 function StatusChart({
@@ -293,6 +610,10 @@ function App() {
 	const [currentNotion, setCurrentNotion] = useState<NotionDetails | null>(
 		null,
 	);
+	const [librarySort, setLibrarySort] =
+		useState<LibrarySortOption>("name-ascending");
+	const [librarySortMenuOpen, setLibrarySortMenuOpen] = useState(false);
+	const librarySortButtonRef = useRef<HTMLButtonElement>(null);
 	const [loadingNotions, setLoadingNotions] = useState(false);
 	const [loadingDetails, setLoadingDetails] = useState(false);
 	const [refreshing, setRefreshing] = useState(false);
@@ -311,14 +632,12 @@ function App() {
 	const [adminFeatureSearch, setAdminFeatureSearch] = useState("");
 	const [featureVisibilityLoaded, setFeatureVisibilityLoaded] =
 		useState(false);
-	const [featureAccessBusy, setFeatureAccessBusy] = useState<{
-		id: string;
-		action: "active" | "public";
-	} | null>(null);
 	const [featureEditId, setFeatureEditId] = useState<string | null>(null);
 	const [featureEditTitle, setFeatureEditTitle] = useState("");
 	const [featureEditDescription, setFeatureEditDescription] = useState("");
 	const [featureEditDate, setFeatureEditDate] = useState("");
+	const [featureEditIsActive, setFeatureEditIsActive] = useState(false);
+	const [featureEditIsPublic, setFeatureEditIsPublic] = useState(false);
 	const [featureEditBusy, setFeatureEditBusy] = useState(false);
 	const [publicationLoading, setPublicationLoading] = useState(false);
 	const [auditLibrary, setAuditLibrary] = useState<Library | null>(null);
@@ -326,15 +645,17 @@ function App() {
 	const [auditLoading, setAuditLoading] = useState(false);
 	const [manageOpen, setManageOpen] = useState(false);
 	const [editLibrary, setEditLibrary] = useState<Library | null>(null);
-	const [editAction, setEditAction] = useState<
-		"pull-request" | "release" | "manual" | "repository"
-	>("pull-request");
+	const [editTrackingMode, setEditTrackingMode] = useState<"auto" | "manual">(
+		"auto",
+	);
 	const [editLibraryBusy, setEditLibraryBusy] = useState(false);
-	const [editUrl, setEditUrl] = useState("");
+	const [editPullRequestUrl, setEditPullRequestUrl] = useState("");
 	const [editVersion, setEditVersion] = useState("");
 	const [editManualStatus, setEditManualStatus] = useState("Not Started");
 	const [editCommitUrl, setEditCommitUrl] = useState("");
 	const [editRepositoryUrl, setEditRepositoryUrl] = useState("");
+	const [editNotes, setEditNotes] = useState("");
+	const [editReleaseUrl, setEditReleaseUrl] = useState("");
 	const [shareBusy, setShareBusy] = useState(false);
 	const [shareChartBusy, setShareChartBusy] = useState<string | null>(null);
 	const [shareChartDialogKind, setShareChartDialogKind] = useState<
@@ -636,62 +957,13 @@ function App() {
 		}
 	}
 
-	async function setFeaturePublic(
-		feature: FeatureVisibility,
-		isPublic: boolean,
-	) {
-		setFeatureAccessBusy({ id: feature.id, action: "public" });
-		try {
-			await fetchActivityJson(
-				`/api/admin/tracker/features/${encodeURIComponent(feature.id)}/publication`,
-				{
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ isPublic }),
-				},
-			);
-			setAdminStatus(
-				`${feature.title} is ${isPublic ? "public" : "private"}.`,
-			);
-			await loadFeatureVisibility();
-		} catch (cause) {
-			showError(cause, "Couldn't update public access");
-		} finally {
-			setFeatureAccessBusy(null);
-		}
-	}
-
-	async function setFeatureActive(
-		feature: FeatureVisibility,
-		isActive: boolean,
-	) {
-		setFeatureAccessBusy({ id: feature.id, action: "active" });
-		try {
-			await fetchActivityJson(
-				`/api/admin/tracker/features/${encodeURIComponent(feature.id)}/active`,
-				{
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ isActive }),
-				},
-			);
-			setAdminStatus(
-				`${feature.title} is ${isActive ? "enabled" : "disabled"}.`,
-			);
-			await loadFeatureVisibility();
-			await loadNotions(true);
-		} catch (cause) {
-			showError(cause, "Couldn't update feature availability");
-		} finally {
-			setFeatureAccessBusy(null);
-		}
-	}
-
 	function beginFeatureEdit(feature: FeatureVisibility) {
 		setFeatureEditId(feature.id);
 		setFeatureEditTitle(feature.title);
 		setFeatureEditDescription(feature.description ?? "");
 		setFeatureEditDate(feature.discordReleaseDate ?? "");
+		setFeatureEditIsActive(feature.isActive);
+		setFeatureEditIsPublic(feature.isPublic);
 	}
 
 	async function saveFeatureMetadata(event: React.FormEvent) {
@@ -708,10 +980,12 @@ function App() {
 						title: featureEditTitle.trim(),
 						description: featureEditDescription.trim() || null,
 						discordReleaseDate: featureEditDate || null,
+						isActive: featureEditIsActive,
+						isPublic: featureEditIsPublic,
 					}),
 				},
 			);
-			setAdminStatus("Feature details updated.");
+			setAdminStatus("Feature settings updated.");
 			setFeatureEditId(null);
 			await Promise.all([loadFeatureVisibility(), loadNotions(true)]);
 		} catch (cause) {
@@ -861,77 +1135,49 @@ function App() {
 
 	function openLibraryEditor(library: Library) {
 		setEditLibrary(library);
-		const action =
-			library.status === "Ready For Release" ? "release" : "pull-request";
 		const latestRelease = library.releases?.[0];
-		const currentPullRequest = library.pullRequest;
-		setEditAction(action);
-		setEditUrl(
-			action === "release"
-				? (latestRelease?.url ?? "")
-				: (currentPullRequest?.url ?? ""),
+		setEditTrackingMode(
+			!library.manualTracking && library.pullRequest ? "auto" : "manual",
 		);
+		setEditPullRequestUrl(library.pullRequest?.url ?? "");
 		setEditVersion(library.version ?? latestRelease?.version ?? "");
 		setEditManualStatus(library.status);
 		setEditCommitUrl(library.commitUrl ?? "");
 		setEditRepositoryUrl(library.repositoryUrl ?? "");
-	}
-	function selectLibraryEditAction(
-		action: "pull-request" | "release" | "manual" | "repository",
-	) {
-		setEditAction(action);
-		if (!editLibrary) return;
-		const latestRelease = editLibrary.releases?.[0];
-		const currentPullRequest = editLibrary.pullRequest;
-		if (action === "release") {
-			setEditVersion(editLibrary.version ?? latestRelease?.version ?? "");
-			setEditUrl(latestRelease?.url ?? "");
-		} else if (action === "pull-request") {
-			setEditUrl(currentPullRequest?.url ?? "");
-		} else if (action === "manual") {
-			setEditVersion(editLibrary.version ?? latestRelease?.version ?? "");
-			setEditCommitUrl(editLibrary.commitUrl ?? "");
-		} else {
-			setEditRepositoryUrl(editLibrary.repositoryUrl ?? "");
-		}
+		setEditNotes(library.notes ?? "");
+		setEditReleaseUrl(latestRelease?.url ?? "");
 	}
 	async function submitLibraryEdit(event: React.FormEvent) {
 		event.preventDefault();
 		if (!editLibrary || !currentNotion) return;
 		setEditLibraryBusy(true);
 		try {
-			const path =
-				editAction === "repository"
-					? "repository"
-					: editAction === "manual"
-						? "manual"
-						: editAction === "release"
-							? "release"
-							: "pull-request";
-			const body =
-				editAction === "repository"
-					? { repositoryUrl: editRepositoryUrl.trim() || null }
-					: editAction === "manual"
-						? {
-								status: editManualStatus,
-								version:
-									editManualStatus === "Released"
-										? editVersion.trim()
-										: null,
-								commitUrl: editCommitUrl.trim() || null,
-							}
-						: editAction === "release"
-							? {
-									version: editVersion.trim(),
-									releaseUrl: editUrl.trim() || null,
-								}
-							: { url: editUrl.trim() };
 			await fetchActivityJson<void>(
-				`/api/tracking/implementations/${encodeURIComponent(editLibrary.id)}/${path}`,
+				`/api/tracking/implementations/${encodeURIComponent(editLibrary.id)}/edit`,
 				{
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(body),
+					body: JSON.stringify({
+						autoTrack: editTrackingMode === "auto",
+						status: editManualStatus,
+						pullRequestUrl: editPullRequestUrl.trim() || null,
+						version:
+							editTrackingMode === "manual" &&
+							editManualStatus === "Released"
+								? editVersion.trim()
+								: null,
+						commitUrl:
+							editTrackingMode === "manual"
+								? editCommitUrl.trim() || null
+								: null,
+						repositoryUrl: editRepositoryUrl.trim() || null,
+						notes: editNotes.trim() || null,
+						releaseUrl:
+							editTrackingMode === "manual" &&
+							editManualStatus === "Released"
+								? editReleaseUrl.trim() || null
+								: null,
+					}),
 				},
 			);
 			setEditLibrary(null);
@@ -942,7 +1188,6 @@ function App() {
 			setEditLibraryBusy(false);
 		}
 	}
-
 	const viewer = session?.user;
 	const canEditLibrary = (library: Library) =>
 		!!viewer &&
@@ -959,6 +1204,49 @@ function App() {
 		(sum, item) => sum + item.count,
 		0,
 	);
+	const sortedLibraries = [...(currentNotion?.libraries ?? [])].sort(
+		(a, b) => {
+			let comparison: number;
+			switch (librarySort) {
+				case "name-ascending":
+				case "name-descending":
+					comparison = librarySortCollator.compare(a.name, b.name);
+					break;
+				case "language-ascending":
+				case "language-descending":
+					comparison = librarySortCollator.compare(
+						a.language,
+						b.language,
+					);
+					break;
+				case "status-ascending":
+				case "status-descending": {
+					const aStatus = statuses.indexOf(a.status);
+					const bStatus = statuses.indexOf(b.status);
+					comparison =
+						(aStatus === -1 ? statuses.length : aStatus) -
+						(bStatus === -1 ? statuses.length : bStatus);
+					break;
+				}
+				default:
+					comparison = 0;
+					break;
+			}
+
+			return librarySort.endsWith("ascending") ? comparison : -comparison;
+		},
+	);
+	const repositoryButtonNameLength = Math.max(
+		0,
+		...(currentNotion?.libraries ?? [])
+			.filter(
+				(library) =>
+					library.repositoryUrl &&
+					isGitHubRepositoryUrl(library.repositoryUrl),
+			)
+			.map((library) => Array.from(library.name).length),
+	);
+	const repositoryButtonWidth = `calc(${repositoryButtonNameLength}ch + 72px)`;
 	const getPendingLibraries = (notionId: string) =>
 		pendingWorkByFeature[notionId] ?? [];
 	const visibleNotions = notions.filter((notion) =>
@@ -982,16 +1270,20 @@ function App() {
 						<img src="discord.png" alt="" />
 					</div>
 					<Heading level={1}>Library Development Tracking</Heading>
-					<p>
+					<Text variant="text-md/normal" color="text-subtle" tag="p">
 						{authFailed
 							? "Unable to authenticate this Discord Activity."
 							: authMessage}
-					</p>
+					</Text>
 					<ProgressBar
 						value={authProgress}
 						aria-label="Activity authentication"
 					/>
-					{authDetail && <p className="auth-detail">{authDetail}</p>}
+					{authDetail && (
+						<Text variant="text-sm/normal" color="text-subtle" tag="p" className="auth-detail">
+							{authDetail}
+						</Text>
+					)}
 				</section>
 			) : (
 				<>
@@ -1103,16 +1395,21 @@ function App() {
 									);
 								})
 							) : (
-								<p className="muted sidebar-empty">
+								<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted sidebar-empty">
 									{notions.length
 										? "No features match your search"
 										: "No tracked features"}
-								</p>
+								</Text>
 							)}
 						</nav>
 						<footer className="viewer-card">
 							<div className="viewer-identity">
-								{viewer && <ViewerAvatar viewer={viewer} onError={showError} />}
+								{viewer && (
+									<ViewerAvatar
+										viewer={viewer}
+										onError={showError}
+									/>
+								)}
 								<button
 									className="sidebar-toggle"
 									type="button"
@@ -1286,11 +1583,11 @@ function App() {
 										? "Select a tracked feature"
 										: "No trackers available"}
 								</Heading>
-								<p>
+								<Text variant="text-md/normal" color="text-subtle" tag="p">
 									{notions.length
 										? "Choose a feature from the sidebar to view its implementation progress."
 										: "No features have been imported yet."}
-								</p>
+								</Text>
 							</section>
 						)}
 						{currentNotion && (
@@ -1307,10 +1604,10 @@ function App() {
 											<Heading level={1}>
 												{currentNotion.title}
 											</Heading>
-											<p>
+											<Text variant="text-md/normal" color="text-subtle" tag="p">
 												{currentNotion.description ||
 													"No description is available for this feature."}
-											</p>
+											</Text>
 										</div>
 									</div>
 									<div className="page-actions">
@@ -1321,8 +1618,12 @@ function App() {
 												: "Loaded from database"}
 										</span>
 										<Button
-											text="Open public page"
+											text="Public Page"
 											variant="secondary"
+											icon={PublicFeatureIcon}
+											iconPosition="start"
+											size="md"
+											minWidth={140}
 											disabled={
 												!currentNotion.publicPageUrl
 											}
@@ -1333,9 +1634,11 @@ function App() {
 												)
 											}
 										/>
-										<Button
-											text="Invite Page"
+										<IconButton
+											aria-label="Invite to Discord Activity"
 											variant="secondary"
+											icon={InviteIcon}
+											size="md"
 											loading={shareBusy}
 											disabled={!currentNotion.customId}
 											onClick={() =>
@@ -1378,15 +1681,15 @@ function App() {
 												<Heading level={2}>
 													Implementation status
 												</Heading>
-												<p>
+												<Text variant="text-sm/normal" color="text-subtle" tag="p">
 													Current progress across
 													tracked libraries
-												</p>
+												</Text>
 											</div>
-											<Button
-												text="Share"
-												size="sm"
+											<IconButton
+												aria-label="Share"
 												variant="secondary"
+												icon={ShareImageIcon}
 												loading={
 													shareChartBusy === "status"
 												}
@@ -1413,15 +1716,15 @@ function App() {
 												<Heading level={2}>
 													Language support
 												</Heading>
-												<p>
+												<Text variant="text-sm/normal" color="text-subtle" tag="p">
 													Implementation status
 													grouped by language
-												</p>
+												</Text>
 											</div>
-											<Button
-												text="Share"
-												size="sm"
+											<IconButton
+												aria-label="Share"
 												variant="secondary"
+												icon={ShareImageIcon}
 												loading={
 													shareChartBusy ===
 													"language"
@@ -1451,16 +1754,57 @@ function App() {
 											<Heading level={2}>
 												Libraries
 											</Heading>
-											<p>
+											<Text variant="text-sm/normal" color="text-subtle" tag="p">
 												Implementation state for this
 												feature
-											</p>
+											</Text>
 										</div>
-										<Badge
-											type={{
-												text: `${currentNotion.libraries.length} ${currentNotion.libraries.length === 1 ? "library" : "libraries"}`,
-											}}
-										/>
+										<div className="library-table-controls">
+											<Button
+												ref={librarySortButtonRef}
+												className="library-sort-trigger"
+												variant="secondary"
+												text="Sort"
+												icon={LibrarySortIcon}
+												aria-label="Sort libraries"
+												aria-haspopup="dialog"
+												aria-expanded={
+													librarySortMenuOpen
+												}
+												onClick={() =>
+													setLibrarySortMenuOpen(
+														(open) => !open,
+													)
+												}
+											/>
+											<BasePopover
+												targetElementRef={
+													librarySortButtonRef
+												}
+												shouldShow={librarySortMenuOpen}
+												onRequestClose={() =>
+													setLibrarySortMenuOpen(
+														false,
+													)
+												}
+												position="bottom"
+												align="end"
+												hideCaret
+												aria-label="Sort libraries"
+												className="library-sort-popover"
+											>
+												<RadioGroup
+													label="Sort by"
+													options={librarySortOptions}
+													value={librarySort}
+													onChange={(value) =>
+														setLibrarySort(
+															value as LibrarySortOption,
+														)
+													}
+												/>
+											</BasePopover>
+										</div>
 									</header>
 									<div className="table-wrap">
 										<Table stickyHeader>
@@ -1470,24 +1814,21 @@ function App() {
 														Library
 													</TableColumn>
 													<TableColumn>
-														Language
-													</TableColumn>
-													<TableColumn>
 														Status
 													</TableColumn>
 													<TableColumn>
 														Version
 													</TableColumn>
-													<TableColumn>
+													<TableColumn className="implementation-column">
 														Implementation
 													</TableColumn>
-													<TableColumn>
+													<TableColumn className="actions-column">
 														Actions
 													</TableColumn>
 												</TableRow>
 											</TableHeader>
 											<TableBody>
-												{currentNotion.libraries.map(
+												{sortedLibraries.map(
 													(library) => (
 														<TableRow
 															key={library.name}
@@ -1498,23 +1839,28 @@ function App() {
 																	isGitHubRepositoryUrl(
 																		library.repositoryUrl,
 																	) ? (
-																		<button
+																		<Button
 																			className="library-repository-link"
 																			type="button"
+																			variant="secondary"
+																			size="md"
 																			aria-label={`Open ${library.name} GitHub repository`}
-																			title={`Open ${library.name} on GitHub`}
+																			style={{
+																				width: repositoryButtonWidth,
+																			}}
+																			icon={getLanguageIcon(
+																				library.language,
+																			)}
+																			iconPosition="start"
+																			text={
+																				library.name
+																			}
 																			onClick={() =>
 																				void openActivityLink(
 																					library.repositoryUrl!,
 																				)
 																			}
-																		>
-																			<strong>
-																				{
-																					library.name
-																				}
-																			</strong>
-																		</button>
+																		/>
 																	) : (
 																		<strong>
 																			{
@@ -1535,11 +1881,6 @@ function App() {
 																</div>
 															</TableCell>
 															<TableCell>
-																{
-																	library.language
-																}
-															</TableCell>
-															<TableCell>
 																<Badge
 																	type={{
 																		text: library.status,
@@ -1557,90 +1898,40 @@ function App() {
 															</TableCell>
 															<TableCell>
 																<div className="version-cell">
-																	{library.version &&
-																	library
-																		.releases?.[0]
-																		?.url ? (
-																		<Button
-																			text={
-																				library.version
-																			}
-																			size="sm"
-																			variant="secondary"
-																			onClick={() =>
-																				void openActivityLink(
-																					library
-																						.releases![0]
-																						.url!,
-																				)
-																			}
-																		/>
-																	) : (
-																		library.version ||
-																		"—"
-																	)}
-																	{(library
-																		.releases
-																		?.length ??
-																		0) >
-																		1 && (
-																		<ManaTooltip
-																			text={library
-																				.releases!.map(
-																					(
-																						release,
-																					) =>
-																						`${release.version} — ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(release.releasedAt))}`,
-																				)
-																				.join(
-																					"\n",
-																				)}
-																		>
-																			<button
-																				className="release-history-trigger"
-																				type="button"
-																				aria-label={`Release history for ${library.name}`}
-																			>
-																				History
-																			</button>
-																		</ManaTooltip>
-																	)}
+																	{library.version ||
+																		"—"}
 																</div>
 															</TableCell>
-															<TableCell>
-																{library.implementationUrl ? (
-																	<Button
-																		text="Open"
-																		size="sm"
-																		variant="secondary"
-																		onClick={() =>
-																			void openActivityLink(
-																				library.implementationUrl!,
-																			)
-																		}
-																	/>
-																) : (
-																	"—"
-																)}
+															<TableCell className="implementation-column">
+																<ImplementationLinkButton
+																	library={
+																		library
+																	}
+																/>
 															</TableCell>
-															<TableCell>
+															<TableCell className="actions-column">
 																{canEditLibrary(
 																	library,
 																) ? (
 																	<div className="library-action-group">
-																		<Button
-																			text="Edit"
-																			size="sm"
+																		<IconButton
+																			aria-label="Edit library"
+																			variant="secondary"
+																			icon={
+																				EditIcon
+																			}
 																			onClick={() =>
 																				openLibraryEditor(
 																					library,
 																				)
 																			}
 																		/>
-																		<Button
-																			text="History"
-																			size="sm"
+																		<IconButton
+																			aria-label="View implementation history"
 																			variant="secondary"
+																			icon={
+																				AuditLogIcon
+																			}
 																			onClick={() =>
 																				void openLibraryAudit(
 																					library,
@@ -1714,13 +2005,18 @@ function App() {
 				size="lg"
 			>
 				<ModalHeader
-					title="Implementation history"
+					title={
+						<span className="audit-modal-title">
+							<AuditLogIcon />
+							Implementation history
+						</span>
+					}
 					subtitle={auditLibrary?.name ?? ""}
 				/>
 				<ModalBody>
 					<div className="audit-list" aria-live="polite">
 						{auditLoading ? (
-							<p className="muted">Loading history…</p>
+							<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted">Loading history…</Text>
 						) : auditEntries.length ? (
 							auditEntries.map((entry, index) => (
 								<article
@@ -1789,12 +2085,12 @@ function App() {
 											</span>
 										</button>
 									) : (
-										<p>
+										<Text variant="text-sm/normal" color="text-subtle" tag="p">
 											{entry.actorName ||
 												(entry.source === "github"
 													? "GitHub automation"
 													: "System")}
-										</p>
+										</Text>
 									)}
 									{(entry.previousValue ||
 										entry.newValue) && (
@@ -1809,10 +2105,10 @@ function App() {
 								</article>
 							))
 						) : (
-							<p className="muted">
+							<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted">
 								No changes have been recorded for this
 								implementation yet.
-							</p>
+							</Text>
 						)}
 					</div>
 				</ModalBody>
@@ -1824,15 +2120,7 @@ function App() {
 				size="md"
 			>
 				<ModalHeader
-					title={
-						editAction === "repository"
-							? "Update library repository"
-							: editAction === "manual"
-								? "Update manually"
-								: editAction === "release"
-									? "Record release"
-									: "Track a pull request"
-					}
+					title="Edit implementation"
 					subtitle={editLibrary?.name}
 				/>
 				<ModalBody>
@@ -1842,151 +2130,118 @@ function App() {
 							onSubmit={(event) => void submitLibraryEdit(event)}
 							className="form-stack"
 						>
-							<div
-								className="edit-mode-switch"
-								role="group"
-								aria-label="Tracking mode"
+							<Text
+								variant="text-md/medium"
+								tag="div"
 							>
-								<Button
-									text="Track PR"
-									size="sm"
-									variant={
-										editAction === "pull-request"
-											? "primary"
-											: "secondary"
+								Tracking status
+							</Text>
+							<Text
+				variant="text-sm/normal"
+								color="text-subtle"
+								tag="p"
+							>
+								Choose Auto to follow a pull request, or select a manual status.
+							</Text>
+							<Select
+								label="Tracking status"
+								fullWidth
+								value={
+									editTrackingMode === "auto"
+										? "auto"
+										: editManualStatus
+								}
+								onChange={(value: string) => {
+									if (value === "auto") {
+										setEditTrackingMode("auto");
+									} else {
+										setEditTrackingMode("manual");
+										setEditManualStatus(value);
 									}
-									type="button"
-									onClick={() =>
-										selectLibraryEditAction("pull-request")
-									}
-								/>
-								<Button
-									text="Manual status"
-									size="sm"
-									variant={
-										editAction === "manual"
-											? "primary"
-											: "secondary"
-									}
-									type="button"
-									onClick={() =>
-										selectLibraryEditAction("manual")
-									}
-								/>
-								<Button
-									text="Repository"
-									size="sm"
-									variant={
-										editAction === "repository"
-											? "primary"
-											: "secondary"
-									}
-									type="button"
-									onClick={() =>
-										selectLibraryEditAction("repository")
-									}
-								/>
-								{editLibrary.status === "Ready For Release" && (
-									<Button
-										text="Record release"
-										size="sm"
-										variant={
-											editAction === "release"
-												? "primary"
-												: "secondary"
-										}
-										type="button"
-										onClick={() =>
-											selectLibraryEditAction("release")
-										}
-									/>
-								)}
-							</div>
-							{editAction === "repository" ? (
-								<>
-									<p className="manual-mode-hint">
-										This link is shared by this library
-										across every tracked feature. Leave it
-										empty to remove the link.
-									</p>
-									<TextInput
-										label="GitHub repository URL"
-										type="url"
-										value={editRepositoryUrl}
-										onChange={setEditRepositoryUrl}
-										placeholder="https://github.com/owner/repository"
-									/>
-								</>
-							) : editAction === "release" ? (
-								<>
+								}}
+								options={[
+									{
+										value: "auto",
+										label: "Auto",
+										description:
+											"Follow the linked GitHub pull request.",
+									},
+									...statuses.map((status) => ({
+										value: status,
+										label: status,
+									})),
+								]}
+								required={true}
+							/>
+							<TextInput
+								label={
+									editTrackingMode === "auto"
+										? "GitHub pull request URL"
+										: "GitHub pull request URL (optional)"
+								}
+								type="url"
+								value={editPullRequestUrl}
+								onChange={setEditPullRequestUrl}
+								placeholder="https://github.com/owner/repository/pull/123"
+								required={editTrackingMode === "auto"}
+								clearable={true}
+							/>
+							{editTrackingMode === "manual" &&
+								editManualStatus === "Released" && (
 									<TextInput
 										label="Released version"
 										maxLength={100}
 										value={editVersion}
 										onChange={setEditVersion}
-										required
+										disabled={
+											editManualStatus !== "Released"
+										}
+										required={
+											editTrackingMode === "manual" &&
+											editManualStatus === "Released"
+										}
+										clearable={true}
 									/>
+								)}
+
+							{editTrackingMode === "manual" &&
+								editManualStatus === "Released" && (
 									<TextInput
 										label="Release URL (optional)"
 										type="url"
-										value={editUrl}
-										onChange={setEditUrl}
+										value={editReleaseUrl}
+										onChange={setEditReleaseUrl}
+										clearable={true}
 									/>
-								</>
-							) : editAction === "manual" ? (
-								<>
-									<p className="manual-mode-hint">
-										Manual status is never changed by GitHub
-										polling. Add a commit link as evidence
-										if you have one.
-									</p>
-									<div
-										className="manual-status-picker"
-										role="group"
-										aria-label="Implementation status"
-									>
-										{statuses.map((status) => (
-											<button
-												key={status}
-												type="button"
-												aria-pressed={
-													editManualStatus === status
-												}
-												onClick={() =>
-													setEditManualStatus(status)
-												}
-											>
-												{status}
-											</button>
-										))}
-									</div>
-									{editManualStatus === "Released" && (
-										<TextInput
-											label="Released version"
-											maxLength={100}
-											value={editVersion}
-											onChange={setEditVersion}
-											required
-										/>
-									)}
-									<TextInput
-										label="Commit URL (optional)"
-										type="url"
-										value={editCommitUrl}
-										onChange={setEditCommitUrl}
-										placeholder="https://github.com/owner/repository/commit/sha"
-									/>
-								</>
-							) : (
+								)}
+							{editTrackingMode === "manual" && (
 								<TextInput
-									label="GitHub pull request URL"
+									label="Commit URL (optional)"
 									type="url"
-									value={editUrl}
-									onChange={setEditUrl}
-									placeholder="https://github.com/owner/repository/pull/123"
-									required
+									value={editCommitUrl}
+									onChange={setEditCommitUrl}
+									placeholder="https://github.com/owner/repository/commit/sha"
+									clearable={true}
 								/>
 							)}
+							<TextInput
+								label="GitHub repository URL"
+								type="url"
+								value={editRepositoryUrl}
+								onChange={setEditRepositoryUrl}
+								placeholder="https://github.com/owner/repository"
+								description="This repository URL is shared by this library across every tracked feature. Leave it empty to remove it."
+								required={true}
+							/>
+							<TextArea
+								label="Private implementation note"
+								description="Visible to library developers in the Activity; not shown on the public catalogue."
+								rows={4}
+								maxLength={4000}
+								value={editNotes}
+								onChange={setEditNotes}
+								showCharacterCount={true}
+							/>
 						</form>
 					)}
 				</ModalBody>
@@ -1999,14 +2254,7 @@ function App() {
 							onClick: () => setEditLibrary(null),
 						},
 						{
-							text:
-								editAction === "repository"
-									? "Save repository URL"
-									: editAction === "manual"
-										? "Save manual status"
-										: editAction === "release"
-											? "Record release"
-							: "Save pull request",
+							text: "Save changes",
 							variant: "primary",
 							loading: editLibraryBusy,
 							onClick: () =>
@@ -2034,6 +2282,7 @@ function App() {
 					<div className="manage-content">
 						<section>
 							<Heading level={3}>Create a feature</Heading>
+							<br />
 							<form
 								className="form-stack"
 								onSubmit={(event) => void createFeature(event)}
@@ -2063,12 +2312,12 @@ function App() {
 						<section>
 							<div className="admin-list-heading">
 								<div>
-									<Heading level={3}>Feature access</Heading>
-									<p>
-										Enable or disable features in Activity,
-										and control which enabled features
-										appear in the public catalogue.
-									</p>
+									<Heading level={3}>Tracker access</Heading>
+									<Text variant="text-sm/normal" color="text-subtle" tag="p">
+										Enable or disable trackers, and control
+										which enabled trackers appear to the
+										public.
+									</Text>
 								</div>
 								<div className="admin-list-tools">
 									<input
@@ -2085,7 +2334,7 @@ function App() {
 									/>
 									<Button
 										text="Refresh"
-										size="sm"
+										size="md"
 										variant="secondary"
 										loading={publicationLoading}
 										onClick={() =>
@@ -2098,95 +2347,38 @@ function App() {
 								{visibleAdminFeatures.map((feature) => (
 									<div
 										className="publication-row"
+										data-active={feature.isActive}
 										key={feature.id}
 									>
 										<div className="publication-title">
 											<strong>{feature.title}</strong>
 											<span>
-												{feature.isActive
-													? "Enabled"
-													: "Disabled"}{" "}
-												·{" "}
+												{feature.description ||
+													"No description provided."}
+											</span>
+										</div>
+										<div className="feature-access-summary">
+											<span
+												className={`feature-access-indicator ${feature.isPublic ? "is-public" : "is-private"}`}
+											>
+												{feature.isPublic ? (
+													<PublicFeatureIcon />
+												) : (
+													<PrivateFeatureIcon />
+												)}
 												{feature.isPublic
 													? "Public"
 													: "Private"}
 											</span>
-										</div>
-										<div className="feature-access-actions">
-											<Button
-												text={
-													featureEditId === feature.id
-														? "Cancel edit"
-														: "Edit"
-												}
+											<IconButton
+												aria-label={`Edit ${feature.title}`}
+												title={`Edit ${feature.title}`}
 												size="sm"
 												variant="secondary"
-												disabled={
-													featureAccessBusy !==
-														null || featureEditBusy
-												}
+												icon={EditIcon}
+												disabled={featureEditBusy}
 												onClick={() =>
-													featureEditId === feature.id
-														? setFeatureEditId(null)
-														: beginFeatureEdit(
-																feature,
-															)
-												}
-											/>
-											<Button
-												text={
-													feature.isActive
-														? "Disable"
-														: "Enable"
-												}
-												size="sm"
-												variant={
-													feature.isActive
-														? "secondary"
-														: "primary"
-												}
-												loading={
-													featureAccessBusy?.id ===
-														feature.id &&
-													featureAccessBusy.action ===
-														"active"
-												}
-												disabled={
-													featureAccessBusy !== null
-												}
-												onClick={() =>
-													void setFeatureActive(
-														feature,
-														!feature.isActive,
-													)
-												}
-											/>
-											<Button
-												text={
-													feature.isPublic
-														? "Make private"
-														: "Make public"
-												}
-												size="sm"
-												variant={
-													feature.isPublic
-														? "secondary"
-														: "primary"
-												}
-												loading={
-													featureAccessBusy?.id ===
-														feature.id &&
-													featureAccessBusy.action ===
-														"public"
-												}
-												disabled={
-													featureAccessBusy !== null
-												}
-												onClick={() =>
-													void setFeaturePublic(
-														feature,
-														!feature.isPublic,
-													)
+													beginFeatureEdit(feature)
 												}
 											/>
 										</div>
@@ -2219,28 +2411,53 @@ function App() {
 														setFeatureEditDescription
 													}
 												/>
-												<label className="native-field">
-													<span>
-														Discord release date
-														(optional)
-													</span>
-													<input
-														type="date"
-														value={featureEditDate}
-														onChange={(event) =>
-															setFeatureEditDate(
-																event
-																	.currentTarget
-																	.value,
-															)
+												<DatePicker
+													label="Discord release date (optional)"
+													description="The date when this tracker was released in Discord (optional)"
+													value={parseDateOnly(
+														featureEditDate,
+													)}
+													onChange={(date) =>
+														setFeatureEditDate(
+															formatDateOnly(
+																date,
+															),
+														)
+													}
+												/>
+												<div className="feature-edit-visibility">
+													<Switch
+														label="Enabled"
+														description="This tracker will be available for library developers"
+														checked={
+															featureEditIsActive
+														}
+														disabled={
+															featureEditBusy
+														}
+														onChange={
+															setFeatureEditIsActive
 														}
 													/>
-												</label>
+													<Switch
+														label="Public"
+														description="This tracker will be visible to the public"
+														checked={
+															featureEditIsPublic
+														}
+														disabled={
+															featureEditBusy
+														}
+														onChange={
+															setFeatureEditIsPublic
+														}
+													/>
+												</div>
 												<div className="feature-edit-actions">
 													<Button
 														text="Cancel"
 														type="button"
-														size="sm"
+														size="md"
 														variant="secondary"
 														disabled={
 															featureEditBusy
@@ -2253,7 +2470,7 @@ function App() {
 													/>
 													<Button
 														text="Save changes"
-														size="sm"
+														size="md"
 														type="submit"
 														loading={
 															featureEditBusy
@@ -2268,13 +2485,13 @@ function App() {
 									</div>
 								))}
 								{visibleAdminFeatures.length === 0 && (
-									<p className="muted">
+										<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted">
 										{publicationLoading
 											? "Loading features…"
 											: featureVisibility.length
 												? "No features match your search."
 												: "No features yet."}
-									</p>
+									</Text>
 								)}
 							</div>
 						</section>
@@ -2284,12 +2501,12 @@ function App() {
 									<Heading level={3}>
 										Import existing tracker data
 									</Heading>
-									<p>
+									<Text variant="text-sm/normal" color="text-subtle" tag="p">
 										This one-time import copies the
 										configured Notion pages into PostgreSQL.
 										It only runs while the database is empty
 										and commits all records together.
-									</p>
+									</Text>
 									<Button
 										text="Import from Notion"
 										loading={importBusy}
@@ -2301,13 +2518,16 @@ function App() {
 								</section>
 							)}
 						{adminStatus && (
-							<p
+							<Text
+				variant="text-sm/normal"
+								color="text-subtle"
+								tag="p"
 								className="admin-status"
 								role="status"
 								aria-live="polite"
 							>
 								{adminStatus}
-							</p>
+							</Text>
 						)}
 					</div>
 				</ModalBody>
@@ -2406,10 +2626,11 @@ function AdminRow({
 				<small>{notion.id}</small>
 			</div>
 			<div className="admin-row-actions">
-				<Button
-					text="Edit"
+				<IconButton
+					aria-label="Edit"
 					variant="secondary"
 					size="sm"
+					icon={PencilIcon}
 					onClick={onEdit}
 				/>
 				<Button
