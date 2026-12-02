@@ -172,24 +172,6 @@ function safeCommitUrl(value: string | null): string | null {
 	}
 }
 
-function safeDiscordAnnouncementUrl(value: string): string | null {
-	try {
-		const url = new URL(value);
-		return url.protocol === "https:"
-			&& ["discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"].includes(url.hostname)
-			&& !url.username
-			&& !url.password
-			&& (!url.port || url.port === "443")
-			&& !url.search
-			&& !url.hash
-			&& /^\/channels\/\d{17,20}\/\d{17,20}(?:\/\d{17,20})?\/?$/i.test(url.pathname)
-			? url.href
-			: null;
-	} catch {
-		return null;
-	}
-}
-
 function safeFeatureMediaUrl(value: string): string | null {
 	try {
 		const url = new URL(value, window.location.origin);
@@ -378,20 +360,11 @@ function renderFeatureDetail(feature: PublicFeatureDetails | undefined, loading 
 	detail.append(heading);
 	const referenceLinks = node("nav", "feature-reference-links");
 	for (const reference of feature.references ?? []) {
-		const url = reference.kind === "Announcement"
-			? safeDiscordAnnouncementUrl(reference.url)
-			: reference.kind === "GremlinDocumentationCommit"
-				? safeCommitUrl(reference.url)
-				: reference.kind === "DocumentationPullRequest"
-					? safePullRequestUrl(reference.url)
-					: null;
+		if (reference.kind !== "DocumentationPullRequest") continue;
+		const url = safePullRequestUrl(reference.url);
 		if (!url) continue;
 		const path = new URL(url).pathname.split("/").filter(Boolean);
-		const label = reference.kind === "Announcement"
-			? "Discord announcement"
-			: reference.kind === "DocumentationPullRequest"
-				? `Documentation PR #${path.at(-1)}`
-				: `Gremlin docs @${path.at(-1)!.slice(0, 7)}`;
+		const label = `Documentation PR #${path.at(-1)}`;
 		const link = node("a", "reference-button", label);
 		link.href = url;
 		link.target = "_blank";

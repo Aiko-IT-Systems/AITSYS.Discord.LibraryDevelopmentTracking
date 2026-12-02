@@ -77,7 +77,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 
 	private async Task<PublicFeatureDetailsDto?> LoadFeatureDetailsAsync(string key, long revision, CancellationToken cancellationToken)
 	{
-		var cacheKey = $"public:feature:{key}:detail:v6";
+		var cacheKey = $"public:feature:{key}:detail:v7";
 		var cached = await this.ReadAsync<PublicFeatureDetailsDto>(cacheKey, cancellationToken);
 		if (cached is not null)
 			return await this._db.Features.AnyAsync(row => row.FeatureKey == key, cancellationToken) ? cached : null;
@@ -91,7 +91,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 
 		var first = rows[0];
 		var references = await this._db.FeatureReferences.AsNoTracking()
-			.Where(row => row.FeatureKey == key)
+			.Where(row => row.FeatureKey == key && row.Kind == nameof(FeatureReferenceKind.DocumentationPullRequest))
 			.OrderBy(row => row.SortOrder)
 			.Select(row => new PublicFeatureReferenceDto(row.Kind, row.Url))
 			.ToListAsync(cancellationToken);
