@@ -2,6 +2,7 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using System.Buffers;
 using System.Text.RegularExpressions;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
@@ -12,15 +13,39 @@ public sealed class FeatureMediaStore
 	private readonly string _root = Path.GetFullPath(Environment.GetEnvironmentVariable(StoragePathEnvironmentVariable)
 		?? Path.Combine(AppContext.BaseDirectory, "feature-media"));
 
-	public async Task<string> SaveAsync(ReadOnlyMemory<byte> content, string extension, CancellationToken cancellationToken)
+	public async Task<string> SaveAsync(Stream content, ReadOnlyMemory<byte> prefix, long expectedLength, long maxSize, string extension, CancellationToken cancellationToken)
 	{
+		if (expectedLength < 1 || expectedLength > maxSize || prefix.Length > expectedLength)
+			throw new ArgumentException("The media file exceeds its upload size limit.", nameof(expectedLength));
+
 		Directory.CreateDirectory(this._root);
 		var storageKey = $"{Guid.NewGuid():N}{extension}";
 		var path = Path.Combine(this._root, storageKey);
 		try
 		{
 			await using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-			await destination.WriteAsync(content, cancellationToken);
+			await destination.WriteAsync(prefix, cancellationToken);
+			long written = prefix.Length;
+			var buffer = ArrayPool<byte>.Shared.Rent(81920);
+			try
+			{
+				while (true)
+				{
+					var read = await content.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+					if (read == 0)
+						break;
+					written += read;
+					if (written > maxSize || written > expectedLength)
+						throw new ArgumentException("The media file exceeds its upload size limit.", nameof(content));
+					await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+				}
+			}
+			finally
+			{
+				ArrayPool<byte>.Shared.Return(buffer);
+			}
+			if (written != expectedLength)
+				throw new InvalidDataException("The uploaded media length did not match its multipart metadata.");
 			return storageKey;
 		}
 		catch
@@ -33,7 +58,7 @@ public sealed class FeatureMediaStore
 
 	public string? GetPath(string storageKey)
 	{
-		if (!Regex.IsMatch(storageKey, @"\A[0-9a-f]{32}\.(?:png|jpe?g|webp|mp4|webm)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+		if (!Regex.IsMatch(storageKey, @"\A[0-9a-f]{32}\.(?:png|jpe?g|webp|gif|mp4|webm)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
 			return null;
 
 		var path = Path.Combine(this._root, storageKey);

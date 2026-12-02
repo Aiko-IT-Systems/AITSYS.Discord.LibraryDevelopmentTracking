@@ -39,6 +39,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking;
 
 public sealed class DiscordBot
 {
+	private const long FeatureMediaRequestBodyLimit = 501L * 1024 * 1024;
 	// Official Cloudflare proxy networks: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6.
 	private static readonly IPNetwork[] s_cloudflareProxyNetworks =
 	[
@@ -742,23 +743,37 @@ public sealed class DiscordBot
 		this.WebApplication.MapPost("/api/admin/tracker/features/{featureId:guid}/media", async (
 			HttpContext context,
 			Guid featureId,
-			[FromForm] IFormFile? file,
-			[FromForm] string? description,
 			ActivityAuthService auth,
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
 			if (!await CanManageNotionsAsync(context, auth))
-				return Results.Json(new { message = "Tracker media is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
-			if (file is null || file.Length is < 1 or > 25 * 1024 * 1024)
+				return Results.Json(new { message = "Tracker attachments are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+
+			IFormFile? file;
+			string? description;
+			bool isPublic;
+			try
+			{
+				var form = await context.Request.ReadFormAsync(cancellationToken);
+				file = form.Files.GetFile("file");
+				description = form["description"].ToString();
+				var isPublicValue = form["isPublic"].ToString();
+				if (!bool.TryParse(isPublicValue, out isPublic) && !string.IsNullOrEmpty(isPublicValue))
+					return Results.BadRequest(new { message = "Attachment visibility must be public or private." });
+			}
+			catch (InvalidDataException)
+			{
+				return Results.BadRequest(new { message = "The upload form is invalid or exceeds its size limit." });
+			}
+
+			if (file is null || file.Length < 1)
 				return Results.BadRequest(new { message = "Select a supported media file within the upload size limit." });
 
 			try
 			{
 				await using var source = file.OpenReadStream();
-				using var content = new MemoryStream((int)file.Length);
-				await source.CopyToAsync(content, cancellationToken);
-				var media = await tracker.AddFeatureMediaAsync(featureId, description ?? string.Empty, file.ContentType, content.ToArray(), cancellationToken);
+				var media = await tracker.AddFeatureMediaAsync(featureId, description ?? string.Empty, file.ContentType, file.Length, source, isPublic, cancellationToken);
 				return Results.Json(media, statusCode: StatusCodes.Status201Created);
 			}
 			catch (ArgumentException ex)
@@ -769,7 +784,10 @@ public sealed class DiscordBot
 			{
 				return Results.NotFound(new { message = ex.Message });
 			}
-		}).DisableAntiforgery();
+		})
+			.WithMetadata(new RequestSizeLimitAttribute(FeatureMediaRequestBodyLimit))
+			.WithFormOptions(multipartBodyLengthLimit: FeatureMediaRequestBodyLimit)
+			.DisableAntiforgery();
 		this.WebApplication.MapDelete("/api/admin/tracker/features/{featureId:guid}/media/{mediaId:guid}", async (
 			HttpContext context,
 			Guid featureId,
@@ -779,10 +797,31 @@ public sealed class DiscordBot
 			CancellationToken cancellationToken) =>
 		{
 			if (!await CanManageNotionsAsync(context, auth))
-				return Results.Json(new { message = "Tracker media is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+				return Results.Json(new { message = "Tracker attachments are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
 				await tracker.DeleteFeatureMediaAsync(featureId, mediaId, cancellationToken);
+				return Results.NoContent();
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+		});
+		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/media/{mediaId:guid}/publication", async (
+			HttpContext context,
+			Guid featureId,
+			Guid mediaId,
+			SetFeatureMediaPublicRequest payload,
+			ActivityAuthService auth,
+			TrackerService tracker,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.Json(new { message = "Tracker attachments are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
+			try
+			{
+				await tracker.SetFeatureMediaPublicAsync(featureId, mediaId, payload.IsPublic, cancellationToken);
 				return Results.NoContent();
 			}
 			catch (KeyNotFoundException ex)
@@ -802,6 +841,44 @@ public sealed class DiscordBot
 			return media is null
 				? Results.NotFound()
 				: Results.File(media.Path, media.ContentType, enableRangeProcessing: media.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase));
+		});
+		this.WebApplication.MapPost("/api/tracking/features/{featureId:guid}/media/{mediaId:guid}/discord-attachment", async (
+			HttpContext context,
+			Guid featureId,
+			Guid mediaId,
+			ActivityAuthService auth,
+			ActivitySessionStore sessions,
+			TrackerService tracker,
+			ActivityShareService sharing,
+			ILogger<DiscordBot> logger,
+			CancellationToken cancellationToken) =>
+		{
+			if (auth.IsLocalDevAllowed(context.Request))
+				return Results.BadRequest(new { message = "Discord media uploads require an authenticated Activity session." });
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+
+			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			if (media is null)
+				return Results.NotFound(new { message = "The tracker media item was not found." });
+
+			try
+			{
+				var url = await sharing.GetOrCreateDiscordMediaAttachmentAsync(featureId, mediaId, async uploadCancellationToken =>
+				{
+					var token = await auth.GetValidAccessTokenAsync(sessions, session);
+					await using var stream = File.OpenRead(media.Path);
+					var fileName = Path.GetFileName(media.Path);
+					return await sharing.CreateActivityAttachmentAsync(token.AccessToken, stream, fileName, media.ContentType, uploadCancellationToken);
+				}, cancellationToken);
+				context.Response.Headers.CacheControl = "no-store";
+				return Results.Json(new ActivityMediaViewerResponse(url));
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				logger.LogWarning(ex, "Failed to create a Discord media viewer attachment for feature {FeatureId}, media {MediaId}, and activity user {UserId}.", featureId, mediaId, session.UserId);
+				return Results.Problem("Discord could not prepare this media for the viewer.", statusCode: StatusCodes.Status502BadGateway);
+			}
 		});
 
 		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/publication", async (
@@ -1410,7 +1487,7 @@ public sealed class DiscordBot
 				var token = await auth.GetValidAccessTokenAsync(sessions, session);
 				await using var stream = image.OpenReadStream();
 				var fileName = $"{SanitizeActivityFileName(featureId)}-statistics.png";
-				var mediaUrl = await sharing.CreateActivityAttachmentAsync(token.AccessToken, stream, fileName, cancellationToken);
+				var mediaUrl = await sharing.CreateActivityAttachmentAsync(token.AccessToken, stream, fileName, image.ContentType, cancellationToken);
 				return Results.Json(new ActivityShareImageResponse(mediaUrl));
 			}
 			catch (Exception ex)
@@ -1448,7 +1525,7 @@ public sealed class DiscordBot
 
 	private static bool CanViewUnpublishedActivityFeatures(HttpContext context, ActivityAuthService auth)
 	{
-		return auth.IsLocalDevAllowed(context.Request) || auth.IsDesignModeAdmin || (context.Items[typeof(ActivitySession)] is ActivitySession
+		return auth.IsLocalDevAllowed(context.Request) || auth.IsDesignModeAdmin || context.Items[typeof(ActivitySession)] is ActivitySession { Type: "Bot Developer" } || (context.Items[typeof(ActivitySession)] is ActivitySession
 		{ LaunchContext.GuildId: { } guildId }
 			&& Configuration.DiscordConfig.AllowedGuildIds.Contains(guildId));
 	}

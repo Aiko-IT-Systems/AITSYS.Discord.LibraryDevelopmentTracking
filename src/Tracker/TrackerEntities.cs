@@ -42,8 +42,8 @@ public sealed class TrackedFeature
 
 public enum FeatureReferenceKind
 {
-	ImplementationCommit,
-	ImplementationPullRequest,
+	GremlinDocumentationCommit,
+	DocumentationPullRequest,
 	Announcement
 }
 
@@ -65,6 +65,7 @@ public sealed class TrackedFeatureMedia
 	public required string StorageKey { get; set; }
 	public required string ContentType { get; set; }
 	public required string Description { get; set; }
+	public bool IsPublic { get; set; }
 	public int SortOrder { get; set; }
 	public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

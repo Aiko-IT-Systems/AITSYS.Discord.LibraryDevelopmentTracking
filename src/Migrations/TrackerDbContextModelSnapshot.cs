@@ -239,6 +239,9 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations
                     b.Property<Guid>("FeatureId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 

@@ -128,7 +128,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key), statusCounts, languageCounts, libraries,
 			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
-			[.. feature.Media.OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))]);
+			[.. feature.Media.Where(media => includeUnpublished || media.IsPublic).OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))]);
 		await this.TryWriteCacheAsync(cacheKey, details, revision, cancellationToken);
 		return details;
 	}
@@ -410,12 +410,21 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateFeatureAsync(featureKey, featureId, cancellationToken);
 	}
 
-	public async Task<FeatureMediaDto> AddFeatureMediaAsync(Guid featureId, string description, string contentType, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+	public async Task<FeatureMediaDto> AddFeatureMediaAsync(Guid featureId, string description, string contentType, long contentLength, Stream content, bool isPublic = false, CancellationToken cancellationToken = default)
 	{
 		if (description.Trim().Length is < 1 or > 300)
 			throw new ArgumentException("Provide a description of 1–300 characters for this media.", nameof(description));
-		var extension = GetValidatedMediaExtension(contentType, content.Span, out var normalizedContentType, out var maxSize);
-		if (content.Length is < 1 || content.Length > maxSize)
+		var signature = new byte[12];
+		var signatureLength = 0;
+		while (signatureLength < signature.Length)
+		{
+			var read = await content.ReadAsync(signature.AsMemory(signatureLength), cancellationToken);
+			if (read == 0)
+				break;
+			signatureLength += read;
+		}
+		var extension = GetValidatedMediaExtension(contentType, signature.AsSpan(0, signatureLength), out var normalizedContentType, out var maxSize);
+		if (contentLength is < 1 || contentLength > maxSize)
 			throw new ArgumentException($"This media file must be {maxSize / (1024 * 1024)} MB or smaller.", nameof(content));
 		var feature = await this._db.Features.Include(item => item.Media)
 			.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
@@ -423,13 +432,14 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (feature.Media.Count >= 8)
 			throw new ArgumentException("A tracker can have up to eight gallery items.", nameof(featureId));
 
-		var storageKey = await this._mediaStore.SaveAsync(content, extension, cancellationToken);
+		var storageKey = await this._mediaStore.SaveAsync(content, signature.AsMemory(0, signatureLength), contentLength, maxSize, extension, cancellationToken);
 		var media = new TrackedFeatureMedia
 		{
 			FeatureId = featureId,
 			StorageKey = storageKey,
 			ContentType = normalizedContentType,
 			Description = description.Trim(),
+			IsPublic = isPublic,
 			SortOrder = feature.Media.Count
 		};
 		this._db.FeatureMedia.Add(media);
@@ -457,10 +467,24 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this._mediaStore.DeleteAsync(media.StorageKey);
 	}
 
+	public async Task SetFeatureMediaPublicAsync(Guid featureId, Guid mediaId, bool isPublic, CancellationToken cancellationToken = default)
+	{
+		var media = await this._db.FeatureMedia.Include(item => item.Feature)
+			.FirstOrDefaultAsync(item => item.Id == mediaId && item.FeatureId == featureId, cancellationToken)
+			?? throw new KeyNotFoundException("The tracker attachment was not found.");
+		if (media.IsPublic == isPublic)
+			return;
+
+		media.IsPublic = isPublic;
+		media.Feature.UpdatedAt = DateTimeOffset.UtcNow;
+		await this.SaveChangesAsync(cancellationToken);
+		await this.InvalidateFeatureAsync(media.Feature.Key, media.Feature.Id, cancellationToken);
+	}
+
 	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default)
 	{
 		var media = await this._db.FeatureMedia.AsNoTracking()
-			.Where(item => item.Id == mediaId && item.FeatureId == featureId && (includeUnpublished || item.Feature.IsActive && item.Feature.IsPublic))
+			.Where(item => item.Id == mediaId && item.FeatureId == featureId && (includeUnpublished || item.IsPublic && item.Feature.IsActive && item.Feature.IsPublic))
 			.Select(item => new { item.StorageKey, item.ContentType })
 			.FirstOrDefaultAsync(cancellationToken);
 		if (media is null)
@@ -1283,7 +1307,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	}
 
 	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
-		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v4";
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v5";
 
 	internal async Task InvalidateFeatureAsync(string featureKey, Guid featureId, CancellationToken cancellationToken)
 	{
@@ -1291,7 +1315,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		[
 			"tracker:features:all:v2", "tracker:features:public:v2",
 			"tracker:pending-work:all:v1", "tracker:pending-work:public:v1",
-			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v5",
+			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v6",
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: true),
 			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: false),
 			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: true),
@@ -1343,9 +1367,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			var path = uri.AbsolutePath;
 			var valid = reference.Kind switch
 			{
-				FeatureReferenceKind.ImplementationCommit => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+				FeatureReferenceKind.GremlinDocumentationCommit => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
 					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/commit/[0-9a-f]{7,40}/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-				FeatureReferenceKind.ImplementationPullRequest => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+				FeatureReferenceKind.DocumentationPullRequest => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
 					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/pull/[1-9][0-9]*/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
 				FeatureReferenceKind.Announcement => new[] { "discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com" }
 					.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
@@ -1360,50 +1384,57 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return [.. result];
 	}
 
-	private static string GetValidatedMediaExtension(string contentType, ReadOnlySpan<byte> content, out string normalizedContentType, out int maxSize)
+	private static string GetValidatedMediaExtension(string contentType, ReadOnlySpan<byte> content, out string normalizedContentType, out long maxSize)
 	{
 		if (contentType.Equals("image/png", StringComparison.OrdinalIgnoreCase) && content.StartsWith(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }))
 		{
 			normalizedContentType = "image/png";
-			maxSize = 5 * 1024 * 1024;
+			maxSize = 50L * 1024 * 1024;
 			return ".png";
 		}
 		if (contentType.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase) && content.Length >= 3 && content[0] == 0xff && content[1] == 0xd8 && content[2] == 0xff)
 		{
 			normalizedContentType = "image/jpeg";
-			maxSize = 5 * 1024 * 1024;
+			maxSize = 50L * 1024 * 1024;
 			return ".jpg";
 		}
 		if (contentType.Equals("image/webp", StringComparison.OrdinalIgnoreCase) && content.Length >= 12 && content[..4].SequenceEqual("RIFF"u8) && content[8..12].SequenceEqual("WEBP"u8))
 		{
 			normalizedContentType = "image/webp";
-			maxSize = 5 * 1024 * 1024;
+			maxSize = 50L * 1024 * 1024;
 			return ".webp";
+		}
+		if (contentType.Equals("image/gif", StringComparison.OrdinalIgnoreCase) && (content.StartsWith("GIF87a"u8) || content.StartsWith("GIF89a"u8)))
+		{
+			normalizedContentType = "image/gif";
+			maxSize = 50L * 1024 * 1024;
+			return ".gif";
 		}
 		if (contentType.Equals("video/mp4", StringComparison.OrdinalIgnoreCase) && content.Length >= 12 && content[4..8].SequenceEqual("ftyp"u8))
 		{
 			normalizedContentType = "video/mp4";
-			maxSize = 25 * 1024 * 1024;
+			maxSize = 500L * 1024 * 1024;
 			return ".mp4";
 		}
 		if (contentType.Equals("video/webm", StringComparison.OrdinalIgnoreCase) && content.Length >= 4 && content[..4].SequenceEqual(new byte[] { 0x1a, 0x45, 0xdf, 0xa3 }))
 		{
 			normalizedContentType = "video/webm";
-			maxSize = 25 * 1024 * 1024;
+			maxSize = 500L * 1024 * 1024;
 			return ".webm";
 		}
-		throw new ArgumentException("Upload a PNG, JPEG, or WebP image, or an MP4 or WebM video.", nameof(contentType));
+		throw new ArgumentException("Upload a PNG, JPEG, WebP, or GIF image, or an MP4 or WebM video.", nameof(contentType));
 	}
 
 	private static FeatureMediaDto ToFeatureMediaDto(Guid featureId, TrackedFeatureMedia media)
-		=> new(media.Id, media.Description, media.ContentType, media.SortOrder, $"/api/tracking/features/{featureId:D}/media/{media.Id:D}");
+		=> new(media.Id, media.Description, media.ContentType, media.SortOrder, $"/api/tracking/features/{featureId:D}/media/{media.Id:D}", media.IsPublic);
 }
 
 public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount);
 public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media);
 public sealed record FeatureReferenceInput(FeatureReferenceKind Kind, string Url);
 public sealed record FeatureReferenceDto(string Kind, string Url);
-public sealed record FeatureMediaDto(Guid Id, string Description, string ContentType, int SortOrder, string Url);
+public sealed record FeatureMediaDto(Guid Id, string Description, string ContentType, int SortOrder, string Url, bool IsPublic);
+public sealed record SetFeatureMediaPublicRequest(bool IsPublic);
 public sealed record FeatureMediaFile(string Path, string ContentType);
 public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status);
 public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media);

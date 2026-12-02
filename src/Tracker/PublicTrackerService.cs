@@ -77,7 +77,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 
 	private async Task<PublicFeatureDetailsDto?> LoadFeatureDetailsAsync(string key, long revision, CancellationToken cancellationToken)
 	{
-		var cacheKey = $"public:feature:{key}:detail:v5";
+		var cacheKey = $"public:feature:{key}:detail:v6";
 		var cached = await this.ReadAsync<PublicFeatureDetailsDto>(cacheKey, cancellationToken);
 		if (cached is not null)
 			return await this._db.Features.AnyAsync(row => row.FeatureKey == key, cancellationToken) ? cached : null;
