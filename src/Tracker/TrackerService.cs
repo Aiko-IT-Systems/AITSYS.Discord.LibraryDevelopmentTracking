@@ -393,7 +393,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 						continue;
 					}
 
-					feature.References.Add(new TrackedFeatureReference
+					this._db.FeatureReferences.Add(new TrackedFeatureReference
 					{
 						FeatureId = featureId,
 						Kind = reference.Kind,

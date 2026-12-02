@@ -706,6 +706,7 @@ public sealed class DiscordBot
 			UpdateFeatureMetadataRequest payload,
 			ActivityAuthService auth,
 			TrackerService tracker,
+			ILogger<DiscordBot> logger,
 			CancellationToken cancellationToken) =>
 		{
 			if (!await CanManageNotionsAsync(context, auth))
@@ -723,8 +724,17 @@ public sealed class DiscordBot
 			{
 				return Results.NotFound(new { message = ex.Message });
 			}
-			catch (DbUpdateConcurrencyException)
+			catch (DbUpdateConcurrencyException ex)
 			{
+				var entryKeys = string.Join("; ", ex.Entries.Select(entry =>
+				{
+					var primaryKey = entry.Metadata.FindPrimaryKey();
+					var values = primaryKey is null
+						? "unknown key"
+						: string.Join(", ", primaryKey.Properties.Select(property => $"{property.Name}={entry.Property(property.Name).CurrentValue}"));
+					return $"{entry.Metadata.ClrType.Name} ({values})";
+				}));
+				logger.LogError(ex, "Concurrency conflict saving tracker feature {FeatureId}; affected entities: {EntryKeys}", featureId, entryKeys);
 				return Results.Conflict(new { message = "This save conflicted with another update. Refresh the tracker and try again." });
 			}
 		});
