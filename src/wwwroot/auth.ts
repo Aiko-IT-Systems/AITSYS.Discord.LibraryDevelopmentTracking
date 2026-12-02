@@ -276,7 +276,7 @@ export async function openActivityShareContent(
 
 /**
  * Opens Discord's native Activity-link dialog. The custom ID is deliberately
- * stable so recipients launch straight into the same configured notion.
+ * stable so recipients launch straight into the same configured tracker.
  */
 export async function shareActivityLink(customId: string, message: string) {
 	const config = await getAuthConfig();

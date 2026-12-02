@@ -5,7 +5,9 @@ import {
 	BasePopover,
 	Button,
 	Checkbox,
+	Combobox,
 	ExternalLinkIcon,
+	Form,
 	Heading,
 	Modal,
 	ModalActionBar,
@@ -40,7 +42,6 @@ import {
 	Switch,
 	DatePicker,
 	Chip,
-	Combobox,
 	SearchBar,
 	PlusIcon,
 } from "@discord/mana";
@@ -83,22 +84,14 @@ Chart.register(
 	ChartTooltip,
 );
 
-type NotionListItem = { id: string; name: string; customId: string };
-type AdminNotion = {
+type TrackerListItem = { id: string; name: string; customId: string };
+type AminTracker = {
 	id: string;
 	name: string;
 	databaseId?: string | null;
 	dataSourceId: string;
 	enabled: boolean;
 	isTemplate: boolean;
-};
-type NotionMetadata = { title: string; description: string };
-type NotionCreationResponse = {
-	id: string;
-	name: string;
-	enabled: boolean;
-	titleUpdated: boolean;
-	descriptionUpdated: boolean;
 };
 type FeatureVisibility = {
 	id: string;
@@ -144,7 +137,15 @@ type Library = {
 		mergedAt?: string | null;
 	} | null;
 };
-type NotionDetails = {
+type LibraryEditField =
+	| "status"
+	| "pullRequestUrl"
+	| "version"
+	| "releaseUrl"
+	| "commitUrl"
+	| "repositoryUrl"
+	| "notes";
+type TrackerDetails = {
 	id: string;
 	key: string;
 	customId: string;
@@ -538,18 +539,18 @@ function ImplementationLinkButton({ library }: { library: Library }) {
 
 function StatusChart({
 	kind,
-	notion,
+	tracker: tracker,
 	onReady,
 }: {
 	kind: ChartKind;
-	notion: NotionDetails;
+	tracker: TrackerDetails;
 	onReady: (chart: Chart | null) => void;
 }) {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
-		const labels = notion.statusCounts.map((item) => item.name);
+		const labels = tracker.statusCounts.map((item) => item.name);
 		const palette = labels.map((label) => statusColors[label] ?? "#747f8d");
 		const chart =
 			kind === "doughnut"
@@ -559,7 +560,7 @@ function StatusChart({
 							labels,
 							datasets: [
 								{
-									data: notion.statusCounts.map(
+									data: tracker.statusCounts.map(
 										(item) => item.count,
 									),
 									backgroundColor: palette,
@@ -581,12 +582,12 @@ function StatusChart({
 				: new Chart(canvas, {
 						type: "bar",
 						data: {
-							labels: notion.languageBreakdown.map(
+							labels: tracker.languageBreakdown.map(
 								(item) => item.language,
 							),
 							datasets: labels.map((status, index) => ({
 								label: status,
-								data: notion.languageBreakdown.map(
+								data: tracker.languageBreakdown.map(
 									(item) => item.statusCounts[status] ?? 0,
 								),
 								backgroundColor: palette[index],
@@ -622,7 +623,7 @@ function StatusChart({
 			onReady(null);
 			chart.destroy();
 		};
-	}, [kind, notion]);
+	}, [kind, tracker]);
 	return (
 		<canvas
 			ref={canvasRef}
@@ -647,18 +648,18 @@ function App() {
 	const [localPendingPreview, setLocalPendingPreview] = useState(false);
 	const localPendingPreviewRef = useRef(false);
 	const [liveUpdatesReady, setLiveUpdatesReady] = useState(false);
-	const [notions, setNotions] = useState<NotionListItem[]>([]);
+	const [trackers, setTrackers] = useState<TrackerListItem[]>([]);
 	const [inboxOpen, setInboxOpen] = useState(false);
 	const [pendingWorkByFeature, setPendingWorkByFeature] = useState<
 		Record<string, string[]>
 	>({});
-	const [notionDetailsById, setNotionDetailsById] = useState<
-		Record<string, NotionDetails>
+	const [trackerDetailsById, setTrackerDetailsById] = useState<
+		Record<string, TrackerDetails>
 	>({});
 	const sessionRecovery = useRef<Promise<SessionResponse> | null>(null);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const selectedIdRef = useRef<string | null>(null);
-	const [currentNotion, setCurrentNotion] = useState<NotionDetails | null>(
+	const [currentTracker, setCurrentTracker] = useState<TrackerDetails | null>(
 		null,
 	);
 	const [librarySort, setLibrarySort] =
@@ -666,7 +667,7 @@ function App() {
 	const [librarySortMenuOpen, setLibrarySortMenuOpen] = useState(false);
 	const [librarySearch, setLibrarySearch] = useState("");
 	const librarySortButtonRef = useRef<HTMLButtonElement>(null);
-	const [loadingNotions, setLoadingNotions] = useState(false);
+	const [loadingTrackers, setLoadingTrackers] = useState(false);
 	const [loadingDetails, setLoadingDetails] = useState(false);
 	const [refreshing, setRefreshing] = useState(false);
 	const [error, setError] = useState<{
@@ -679,8 +680,6 @@ function App() {
 		FeatureVisibility[]
 	>([]);
 	const [adminFeatureSearch, setAdminFeatureSearch] = useState("");
-	const [featureVisibilityLoaded, setFeatureVisibilityLoaded] =
-		useState(false);
 	const [featureEditId, setFeatureEditId] = useState<string | null>(null);
 	const [featureEditIsNew, setFeatureEditIsNew] = useState(false);
 	const [featureEditTitle, setFeatureEditTitle] = useState("");
@@ -695,6 +694,10 @@ function App() {
 	const [auditLoading, setAuditLoading] = useState(false);
 	const [manageOpen, setManageOpen] = useState(false);
 	const [editLibrary, setEditLibrary] = useState<Library | null>(null);
+	const [editLibraryError, setEditLibraryError] = useState<string | null>(null);
+	const [editLibraryFieldErrors, setEditLibraryFieldErrors] = useState<
+		Partial<Record<LibraryEditField, string>>
+	>({});
 	const [editTrackingMode, setEditTrackingMode] = useState<"auto" | "manual">(
 		"auto",
 	);
@@ -715,11 +718,11 @@ function App() {
 	const statusChart = useRef<Chart | null>(null);
 	const languageChart = useRef<Chart | null>(null);
 	const requestId = useRef(0);
-	const notionListRequestId = useRef(0);
-	const foregroundNotionListRequestId = useRef<number | null>(null);
+	const trackerListRequestId = useRef(0);
+	const foregroundTrackerListRequestId = useRef<number | null>(null);
 	const featureVisibilityRequestId = useRef(0);
 	const mainContentRef = useRef<HTMLElement>(null);
-	const canManageNotions =
+	const canManageTrackers =
 		!!session &&
 		(session.localDev ||
 			session.user.type === "Admin" ||
@@ -782,10 +785,10 @@ function App() {
 	async function fetchFeatureDetails(
 		id: string,
 		refresh = false,
-	): Promise<NotionDetails> {
+	): Promise<TrackerDetails> {
 		const suffix = refresh ? "?refresh=true" : "";
 		const result = await fetchActivityJson<
-			NotionDetails & {
+			TrackerDetails & {
 				documentationUrl?: string | null;
 				updatedAt?: string | null;
 			}
@@ -796,31 +799,31 @@ function App() {
 		};
 	}
 
-	async function selectNotion(
+	async function selectTracker(
 		id: string,
 		refresh = false,
-		availableNotions = notions,
+		availableTrackers = trackers,
 		keepVisible = false,
 	) {
-		if (!availableNotions.some((notion) => notion.id === id)) return true;
+		if (!availableTrackers.some((tracker) => tracker.id === id)) return true;
 		selectedIdRef.current = id;
 		setSelectedId(id);
 		if (!keepVisible) {
-			setCurrentNotion(null);
+			setCurrentTracker(null);
 			setLoadingDetails(true);
 			clearError();
 		}
 		const thisRequest = ++requestId.current;
 		try {
-			const notion = refresh
+			const tracker = refresh
 				? await fetchFeatureDetails(id, true)
-				: (notionDetailsById[id] ?? (await fetchFeatureDetails(id)));
+				: (trackerDetailsById[id] ?? (await fetchFeatureDetails(id)));
 			if (thisRequest === requestId.current) {
-				setNotionDetailsById((existing) => ({
+				setTrackerDetailsById((existing) => ({
 					...existing,
-					[id]: notion,
+					[id]: tracker,
 				}));
-				setCurrentNotion(notion);
+				setCurrentTracker(tracker);
 				if (keepVisible) return true;
 				const config = await getAuthConfig();
 				if (!config.localDevActive && config.activityRequired)
@@ -829,7 +832,7 @@ function App() {
 							type: 0,
 							name: "Discord Library Development Tracking",
 							applicationId: "1413632025025314991",
-							state: `Viewing library statistics for ${notion.title}`,
+							state: `Viewing library statistics for ${tracker.title}`,
 							details: "Viewing tracked libraries",
 							assets: {
 								large_image: "cap",
@@ -849,8 +852,8 @@ function App() {
 					cause instanceof HttpError &&
 					cause.status === 404
 				)
-					setCurrentNotion(null);
-				if (!keepVisible) showError(cause, "Couldn't load this notion");
+					setCurrentTracker(null);
+				if (!keepVisible) showError(cause, "Couldn't load this tracker's details");
 			}
 			return false;
 		} finally {
@@ -858,18 +861,18 @@ function App() {
 		}
 	}
 
-	async function loadNotions(
+	async function loadTrackers(
 		preserve = false,
 		targetCustomId?: string | null,
 		background = preserve,
 	) {
-		if (background && foregroundNotionListRequestId.current !== null)
+		if (background && foregroundTrackerListRequestId.current !== null)
 			return false;
-		const listRequest = ++notionListRequestId.current;
+		const listRequest = ++trackerListRequestId.current;
 		if (!background) {
-			foregroundNotionListRequestId.current = listRequest;
+			foregroundTrackerListRequestId.current = listRequest;
 			setRefreshing(true);
-			setLoadingNotions(true);
+			setLoadingTrackers(true);
 			clearError();
 		}
 		try {
@@ -881,14 +884,14 @@ function App() {
 					"/api/tracking/pending-work",
 				).catch(() => null),
 			]);
-			if (listRequest !== notionListRequestId.current) return true;
-			const loaded: NotionListItem[] = features.map((feature) => ({
+			if (listRequest !== trackerListRequestId.current) return true;
+			const loaded: TrackerListItem[] = features.map((feature) => ({
 				id: feature.id,
 				name: feature.title,
 				customId: feature.customId,
 			}));
-			setNotions(loaded);
-			setNotionDetailsById({});
+			setTrackers(loaded);
+			setTrackerDetailsById({});
 			if (localPendingPreviewRef.current && loaded.length > 0) {
 				const firstFeatureId = loaded[0].id;
 				const pendingForFirstFeature = pendingWork?.[firstFeatureId] ?? [];
@@ -906,16 +909,16 @@ function App() {
 				setPendingWorkByFeature(pendingWork);
 			}
 			const linked = targetCustomId
-				? loaded.find((notion) => notion.customId === targetCustomId)
+				? loaded.find((tracker) => tracker.customId === targetCustomId)
 				: undefined;
 			const previousId = selectedIdRef.current;
 			const nextId =
 				linked?.id ??
-				(preserve && loaded.some((notion) => notion.id === previousId)
+				(preserve && loaded.some((tracker) => tracker.id === previousId)
 					? previousId
 					: (loaded[0]?.id ?? null));
 			if (nextId)
-				return await selectNotion(
+				return await selectTracker(
 					nextId,
 					true,
 					loaded,
@@ -925,44 +928,20 @@ function App() {
 			++requestId.current;
 			selectedIdRef.current = null;
 			setSelectedId(null);
-			setCurrentNotion(null);
+			setCurrentTracker(null);
 			setLoadingDetails(false);
 			return true;
 		} catch (cause) {
-			if (listRequest === notionListRequestId.current && !background)
-				showError(cause, "Couldn't load the tracked notions");
+			if (listRequest === trackerListRequestId.current && !background)
+				showError(cause, "Couldn't load the tracked trackers");
 			return false;
 		} finally {
-			if (foregroundNotionListRequestId.current === listRequest)
-				foregroundNotionListRequestId.current = null;
-			if (listRequest === notionListRequestId.current) {
+			if (foregroundTrackerListRequestId.current === listRequest)
+				foregroundTrackerListRequestId.current = null;
+			if (listRequest === trackerListRequestId.current) {
 				setRefreshing(false);
-				setLoadingNotions(false);
+				setLoadingTrackers(false);
 			}
-		}
-	}
-
-	async function importExistingNotions() {
-		setImportBusy(true);
-		setAdminStatus(
-			"Importing configured Notion trackers into the database…",
-		);
-		try {
-			const result = await fetchActivityJson<{
-				features: number;
-				libraries: number;
-				implementations: number;
-			}>("/api/admin/tracker/import-notions", { method: "POST" });
-			setAdminStatus(
-				`Imported ${result.features} features, ${result.libraries} libraries, and ${result.implementations} implementation records.`,
-			);
-			await Promise.all([loadNotions(true), loadFeatureVisibility()]);
-		} catch (cause) {
-			showError(cause, "Couldn't import the existing trackers");
-			setAdminStatus("Import failed. Check the error above.");
-			await loadFeatureVisibility();
-		} finally {
-			setImportBusy(false);
 		}
 	}
 
@@ -976,7 +955,6 @@ function App() {
 			if (visibilityRequest !== featureVisibilityRequestId.current)
 				return;
 			setFeatureVisibility(items);
-			setFeatureVisibilityLoaded(true);
 		} catch (cause) {
 			if (
 				!background &&
@@ -1036,7 +1014,7 @@ function App() {
 				setFeatureEditIsNew(false);
 				setFeatureEditId(null);
 				await Promise.all([
-					loadNotions(false, feature.customId),
+					loadTrackers(false, feature.customId),
 					loadFeatureVisibility(),
 				]);
 			} else {
@@ -1050,7 +1028,7 @@ function App() {
 				);
 				setAdminStatus("Feature settings updated.");
 				setFeatureEditId(null);
-				await Promise.all([loadFeatureVisibility(), loadNotions(true)]);
+				await Promise.all([loadFeatureVisibility(), loadTrackers(true)]);
 			}
 		} catch (cause) {
 			showError(
@@ -1154,8 +1132,8 @@ function App() {
 	}
 
 	useEffect(() => {
-		if (manageOpen && canManageNotions) void loadFeatureVisibility();
-	}, [manageOpen, canManageNotions]);
+		if (manageOpen && canManageTrackers) void loadFeatureVisibility();
+	}, [manageOpen, canManageTrackers]);
 
 	useEffect(() => {
 		let alive = true;
@@ -1191,7 +1169,7 @@ function App() {
 							emoji: { name: "CAPV2", id: "1342549467731333172" },
 						},
 					});
-				await loadNotions(false, await getIncomingCustomId(config));
+				await loadTrackers(false, await getIncomingCustomId(config));
 				if (alive) setLiveUpdatesReady(true);
 			} catch (cause) {
 				if (alive)
@@ -1210,8 +1188,8 @@ function App() {
 
 	const refreshFromTrackerUpdate = useEffectEvent(async () => {
 		const [refreshed] = await Promise.all([
-			loadNotions(true),
-			manageOpen && canManageNotions ? loadFeatureVisibility(true) : null,
+			loadTrackers(true),
+			manageOpen && canManageTrackers ? loadFeatureVisibility(true) : null,
 		]);
 		return refreshed;
 	});
@@ -1222,12 +1200,12 @@ function App() {
 	}, [liveUpdatesReady]);
 
 	async function shareCurrentActivity() {
-		if (!currentNotion) return;
+		if (!currentTracker) return;
 		setShareBusy(true);
 		try {
 			await shareActivityLink(
-				currentNotion.customId,
-				`Open ${currentNotion.title} in Library Tracking.`,
+				currentTracker.customId,
+				`Open ${currentTracker.title} in Library Tracking.`,
 			);
 		} catch (cause) {
 			showError(cause, "Couldn't share this Activity link");
@@ -1243,7 +1221,7 @@ function App() {
 
 	async function shareChart() {
 		const kind = shareChartDialogKind;
-		if (!currentNotion || !kind) return;
+		if (!currentTracker || !kind) return;
 		const content = shareChartContent.trim();
 		const chart =
 			kind === "status" ? statusChart.current : languageChart.current;
@@ -1252,7 +1230,7 @@ function App() {
 		setShareChartBusy(kind);
 		try {
 			const image = await createChartShareImage(
-				currentNotion,
+				currentTracker,
 				chart,
 				chartTitle,
 			);
@@ -1267,7 +1245,7 @@ function App() {
 				const form = new FormData();
 				form.append("image", image);
 				const response = await fetchActivityJson<ShareImageResponse>(
-					`/api/tracking/features/${encodeURIComponent(currentNotion.id)}/share-image`,
+					`/api/tracking/features/${encodeURIComponent(currentTracker.id)}/share-image`,
 					{ method: "POST", body: form },
 				);
 				await openActivityShareMoment(response.mediaUrl);
@@ -1280,7 +1258,10 @@ function App() {
 	}
 
 	function openLibraryEditor(library: Library) {
+		clearError();
 		setEditLibrary(library);
+		setEditLibraryError(null);
+		setEditLibraryFieldErrors({});
 		const latestRelease = library.releases?.[0];
 		setEditTrackingMode(
 			!library.manualTracking && library.pullRequest ? "auto" : "manual",
@@ -1293,9 +1274,20 @@ function App() {
 		setEditNotes(library.notes ?? "");
 		setEditReleaseUrl(latestRelease?.url ?? "");
 	}
+	function clearLibraryEditError(field: LibraryEditField) {
+		setEditLibraryError(null);
+		setEditLibraryFieldErrors((current) => {
+			if (!current[field]) return current;
+			const next = { ...current };
+			delete next[field];
+			return next;
+		});
+	}
 	async function submitLibraryEdit(event: React.FormEvent) {
 		event.preventDefault();
-		if (!editLibrary || !currentNotion) return;
+		if (!editLibrary || !currentTracker) return;
+		setEditLibraryError(null);
+		setEditLibraryFieldErrors({});
 		setEditLibraryBusy(true);
 		try {
 			await fetchActivityJson<void>(
@@ -1327,9 +1319,35 @@ function App() {
 				},
 			);
 			setEditLibrary(null);
-			await loadNotions(true);
+			await loadTrackers(true);
 		} catch (cause) {
-			showError(cause, "Couldn't update this library");
+			const message =
+				cause instanceof Error ? cause.message : String(cause);
+			const parameter = /\(Parameter ['"]([^'"]+)['"]\)/i.exec(
+				message,
+			)?.[1];
+			const fieldByParameter: Record<string, LibraryEditField> = {
+				status: "status",
+				pullRequestUrl: "pullRequestUrl",
+				version: "version",
+				releaseUrl: "releaseUrl",
+				commitUrl: "commitUrl",
+				repositoryUrl: "repositoryUrl",
+				notes: "notes",
+			};
+			const field = parameter
+				? fieldByParameter[parameter]
+				: /select a valid implementation status/i.test(message)
+					? "status"
+					: undefined;
+			const fieldMessage = message
+				.replace(/\s*\(Parameter ['"][^'"]+['"]\)\.?$/i, "")
+				.trim();
+			if (field) {
+				setEditLibraryFieldErrors({ [field]: fieldMessage });
+			} else {
+				setEditLibraryError(message);
+			}
 		} finally {
 			setEditLibraryBusy(false);
 		}
@@ -1341,17 +1359,17 @@ function App() {
 		(viewer.type !== "Library Developer" ||
 			!!viewer.libraries?.includes(library.name));
 	const counts = new Map(
-		(currentNotion?.statusCounts ?? []).map((item) => [
+		(currentTracker?.statusCounts ?? []).map((item) => [
 			item.name,
 			item.count,
 		]),
 	);
-	const total = (currentNotion?.statusCounts ?? []).reduce(
+	const total = (currentTracker?.statusCounts ?? []).reduce(
 		(sum, item) => sum + item.count,
 		0,
 	);
 	const libraryQuery = librarySearch.trim().toLocaleLowerCase();
-	const sortedLibraries = [...(currentNotion?.libraries ?? [])]
+	const sortedLibraries = [...(currentTracker?.libraries ?? [])]
 		.filter(
 			(library) =>
 				!libraryQuery ||
@@ -1394,7 +1412,7 @@ function App() {
 		);
 	const repositoryButtonNameLength = Math.max(
 		0,
-		...(currentNotion?.libraries ?? [])
+		...(currentTracker?.libraries ?? [])
 			.filter(
 				(library) =>
 					library.repositoryUrl &&
@@ -1403,16 +1421,16 @@ function App() {
 			.map((library) => Array.from(library.name).length),
 	);
 	const repositoryButtonWidth = `calc(${repositoryButtonNameLength}ch + 72px)`;
-	const getPendingLibraries = (notionId: string) =>
-		pendingWorkByFeature[notionId] ?? [];
-	const trackerOptions = notions.map((notion) => ({
-		value: notion.id,
-		label: notion.name,
+	const getPendingLibraries = (trackerId: string) =>
+		pendingWorkByFeature[trackerId] ?? [];
+	const trackerOptions = trackers.map((tracker) => ({
+		value: tracker.id,
+		label: tracker.name,
 	}));
-	const pendingInboxItems = notions
-		.map((notion) => ({
-			notion,
-			libraries: getPendingLibraries(notion.id),
+	const pendingInboxItems = trackers
+		.map((tracker) => ({
+			tracker: tracker,
+			libraries: getPendingLibraries(tracker.id),
 		}))
 		.filter((item) => item.libraries.length > 0);
 	const pendingInboxCount = pendingInboxItems.length;
@@ -1471,16 +1489,15 @@ function App() {
 								options={trackerOptions}
 								value={selectedId ?? ""}
 								placeholder={
-									loadingNotions
+									loadingTrackers
 										? "Loading trackers…"
 										: "Select a tracker"
 								}
 								aria-label="Search and select a tracker"
 								className="topbar-tracker-select"
-								disabled={!notions.length}
-								onChange={(value) => {
-									if (typeof value === "string")
-										void selectNotion(value);
+								disabled={!trackers.length}
+								onChange={(value: string) => {
+								void selectTracker(value);
 								}}
 							/>
 							<div className="sidebar-tools">
@@ -1499,17 +1516,16 @@ function App() {
 										onOpenChange={setInboxOpen}
 										placement="bottom-end"
 										aria-label="Pending library work by tracker"
-										className="tracker-inbox-menu"
 									>
 										<MenuGroup label={localPendingPreview ? "Pending work · local preview" : "Pending work"}>
 											{pendingInboxItems.length ? (
-												pendingInboxItems.map(({ notion, libraries }) => (
+												pendingInboxItems.map(({ tracker: tracker, libraries }) => (
 													<MenuItem
-														key={notion.id}
-														label={notion.name}
+														key={tracker.id}
+														label={tracker.name}
 														subtext={libraries.join(", ")}
 														trailing={libraries.length}
-														onAction={() => void selectNotion(notion.id)}
+														onAction={() => void selectTracker(tracker.id)}
 													/>
 												))
 											) : (
@@ -1534,10 +1550,10 @@ function App() {
 									variant="secondary"
 									loading={refreshing}
 									onClick={() =>
-										void loadNotions(true, undefined, false)
+										void loadTrackers(true, undefined, false)
 									}
 								/>
-								{canManageNotions && (
+								{canManageTrackers && (
 									<IconButton
 										aria-label="Open tracker administration"
 										title="Tracker administration"
@@ -1667,11 +1683,11 @@ function App() {
 								</div>
 							</section>
 						)}
-						{!currentNotion && !loadingDetails && (
+						{!currentTracker && !loadingDetails && (
 							<section className="welcome-panel">
 								<span className="welcome-icon">▤</span>
 								<Heading level={1}>
-									{notions.length
+									{trackers.length
 										? "Select a tracked feature"
 										: "No trackers available"}
 								</Heading>
@@ -1680,38 +1696,38 @@ function App() {
 									color="text-subtle"
 									tag="p"
 								>
-									{notions.length
+									{trackers.length
 										? "Choose a feature from the sidebar to view its implementation progress."
 										: "No features have been imported yet."}
 								</Text>
 							</section>
 						)}
-						{currentNotion && (
+						{currentTracker && (
 							<>
 								<header className="page-header">
 									<div className="page-title">
 										<span className="page-icon">
-											{currentNotion.icon || "📄"}
+											{currentTracker.icon || "📄"}
 										</span>
 										<div>
 											<Heading level={1}>
-												{currentNotion.title}
+												{currentTracker.title}
 											</Heading>
 											<Text
 												variant="text-md/normal"
 												color="text-subtle"
 												tag="p"
 											>
-												{currentNotion.description ||
-													"No description is available for this feature."}
+												{currentTracker.description ||
+													"No description is available."}
 											</Text>
 										</div>
 									</div>
 									<div className="page-actions">
 										<span className="sync-state">
 											<i />
-											{currentNotion.lastEditedAt
-												? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentNotion.lastEditedAt))}`
+											{currentTracker.lastEditedAt
+												? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentTracker.lastEditedAt))}`
 												: "Loaded from database"}
 										</span>
 										<Button
@@ -1722,12 +1738,12 @@ function App() {
 											size="md"
 											minWidth={140}
 											disabled={
-												!currentNotion.publicPageUrl
+												!currentTracker.publicPageUrl
 											}
 											onClick={() =>
-												currentNotion.publicPageUrl &&
+												currentTracker.publicPageUrl &&
 												void openActivityLink(
-													currentNotion.publicPageUrl,
+													currentTracker.publicPageUrl,
 												)
 											}
 										/>
@@ -1737,7 +1753,7 @@ function App() {
 											icon={InviteIcon}
 											size="md"
 											loading={shareBusy}
-											disabled={!currentNotion.customId}
+											disabled={!currentTracker.customId}
 											onClick={() =>
 												void shareCurrentActivity()
 											}
@@ -1805,7 +1821,7 @@ function App() {
 										<div className="chart-canvas">
 											<StatusChart
 												kind="bar"
-												notion={currentNotion}
+												tracker={currentTracker}
 												onReady={(chart) => {
 													languageChart.current =
 														chart;
@@ -1837,6 +1853,7 @@ function App() {
 												onClear={() => setLibrarySearch("")}
 												placeholder="Search libraries"
 												aria-label="Search libraries"
+												size="md"
 											/>
 											<Button
 												ref={librarySortButtonRef}
@@ -2057,7 +2074,7 @@ function App() {
 			>
 				<ModalHeader
 					title="Share chart"
-					subtitle={`${shareChartDialogKind === "status" ? "Implementation status" : "Language support"} · ${currentNotion?.title ?? ""}`}
+					subtitle={`${shareChartDialogKind === "status" ? "Implementation status" : "Language support"} · ${currentTracker?.title ?? ""}`}
 				/>
 				<ModalBody>
 					<TextArea
@@ -2233,11 +2250,21 @@ function App() {
 				/>
 				<ModalBody>
 					{editLibrary && (
-						<form
+						<Form
 							id="library-edit-form"
 							onSubmit={(event) => void submitLibraryEdit(event)}
 							className="form-stack"
 						>
+							{editLibraryError && (
+								<Text
+									variant="text-sm/normal"
+									color="text-feedback-critical"
+									tag="p"
+									role="alert"
+								>
+									{editLibraryError}
+								</Text>
+							)}
 							<Text
 								variant="text-md/medium"
 								tag="label"
@@ -2268,6 +2295,7 @@ function App() {
 											setEditTrackingMode("manual");
 											setEditManualStatus(value);
 										}
+										clearLibraryEditError("status");
 									}}
 									options={[
 										{
@@ -2281,8 +2309,19 @@ function App() {
 											label: status,
 										})),
 									]}
+									error={!!editLibraryFieldErrors.status}
 									required={true}
 								/>
+								{editLibraryFieldErrors.status && (
+									<Text
+										variant="text-sm/normal"
+										color="text-feedback-critical"
+										tag="span"
+										role="alert"
+									>
+										{editLibraryFieldErrors.status}
+									</Text>
+								)}
 							</Text>
 
 							{editTrackingMode === "manual" &&
@@ -2291,7 +2330,11 @@ function App() {
 										label="Released version"
 										maxLength={100}
 										value={editVersion}
-										onChange={setEditVersion}
+										onChange={(value) => {
+											setEditVersion(value);
+											clearLibraryEditError("version");
+										}}
+										error={editLibraryFieldErrors.version}
 										disabled={
 											editManualStatus !== "Released"
 										}
@@ -2309,7 +2352,11 @@ function App() {
 										label="Release URL (optional)"
 										type="url"
 										value={editReleaseUrl}
-										onChange={setEditReleaseUrl}
+										onChange={(value) => {
+											setEditReleaseUrl(value);
+											clearLibraryEditError("releaseUrl");
+										}}
+										error={editLibraryFieldErrors.releaseUrl}
 										clearable={true}
 									/>
 								)}
@@ -2329,7 +2376,11 @@ function App() {
 								id="edit-pull-request-url"
 								type="url"
 								value={editPullRequestUrl}
-								onChange={setEditPullRequestUrl}
+								onChange={(value) => {
+									setEditPullRequestUrl(value);
+									clearLibraryEditError("pullRequestUrl");
+								}}
+								error={editLibraryFieldErrors.pullRequestUrl}
 								placeholder="https://github.com/owner/repository/pull/123"
 								required={editTrackingMode === "auto"}
 								clearable={true}
@@ -2339,7 +2390,11 @@ function App() {
 									label="Commit URL (optional)"
 									type="url"
 									value={editCommitUrl}
-									onChange={setEditCommitUrl}
+									onChange={(value) => {
+										setEditCommitUrl(value);
+										clearLibraryEditError("commitUrl");
+									}}
+									error={editLibraryFieldErrors.commitUrl}
 									placeholder="https://github.com/owner/repository/commit/sha"
 									clearable={true}
 								/>
@@ -2348,7 +2403,11 @@ function App() {
 								label="GitHub repository URL"
 								type="url"
 								value={editRepositoryUrl}
-								onChange={setEditRepositoryUrl}
+								onChange={(value) => {
+									setEditRepositoryUrl(value);
+									clearLibraryEditError("repositoryUrl");
+								}}
+								error={editLibraryFieldErrors.repositoryUrl}
 								placeholder="https://github.com/owner/repository"
 								description="This repository URL is shared by this library across every tracked feature. Leave it empty to remove it."
 								required={true}
@@ -2359,10 +2418,14 @@ function App() {
 								rows={4}
 								maxLength={4000}
 								value={editNotes}
-								onChange={setEditNotes}
+								onChange={(value) => {
+									setEditNotes(value);
+									clearLibraryEditError("notes");
+								}}
+								error={editLibraryFieldErrors.notes}
 								showCharacterCount={true}
 							/>
-						</form>
+						</Form>
 					)}
 				</ModalBody>
 				<ModalActionBar
@@ -2551,32 +2614,6 @@ function App() {
 									)}
 							</div>
 						</section>
-						{featureVisibilityLoaded &&
-							featureVisibility.length === 0 && (
-								<section>
-									<Heading level={3}>
-										Import existing tracker data
-									</Heading>
-									<Text
-										variant="text-sm/normal"
-										color="text-subtle"
-										tag="p"
-									>
-										This one-time import copies the
-										configured Notion pages into PostgreSQL.
-										It only runs while the database is empty
-										and commits all records together.
-									</Text>
-									<Button
-										text="Import from Notion"
-										loading={importBusy}
-										disabled={publicationLoading}
-										onClick={() =>
-											void importExistingNotions()
-										}
-									/>
-								</section>
-							)}
 						{adminStatus && (
 							<Text
 								variant="text-sm/normal"
@@ -2670,49 +2707,6 @@ function LibraryNotes({ name, note }: { name: string; note: string }) {
 	);
 }
 
-function AdminRow({
-	notion,
-	onEdit,
-	onToggle,
-}: {
-	notion: AdminNotion;
-	onEdit: () => void;
-	onToggle: () => Promise<void>;
-}) {
-	const [busy, setBusy] = useState(false);
-	return (
-		<div className="admin-row">
-			<div className="admin-row-copy">
-				<strong>{notion.name}</strong>
-				<small>{notion.id}</small>
-			</div>
-			<div className="admin-row-actions">
-				<IconButton
-					aria-label="Edit"
-					variant="secondary"
-					size="sm"
-					icon={PencilIcon}
-					onClick={onEdit}
-				/>
-				<Button
-					text={notion.enabled ? "Disable" : "Enable"}
-					variant={notion.enabled ? "secondary" : "primary"}
-					size="sm"
-					loading={busy}
-					onClick={async () => {
-						setBusy(true);
-						try {
-							await onToggle();
-						} finally {
-							setBusy(false);
-						}
-					}}
-				/>
-			</div>
-		</div>
-	);
-}
-
 async function fileToDataUrl(file: File) {
 	return new Promise<string>((resolve, reject) => {
 		const reader = new FileReader();
@@ -2729,7 +2723,7 @@ async function fileToDataUrl(file: File) {
 }
 
 async function createChartShareImage(
-	notion: NotionDetails,
+	tracker: TrackerDetails,
 	chart: Chart | null,
 	chartTitle: string,
 ) {
@@ -2752,7 +2746,7 @@ async function createChartShareImage(
 	context.font = '700 48px "gg sans", "Noto Sans", sans-serif';
 	context.fillStyle = "#f2f3f5";
 	context.fillText(
-		`${notion.icon || "📄"} ${truncateText(notion.title, 48)}`,
+		`${tracker.icon || "📄"} ${truncateText(tracker.title, 48)}`,
 		100,
 		190,
 	);
@@ -2760,7 +2754,7 @@ async function createChartShareImage(
 	context.fillStyle = "#b5bac1";
 	const descriptionBottom = drawWrappedText(
 		context,
-		notion.description || "Read-only implementation statistics.",
+		tracker.description || "Read-only implementation statistics.",
 		100,
 		240,
 		1350,
@@ -2797,7 +2791,7 @@ async function createChartShareImage(
 	);
 	return new File(
 		[blob],
-		`${notion.id}-${chartTitle.toLowerCase().replaceAll(" ", "-")}.png`,
+		`${tracker.id}-${chartTitle.toLowerCase().replaceAll(" ", "-")}.png`,
 		{ type: "image/png" },
 	);
 }
