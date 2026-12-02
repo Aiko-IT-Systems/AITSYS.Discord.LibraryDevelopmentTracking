@@ -341,6 +341,7 @@ button {
 
 .library-table-controls {
 	display: flex;
+	flex-wrap: wrap;
 	flex: 1 1 400px;
 	min-width: 0;
 	align-items: center;
@@ -353,6 +354,12 @@ button {
 	min-width: 0;
 	max-width: 520px;
 	flex: 1 1 280px;
+}
+
+.library-sort-trigger {
+	flex: 0 0 auto;
+	min-width: max-content;
+	white-space: nowrap;
 }
 
 .library-sort-popover {
@@ -441,7 +448,6 @@ button {
 }
 
 .libraries-panel {
-	max-width: 1440px;
 	margin: 0 auto;
 }
 
