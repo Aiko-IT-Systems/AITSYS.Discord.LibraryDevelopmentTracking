@@ -484,7 +484,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default)
 	{
 		var media = await this._db.FeatureMedia.AsNoTracking()
-			.Where(item => item.Id == mediaId && item.FeatureId == featureId && (includeUnpublished || item.IsPublic && item.Feature.IsActive && item.Feature.IsPublic))
+			.Where(item => item.Id == mediaId && item.FeatureId == featureId && item.Feature.IsActive && (includeUnpublished || item.IsPublic && item.Feature.IsPublic))
 			.Select(item => new { item.StorageKey, item.ContentType })
 			.FirstOrDefaultAsync(cancellationToken);
 		if (media is null)
