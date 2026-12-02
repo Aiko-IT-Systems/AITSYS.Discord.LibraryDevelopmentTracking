@@ -32,8 +32,14 @@ export type FeatureVisibility = {
 	references: FeatureReference[];
 	media: FeatureMedia[];
 };
-export type FeatureReference = { kind: "ImplementationCommit" | "ImplementationPullRequest" | "Announcement"; url: string };
-export type FeatureMedia = { id: string; description: string; contentType: string; sortOrder: number; url: string };
+export type FeatureReference = {
+	kind:
+		| "GremlinDocumentationCommit"
+		| "DocumentationPullRequest"
+		| "Announcement";
+	url: string;
+};
+export type FeatureMedia = { id: string; description: string; contentType: string; sortOrder: number; url: string; isPublic: boolean };
 export type ImplementationAudit = {
 	eventType: string;
 	summary: string;

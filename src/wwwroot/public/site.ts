@@ -380,18 +380,18 @@ function renderFeatureDetail(feature: PublicFeatureDetails | undefined, loading 
 	for (const reference of feature.references ?? []) {
 		const url = reference.kind === "Announcement"
 			? safeDiscordAnnouncementUrl(reference.url)
-			: reference.kind === "ImplementationCommit"
+			: reference.kind === "GremlinDocumentationCommit"
 				? safeCommitUrl(reference.url)
-				: reference.kind === "ImplementationPullRequest"
+				: reference.kind === "DocumentationPullRequest"
 					? safePullRequestUrl(reference.url)
 					: null;
 		if (!url) continue;
 		const path = new URL(url).pathname.split("/").filter(Boolean);
 		const label = reference.kind === "Announcement"
 			? "Discord announcement"
-			: reference.kind === "ImplementationPullRequest"
-				? `PR #${path.at(-1)}`
-				: `Commit @${path.at(-1)!.slice(0, 7)}`;
+			: reference.kind === "DocumentationPullRequest"
+				? `Documentation PR #${path.at(-1)}`
+				: `Gremlin docs @${path.at(-1)!.slice(0, 7)}`;
 		const link = node("a", "reference-button", label);
 		link.href = url;
 		link.target = "_blank";

@@ -1,4 +1,8 @@
-import { Common, DiscordSDK } from "@discord/embedded-app-sdk";
+import {
+	Common,
+	DiscordSDK,
+	type MediaViewerItem,
+} from "@discord/embedded-app-sdk";
 
 /**
  * Client-side Discord Activity authentication and session helpers.
@@ -16,6 +20,11 @@ let cachedAccessToken: {
 	accessToken: string;
 	expiresAtMs: number;
 } | null = null;
+
+const activityMediaAttachmentCache = new Map<
+	string,
+	{ url: string; expiresAtMs: number }
+>();
 
 /**
  * Runtime config returned by the backend before the embedded auth flow starts.
@@ -76,6 +85,10 @@ type AccessTokenResponse = {
 	expiresAt: string;
 };
 
+type ActivityMediaViewerUploadResponse = {
+	url: string;
+};
+
 /**
  * Small HTTP error wrapper used so callers can branch on status codes cleanly.
  */
@@ -129,6 +142,7 @@ export async function getSession() {
  */
 export async function logout() {
 	setCachedAccessToken(null);
+	activityMediaAttachmentCache.clear();
 	await fetchJson("/api/auth/logout", { method: "POST" });
 }
 
@@ -221,6 +235,76 @@ export async function openActivityLink(url: string) {
 
 	const discordSdk = await getDiscordSdk(config.appId);
 	await discordSdk.commands.openExternalLink({ url });
+}
+
+/** Opens Activity media in Discord's native lightbox, with a direct-link fallback outside Discord. */
+export async function openActivityMediaViewer(
+	items: MediaViewerItem[],
+	startingIndex: number,
+) {
+	const selectedItem = items[startingIndex];
+	if (!selectedItem) return { opened: false };
+
+	const config = await getAuthConfig();
+	if (!shouldUseDiscordSdk(config)) {
+		window.open(selectedItem.url, "_blank", "noopener,noreferrer");
+		return { opened: false };
+	}
+
+	const discordSdk = await getDiscordSdk(config.appId);
+	let result: { opened: boolean };
+	try {
+		result = await discordSdk.commands.openMediaViewer({
+			items,
+			starting_index: startingIndex,
+		});
+	} catch {
+		result = { opened: false };
+	}
+
+	if (!result.opened)
+		await discordSdk.commands.openExternalLink({ url: selectedItem.url });
+	return result;
+}
+
+/** Uploads one stored tracker item with the current Activity user's token, then opens its Discord CDN URL. */
+export async function openTrackedMediaInViewer(
+	featureId: string,
+	mediaId: string,
+	item: MediaViewerItem,
+) {
+	const config = await getAuthConfig();
+	if (config.localDevActive || !shouldUseDiscordSdk(config))
+		return openActivityMediaViewer([item], 0);
+
+	const cacheKey = `${featureId}/${mediaId}`;
+	let attachment = activityMediaAttachmentCache.get(cacheKey);
+	if (!attachment || attachment.expiresAtMs <= Date.now() + 30_000) {
+		const response = await fetchJson<ActivityMediaViewerUploadResponse>(
+			`/api/tracking/features/${encodeURIComponent(featureId)}/media/${encodeURIComponent(mediaId)}/discord-attachment`,
+			{ method: "POST" },
+		);
+		const expiresAtMs = getDiscordAttachmentExpiry(response.url);
+		attachment = { url: response.url, expiresAtMs };
+		if (expiresAtMs > Date.now() + 30_000) {
+			for (const [key, value] of activityMediaAttachmentCache)
+				if (value.expiresAtMs <= Date.now()) activityMediaAttachmentCache.delete(key);
+			if (activityMediaAttachmentCache.size >= 64)
+				activityMediaAttachmentCache.delete(activityMediaAttachmentCache.keys().next().value!);
+			activityMediaAttachmentCache.set(cacheKey, attachment);
+		}
+	}
+
+	return openActivityMediaViewer([{ ...item, url: attachment.url }], 0);
+}
+
+function getDiscordAttachmentExpiry(url: string) {
+	try {
+		const expires = new URL(url).searchParams.get("ex");
+		return expires ? Number.parseInt(expires, 16) * 1000 : 0;
+	} catch {
+		return 0;
+	}
 }
 
 /** Opens Discord's anchored profile popout when the Activity SDK is available. */

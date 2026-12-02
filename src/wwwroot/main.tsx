@@ -38,6 +38,7 @@ import {
 	getIncomingCustomId,
 	getAuthConfig,
 	openActivityLink,
+	openTrackedMediaInViewer,
 	openActivityShareContent,
 	openActivityShareMoment,
 	shareActivityLink,
@@ -47,8 +48,11 @@ import {
 } from "./auth";
 import { subscribeToTrackerUpdates } from "./tracker-updates";
 import {
+	DiscordAnnouncementIcon,
+	GitHubIcon,
 	InboxIcon,
 	InviteIcon,
+	LalaCatIcon,
 	PublicFeatureIcon,
 	RefreshIcon,
 	ShareImageIcon,
@@ -137,7 +141,16 @@ function App() {
 		(session.localDev ||
 			session.user.type === "Admin" ||
 			session.user.type === "Employee");
-
+	const trackerReferences = currentTracker?.references ?? [];
+	const gremlinDocumentationCommitUrl = trackerReferences.find(
+		(reference) => reference.kind === "GremlinDocumentationCommit",
+	)?.url;
+	const documentationPullRequestUrl = trackerReferences.find(
+		(reference) => reference.kind === "DocumentationPullRequest",
+	)?.url;
+	const announcementUrl = trackerReferences.find(
+		(reference) => reference.kind === "Announcement",
+	)?.url;
 	const showError = (cause: unknown, title = "Something went wrong") => {
 		const message = cause instanceof Error ? cause.message : String(cause);
 		setError({
@@ -864,6 +877,16 @@ function App() {
 						)}
 						{currentTracker && (
 							<>
+								<Card
+									type="custom"
+									padding={16}
+									className="tracker-detail-card"
+									style={{
+										backgroundColor: "var(--background-base-lower, #2b2d31)",
+										borderColor: "var(--border-subtle, rgba(255, 255, 255, .08))",
+										borderRadius: 10,
+									}}
+								>
 								<header className="page-header">
 									<div className="page-title">
 										<div>
@@ -874,6 +897,7 @@ function App() {
 												variant="text-md/normal"
 												color="text-subtle"
 												tag="p"
+												className="tracker-description"
 											>
 												{currentTracker.description ||
 													"No description is available."}
@@ -888,6 +912,48 @@ function App() {
 												: "Loaded from database"}
 										</span>
 										<ButtonGroup size="md">
+											<IconButton
+												aria-label="Open Gremlin documentation commit"
+												title="Open Gremlin documentation commit"
+												variant="secondary"
+												icon={LalaCatIcon}
+												disabled={
+													!currentTracker.publicPageUrl ||
+													!gremlinDocumentationCommitUrl
+												}
+												onClick={() =>
+													gremlinDocumentationCommitUrl &&
+													void openActivityLink(gremlinDocumentationCommitUrl)
+												}
+											/>
+											<IconButton
+												aria-label="Open documentation pull request"
+												title="Open documentation pull request"
+												variant="secondary"
+												icon={GitHubIcon}
+												disabled={
+													!currentTracker.publicPageUrl ||
+													!documentationPullRequestUrl
+												}
+												onClick={() =>
+													documentationPullRequestUrl &&
+													void openActivityLink(documentationPullRequestUrl)
+												}
+											/>
+											<IconButton
+												aria-label="Open Discord announcement"
+												 title="Open Discord announcement"
+												variant="secondary"
+												icon={DiscordAnnouncementIcon}
+												disabled={
+													!currentTracker.publicPageUrl ||
+													!announcementUrl
+												}
+												onClick={() =>
+													announcementUrl &&
+													void openActivityLink(announcementUrl)
+												}
+											/>
 											<IconButton
 												aria-label="Open public tracker page"
 												title="Open public tracker page"
@@ -919,26 +985,67 @@ function App() {
 										</ButtonGroup>
 									</div>
 								</header>
-				{currentTracker.references.length > 0 && (
-					<nav className="tracker-feature-references" aria-label="Feature references">
-						{currentTracker.references.map((reference, index) => {
-							const segments = new URL(reference.url).pathname.split("/").filter(Boolean);
-							const label = reference.kind === "Announcement"
-								? "Discord announcement"
-								: reference.kind === "ImplementationPullRequest"
-									? `PR #${segments.at(-1)}`
-									: `Commit @${segments.at(-1)?.slice(0, 7)}`;
-							return <Button key={`${reference.kind}:${reference.url}:${index}`} text={label} size="sm" variant="secondary" onClick={() => void openActivityLink(reference.url)} />;
-						})}
-					</nav>
-				)}
-				{currentTracker.media.length > 0 && (
-					<div className="tracker-feature-media" aria-label="Feature media">
-						{currentTracker.media.map((media) => media.contentType.startsWith("video/")
-							? <video key={media.id} src={media.url} controls preload="metadata" aria-label={media.description} />
-							: <img key={media.id} src={media.url} alt={media.description} loading="lazy" />)}
-					</div>
-				)}
+								{currentTracker.media.length > 0 && (
+									<details className="tracker-media-details">
+										<summary className="tracker-media-summary">
+											<span className="tracker-media-summary-copy">
+												<Text variant="text-md/semibold" tag="span">Attachments</Text>
+												<Text variant="text-sm/normal" color="text-subtle" tag="span">{currentTracker.media.length} items</Text>
+											</span>
+											<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+										</summary>
+										<div className="tracker-feature-media-groups">
+											{currentTracker.media.some((media) => !media.contentType.startsWith("video/")) && (
+												<section className="tracker-feature-media-group" aria-label="Images">
+													<Text variant="text-md/semibold" tag="h3">Images</Text>
+													<div className="tracker-feature-media">
+														{currentTracker.media.filter((media) => !media.contentType.startsWith("video/")).map((media) => (
+															<figure className="tracker-feature-media-item" key={media.id}>
+																<button
+																	className="tracker-feature-media-preview"
+																	type="button"
+																	aria-label={`View image: ${media.description}`}
+																	title={media.description}
+																	onClick={() =>
+																		void openTrackedMediaInViewer(currentTracker.id, media.id, {
+																			url: new URL(media.url, window.location.origin).href,
+																			type: "image",
+																			alt: media.description,
+																		}).catch((cause) => showError(cause, "Couldn't open media"))
+																	}
+																>
+																	<img src={media.url} alt="" loading="lazy" />
+																</button>
+																<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
+															</figure>
+														))}
+													</div>
+												</section>
+											)}
+											{currentTracker.media.some((media) => media.contentType.startsWith("video/")) && (
+												<section className="tracker-feature-media-group" aria-label="Videos">
+													<Text variant="text-md/semibold" tag="h3">Videos</Text>
+													<div className="tracker-feature-media-videos">
+														{currentTracker.media.filter((media) => media.contentType.startsWith("video/")).map((media) => (
+															<figure className="tracker-feature-media-video-item" key={media.id}>
+																<video
+																	className="tracker-feature-media-video"
+																	src={media.url}
+																	controls
+																	playsInline
+																	preload="metadata"
+																	aria-label={media.description}
+																/>
+																<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
+														</figure>
+														))}
+													</div>
+												</section>
+											)}
+										</div>
+									</details>
+								)}
+								</Card>
 								<section
 									className="metrics-grid"
 									aria-label="Implementation status"

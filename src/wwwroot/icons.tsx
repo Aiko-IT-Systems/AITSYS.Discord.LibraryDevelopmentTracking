@@ -39,6 +39,54 @@ export const RepositoryLinkIcon: IconComponent = ({ size = 20, className }) => (
 		</span>
 	</span>
 );
+
+export const LalaCatIcon: IconComponent = ({ size = 20, className }) => (
+	<img
+		className={className}
+		src={`${window.location.port === "5173" ? "/wwwroot" : ""}/lala-cat-avatar.png`}
+		width={size}
+		height={size}
+		alt=""
+		aria-hidden="true"
+	/>
+);
+
+export const GitHubIcon: IconComponent = ({
+	size = 20,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill={color}
+		aria-hidden="true"
+	>
+		<path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.74.08-.74 1.2.08 1.83 1.23 1.83 1.23 1.07 1.83 2.8 1.3 3.49.99.11-.78.42-1.3.76-1.6-2.67-.3-5.48-1.34-5.48-5.95 0-1.31.47-2.38 1.23-3.22-.12-.3-.53-1.52.12-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.29-1.23 3.29-1.23.66 1.66.25 2.88.13 3.18.77.84 1.23 1.91 1.23 3.22 0 4.62-2.81 5.64-5.49 5.94.43.37.81 1.1.81 2.22v3.3c0 .32.22.69.83.57A12 12 0 0 0 12 .5Z" />
+	</svg>
+);
+
+export const DiscordAnnouncementIcon: IconComponent = ({
+	size = 20,
+	color = "currentColor",
+	className,
+}) => (
+	<svg
+		className={className}
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		aria-hidden="true"
+	>
+		<path fill={color} fillRule="evenodd" d="M16 4h.5v-.5a2.5 2.5 0 0 1 5 0V4h.5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm4-.5V4h-2v-.5a1 1 0 1 1 2 0Z" clipRule="evenodd" />
+		<path fill={color} fillRule="evenodd" d="M12.33 5.74a.5.5 0 0 1 .67.47V9a3 3 0 0 0 3 3h5.5c.28 0 .5.22.5.5v8c0 .83-.67 1.5-1.5 1.5h-.94a3 3 0 0 1-2.46-1.28 3.86 3.86 0 0 0-1.07-1.03l-2.36-.94a.92.92 0 0 0-1.23.63 2.92 2.92 0 0 1-3.55 2.12l-.62-.15A3 3 0 0 1 6 18.44V8.35c0-.2.13-.4.33-.47l6-2.14Zm-1.3 12.06L8 16.7v1.73a1 1 0 0 0 .76.97l.62.15c.5.13 1-.17 1.12-.67.1-.41.29-.78.53-1.1Z" clipRule="evenodd" />
+		<path fill={color} d="M2 10c0-1.1.9-2 2-2h.5c.28 0 .5.22.5.5v7a.5.5 0 0 1-.5.5H4a2 2 0 0 1-2-2v-4Z" />
+	</svg>
+);
+
 export function getLanguageIcon(language: string): IconComponent {
 	return (
 		languageImageIcons[language.trim().toLowerCase()] ?? RepositoryLinkIcon

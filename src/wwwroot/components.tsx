@@ -22,6 +22,7 @@ import {
 	TableHeader,
 	TableRow,
 	Switch,
+	TrashIcon,
 	Text,
 	TextArea,
 	TextInput,
@@ -47,6 +48,7 @@ import {
 	EditIcon,
 	LibrarySortIcon,
 	PublicFeatureIcon,
+	PrivateFeatureIcon,
 	RefreshIcon,
 	getLanguageIcon,
 } from "./icons";
@@ -73,8 +75,7 @@ export function LibrariesTable({
 	const [librarySearch, setLibrarySearch] = useState("");
 	const [librarySort, setLibrarySort] =
 		useState<LibrarySortOption>("name-ascending");
-	const ownLibrariesFilterStorageKey =
-		`library-tracking:show-only-my-libraries:${viewerId}`;
+	const ownLibrariesFilterStorageKey = `library-tracking:show-only-my-libraries:${viewerId}`;
 	const [ownLibrariesFilter, setOwnLibrariesFilter] = useState(() => {
 		if (!canFilterOwn) return false;
 		try {
@@ -297,31 +298,31 @@ export function LibrariesTable({
 										<TableCell className="actions-column">
 											<div className="library-action-group">
 												<IconButton
-													aria-label="Edit library"
-													title="Edit library"
-													variant="primary"
-													size="sm"
-													icon={EditIcon}
-													disabled={!canEdit}
-													onClick={() => {
-														if (canEdit)
-															onEditLibrary(
-																library,
-															);
+														aria-label="Edit library"
+														title="Edit library"
+														variant="primary"
+														size="sm"
+														icon={EditIcon}
+														disabled={!canEdit}
+														onClick={() => {
+															if (canEdit)
+																onEditLibrary(
+																	library,
+																);
 													}}
 												/>
 												<IconButton
-													aria-label="View implementation history"
-													title="View implementation history"
-													variant="secondary"
-													size="sm"
-													icon={AuditLogIcon}
-													disabled={!canEdit}
-													onClick={() => {
-														if (canEdit)
-															void onOpenLibraryAudit(
-																library,
-															);
+														aria-label="View implementation history"
+														title="View implementation history"
+														variant="secondary"
+														size="sm"
+														icon={AuditLogIcon}
+														disabled={!canEdit}
+														onClick={() => {
+															if (canEdit)
+																void onOpenLibraryAudit(
+																	library,
+																);
 													}}
 												/>
 												<LibraryNotes
@@ -369,10 +370,10 @@ export function TrackerAdminModal({
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
-		featureEditCommitUrl,
-		setFeatureEditCommitUrl,
-		featureEditPullRequestUrl,
-		setFeatureEditPullRequestUrl,
+		featureEditGremlinDocumentationCommitUrl,
+		setFeatureEditGremlinDocumentationCommitUrl,
+		featureEditDocumentationPullRequestUrl,
+		setFeatureEditDocumentationPullRequestUrl,
 		featureEditAnnouncementUrl,
 		setFeatureEditAnnouncementUrl,
 		featureEditMedia,
@@ -380,6 +381,8 @@ export function TrackerAdminModal({
 		featureEditRemovedMediaIds,
 		addFeatureEditFiles,
 		updatePendingFeatureMediaDescription,
+		toggleFeatureMediaVisibility,
+		togglePendingFeatureMediaVisibility,
 		removeFeatureEditMedia,
 		removePendingFeatureEditFile,
 		featureEditBusy,
@@ -421,16 +424,16 @@ export function TrackerAdminModal({
 					}
 				/>
 				<TextInput
-					label="Implementation commit URL (optional)"
+					label="Gremlin documentation commit URL (optional)"
 					maxLength={500}
-					value={featureEditCommitUrl}
-					onChange={setFeatureEditCommitUrl}
+					value={featureEditGremlinDocumentationCommitUrl}
+					onChange={setFeatureEditGremlinDocumentationCommitUrl}
 				/>
 				<TextInput
-					label="Implementation pull request URL (optional)"
+					label="Documentation pull request URL (optional)"
 					maxLength={500}
-					value={featureEditPullRequestUrl}
-					onChange={setFeatureEditPullRequestUrl}
+					value={featureEditDocumentationPullRequestUrl}
+					onChange={setFeatureEditDocumentationPullRequestUrl}
 				/>
 				<TextInput
 					label="Original Discord announcement or channel URL"
@@ -439,38 +442,126 @@ export function TrackerAdminModal({
 					onChange={setFeatureEditAnnouncementUrl}
 				/>
 				<section className="feature-media-editor">
-					<Text variant="text-md/medium" tag="h3">Gallery media</Text>
-					<Text variant="text-sm/normal" color="text-subtle" tag="p">Add up to eight images or short videos. Images can be 5 MB; videos can be 25 MB.</Text>
+					<Text variant="text-md/medium" tag="h3">
+						Attachments
+					</Text>
+					<Text variant="text-sm/normal" color="text-subtle" tag="p">
+						Add up to eight images or videos. Images and GIFs can be
+						50 MB; videos can be 500 MB.
+					</Text>
 					<input
 						className="feature-media-input"
 						type="file"
-						accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+						accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
 						multiple
-						disabled={featureEditBusy || featureEditMedia.length - featureEditRemovedMediaIds.length + featureEditPendingFiles.length >= 8}
+						disabled={
+							featureEditBusy ||
+							featureEditMedia.length -
+								featureEditRemovedMediaIds.length +
+								featureEditPendingFiles.length >=
+								8
+						}
 						onChange={(event) => {
 							addFeatureEditFiles(event.currentTarget.files);
 							event.currentTarget.value = "";
 						}}
 					/>
 					<div className="feature-media-grid">
-						{featureEditMedia.filter((media) => !featureEditRemovedMediaIds.includes(media.id)).map((media) => (
-							<figure key={media.id} className="feature-media-item">
-								{media.contentType.startsWith("video/")
-									? <video src={media.url} controls preload="metadata" />
-									: <img src={media.url} alt={media.description} />}
-								<figcaption>
-									<Text variant="text-sm/normal" tag="span">{media.description}</Text>
-									<Button text="Remove" size="sm" variant="secondary" type="button" disabled={featureEditBusy} onClick={() => removeFeatureEditMedia(media.id)} />
-								</figcaption>
-							</figure>
-						))}
-						{featureEditPendingFiles.map(({ id, file, description }) => (
-							<div className="feature-media-pending" key={id}>
-								<Text variant="text-sm/normal" tag="span">{file.name}</Text>
-								<TextInput label="Description" required maxLength={300} value={description} onChange={(value) => updatePendingFeatureMediaDescription(id, value)} />
-								<Button text="Remove" size="sm" variant="secondary" type="button" disabled={featureEditBusy} onClick={() => removePendingFeatureEditFile(id)} />
-							</div>
-						))}
+						{featureEditMedia
+							.filter(
+								(media) =>
+									!featureEditRemovedMediaIds.includes(
+										media.id,
+									),
+							)
+							.map((media) => (
+								<figure
+									key={media.id}
+									className="feature-media-item"
+								>
+									{media.contentType.startsWith("video/") ? (
+										<video
+											src={media.url}
+											controls
+											preload="metadata"
+										/>
+									) : (
+										<img
+											src={media.url}
+											alt={media.description}
+										/>
+									)}
+									<figcaption>
+										<Text
+											variant="text-sm/normal"
+											tag="span"
+										>
+											{media.description}
+										</Text>
+										<div className="feature-media-actions">
+											<IconButton
+												aria-label={media.isPublic ? "Make attachment private" : "Make attachment public"}
+												title={media.isPublic ? "Public attachment" : "Private attachment"}
+												size="sm"
+												variant="secondary"
+												icon={media.isPublic ? PublicFeatureIcon : PrivateFeatureIcon}
+												disabled={featureEditBusy}
+												onClick={() => toggleFeatureMediaVisibility(media.id)}
+											/>
+											<IconButton
+												aria-label="Remove attachment"
+												title="Remove attachment"
+												size="sm"
+												variant="critical-secondary"
+												icon={TrashIcon}
+												disabled={featureEditBusy}
+												onClick={() => removeFeatureEditMedia(media.id)}
+											/>
+										</div>
+									</figcaption>
+								</figure>
+							))}
+						{featureEditPendingFiles.map(
+							({ id, file, description, isPublic }) => (
+								<div className="feature-media-pending" key={id}>
+									<Text variant="text-sm/normal" tag="span">
+										{file.name}
+									</Text>
+									<TextInput
+										label="Description"
+										required
+										maxLength={300}
+										value={description}
+										onChange={(value) =>
+											updatePendingFeatureMediaDescription(
+												id,
+												value,
+											)
+										}
+									/>
+									<div className="feature-media-actions">
+										<IconButton
+											aria-label={isPublic ? "Make attachment private" : "Make attachment public"}
+											title={isPublic ? "Public attachment" : "Private attachment"}
+											size="sm"
+											variant="secondary"
+											icon={isPublic ? PublicFeatureIcon : PrivateFeatureIcon}
+											disabled={featureEditBusy}
+											onClick={() => togglePendingFeatureMediaVisibility(id)}
+										/>
+										<IconButton
+											aria-label="Remove attachment"
+											title="Remove attachment"
+											size="sm"
+											variant="critical-secondary"
+											icon={TrashIcon}
+											disabled={featureEditBusy}
+											onClick={() => removePendingFeatureEditFile(id)}
+										/>
+									</div>
+								</div>
+							),
+						)}
 					</div>
 				</section>
 				<div className="feature-edit-visibility">

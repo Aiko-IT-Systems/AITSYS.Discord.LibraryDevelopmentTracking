@@ -19,7 +19,7 @@ type TrackerLoader = (
 	background?: boolean,
 ) => Promise<boolean>;
 
-type PendingFeatureMedia = { id: string; file: File; description: string };
+type PendingFeatureMedia = { id: string; file: File; description: string; isPublic: boolean };
 
 type FeatureAdminOptions = {
 	fetchActivityJson: ActivityJsonFetcher;
@@ -44,14 +44,15 @@ export function useFeatureAdmin({
 	const [featureEditDate, setFeatureEditDate] = useState("");
 	const [featureEditIsActive, setFeatureEditIsActive] = useState(false);
 	const [featureEditIsPublic, setFeatureEditIsPublic] = useState(false);
-	const [featureEditCommitUrl, setFeatureEditCommitUrl] = useState("");
-	const [featureEditPullRequestUrl, setFeatureEditPullRequestUrl] = useState("");
+	const [featureEditGremlinDocumentationCommitUrl, setFeatureEditGremlinDocumentationCommitUrl] = useState("");
+	const [featureEditDocumentationPullRequestUrl, setFeatureEditDocumentationPullRequestUrl] = useState("");
 	const [featureEditAnnouncementUrl, setFeatureEditAnnouncementUrl] = useState("");
 	const [featureEditMedia, setFeatureEditMedia] = useState<FeatureMedia[]>([]);
 	const [featureEditPendingFiles, setFeatureEditPendingFiles] = useState<PendingFeatureMedia[]>([]);
 	const [featureEditRemovedMediaIds, setFeatureEditRemovedMediaIds] = useState<string[]>([]);
 	const [featureEditBusy, setFeatureEditBusy] = useState(false);
 	const featureSaveInFlight = useRef(false);
+	const featureMediaVisibilityOriginal = useRef(new Map<string, boolean>());
 	const [publicationLoading, setPublicationLoading] = useState(false);
 	const featureVisibilityRequestId = useRef(0);
 
@@ -85,10 +86,11 @@ export function useFeatureAdmin({
 		setFeatureEditDate(feature.discordReleaseDate ?? "");
 		setFeatureEditIsActive(feature.isActive);
 		setFeatureEditIsPublic(feature.isPublic);
-		setFeatureEditCommitUrl(feature.references.find((reference) => reference.kind === "ImplementationCommit")?.url ?? "");
-		setFeatureEditPullRequestUrl(feature.references.find((reference) => reference.kind === "ImplementationPullRequest")?.url ?? "");
+		setFeatureEditGremlinDocumentationCommitUrl(feature.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url ?? "");
+		setFeatureEditDocumentationPullRequestUrl(feature.references.find((reference) => reference.kind === "DocumentationPullRequest")?.url ?? "");
 		setFeatureEditAnnouncementUrl(feature.references.find((reference) => reference.kind === "Announcement")?.url ?? "");
 		setFeatureEditMedia(feature.media);
+		featureMediaVisibilityOriginal.current = new Map(feature.media.map((media) => [media.id, media.isPublic]));
 		setFeatureEditPendingFiles([]);
 		setFeatureEditRemovedMediaIds([]);
 	}
@@ -101,10 +103,11 @@ export function useFeatureAdmin({
 		setFeatureEditDate("");
 		setFeatureEditIsActive(false);
 		setFeatureEditIsPublic(false);
-		setFeatureEditCommitUrl("");
-		setFeatureEditPullRequestUrl("");
+		setFeatureEditGremlinDocumentationCommitUrl("");
+		setFeatureEditDocumentationPullRequestUrl("");
 		setFeatureEditAnnouncementUrl("");
 		setFeatureEditMedia([]);
+		featureMediaVisibilityOriginal.current.clear();
 		setFeatureEditPendingFiles([]);
 		setFeatureEditRemovedMediaIds([]);
 	}
@@ -117,8 +120,8 @@ export function useFeatureAdmin({
 		let metadataSaved = false;
 		try {
 			const references: FeatureReference[] = [
-				...(featureEditCommitUrl.trim() ? [{ kind: "ImplementationCommit" as const, url: featureEditCommitUrl.trim() }] : []),
-				...(featureEditPullRequestUrl.trim() ? [{ kind: "ImplementationPullRequest" as const, url: featureEditPullRequestUrl.trim() }] : []),
+				...(featureEditGremlinDocumentationCommitUrl.trim() ? [{ kind: "GremlinDocumentationCommit" as const, url: featureEditGremlinDocumentationCommitUrl.trim() }] : []),
+				...(featureEditDocumentationPullRequestUrl.trim() ? [{ kind: "DocumentationPullRequest" as const, url: featureEditDocumentationPullRequestUrl.trim() }] : []),
 				...(featureEditAnnouncementUrl.trim() ? [{ kind: "Announcement" as const, url: featureEditAnnouncementUrl.trim() }] : []),
 			];
 			const payload = {
@@ -163,6 +166,19 @@ export function useFeatureAdmin({
 					removedMediaIds.shift();
 					setFeatureEditRemovedMediaIds([...removedMediaIds]);
 					setFeatureEditMedia((current) => current.filter((media) => media.id !== id));
+					featureMediaVisibilityOriginal.current.delete(id);
+				}
+			}
+			if (targetFeatureId) {
+				for (const media of featureEditMedia) {
+					if (featureEditRemovedMediaIds.includes(media.id) || featureMediaVisibilityOriginal.current.get(media.id) === media.isPublic)
+						continue;
+					await fetchActivityJson(`/api/admin/tracker/features/${encodeURIComponent(targetFeatureId)}/media/${encodeURIComponent(media.id)}/publication`, {
+						method: "PUT",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ isPublic: media.isPublic }),
+					});
+					featureMediaVisibilityOriginal.current.set(media.id, media.isPublic);
 				}
 			}
 			if (targetFeatureId && featureEditPendingFiles.length > 0) {
@@ -172,7 +188,9 @@ export function useFeatureAdmin({
 					const body = new FormData();
 					body.append("file", pending.file);
 					body.append("description", pending.description);
+					body.append("isPublic", String(pending.isPublic));
 					const media = await fetchActivityJson<FeatureMedia>(`/api/admin/tracker/features/${encodeURIComponent(targetFeatureId)}/media`, { method: "POST", body });
+					featureMediaVisibilityOriginal.current.set(media.id, media.isPublic);
 					pendingFiles.shift();
 					setFeatureEditPendingFiles([...pendingFiles]);
 					setFeatureEditMedia((current) => [...current, media]);
@@ -211,12 +229,21 @@ export function useFeatureAdmin({
 			id: crypto.randomUUID(),
 			file,
 			description: file.name.replace(/\.[^.]+$/, "").slice(0, 300) || "Feature media",
+			isPublic: false,
 		}));
 		setFeatureEditPendingFiles((current) => [...current, ...pendingFiles]);
 	}
 
 	function updatePendingFeatureMediaDescription(id: string, description: string) {
 		setFeatureEditPendingFiles((current) => current.map((item) => item.id === id ? { ...item, description } : item));
+	}
+
+	function toggleFeatureMediaVisibility(mediaId: string) {
+		setFeatureEditMedia((current) => current.map((media) => media.id === mediaId ? { ...media, isPublic: !media.isPublic } : media));
+	}
+
+	function togglePendingFeatureMediaVisibility(id: string) {
+		setFeatureEditPendingFiles((current) => current.map((media) => media.id === id ? { ...media, isPublic: !media.isPublic } : media));
 	}
 
 	function removeFeatureEditMedia(mediaId: string) {
@@ -254,10 +281,10 @@ export function useFeatureAdmin({
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
-		featureEditCommitUrl,
-		setFeatureEditCommitUrl,
-		featureEditPullRequestUrl,
-		setFeatureEditPullRequestUrl,
+		featureEditGremlinDocumentationCommitUrl,
+		setFeatureEditGremlinDocumentationCommitUrl,
+		featureEditDocumentationPullRequestUrl,
+		setFeatureEditDocumentationPullRequestUrl,
 		featureEditAnnouncementUrl,
 		setFeatureEditAnnouncementUrl,
 		featureEditMedia,
@@ -265,6 +292,8 @@ export function useFeatureAdmin({
 		featureEditRemovedMediaIds,
 		addFeatureEditFiles,
 		updatePendingFeatureMediaDescription,
+		toggleFeatureMediaVisibility,
+		togglePendingFeatureMediaVisibility,
 		removeFeatureEditMedia,
 		removePendingFeatureEditFile,
 		featureEditBusy,
