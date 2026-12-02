@@ -31,7 +31,7 @@ if (startCode !== 0) {
 const viteScript = fileURLToPath(new URL("../node_modules/vite/bin/vite.js", import.meta.url));
 const vite = spawn(
 	process.execPath,
-	[viteScript, "--host", "127.0.0.1", "--port", "5173", "--strictPort", "--open", "/design-preview.html"],
+	[viteScript, "--host", "127.0.0.1", "--port", "5173", "--strictPort", "--open", "/"],
 	{ cwd: projectDirectory, stdio: "inherit" },
 );
 

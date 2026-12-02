@@ -35,6 +35,8 @@ import {
 	ButtonGroup,
 	Switch,
 	DatePicker,
+	Chip,
+    SearchBar,
 } from "@discord/mana";
 import {
 	ArcElement,
@@ -1280,7 +1282,12 @@ function App() {
 						aria-label="Activity authentication"
 					/>
 					{authDetail && (
-						<Text variant="text-sm/normal" color="text-subtle" tag="p" className="auth-detail">
+						<Text
+							variant="text-sm/normal"
+							color="text-subtle"
+							tag="p"
+							className="auth-detail"
+						>
 							{authDetail}
 						</Text>
 					)}
@@ -1395,7 +1402,12 @@ function App() {
 									);
 								})
 							) : (
-								<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted sidebar-empty">
+								<Text
+									variant="text-sm/normal"
+									color="text-subtle"
+									tag="p"
+									className="muted sidebar-empty"
+								>
 									{notions.length
 										? "No features match your search"
 										: "No tracked features"}
@@ -1583,7 +1595,11 @@ function App() {
 										? "Select a tracked feature"
 										: "No trackers available"}
 								</Heading>
-								<Text variant="text-md/normal" color="text-subtle" tag="p">
+								<Text
+									variant="text-md/normal"
+									color="text-subtle"
+									tag="p"
+								>
 									{notions.length
 										? "Choose a feature from the sidebar to view its implementation progress."
 										: "No features have been imported yet."}
@@ -1604,7 +1620,11 @@ function App() {
 											<Heading level={1}>
 												{currentNotion.title}
 											</Heading>
-											<Text variant="text-md/normal" color="text-subtle" tag="p">
+											<Text
+												variant="text-md/normal"
+												color="text-subtle"
+												tag="p"
+											>
 												{currentNotion.description ||
 													"No description is available for this feature."}
 											</Text>
@@ -1681,7 +1701,11 @@ function App() {
 												<Heading level={2}>
 													Implementation status
 												</Heading>
-												<Text variant="text-sm/normal" color="text-subtle" tag="p">
+												<Text
+													variant="text-sm/normal"
+													color="text-subtle"
+													tag="p"
+												>
 													Current progress across
 													tracked libraries
 												</Text>
@@ -1716,7 +1740,11 @@ function App() {
 												<Heading level={2}>
 													Language support
 												</Heading>
-												<Text variant="text-sm/normal" color="text-subtle" tag="p">
+												<Text
+													variant="text-sm/normal"
+													color="text-subtle"
+													tag="p"
+												>
 													Implementation status
 													grouped by language
 												</Text>
@@ -1754,7 +1782,11 @@ function App() {
 											<Heading level={2}>
 												Libraries
 											</Heading>
-											<Text variant="text-sm/normal" color="text-subtle" tag="p">
+											<Text
+												variant="text-sm/normal"
+												color="text-subtle"
+												tag="p"
+											>
 												Implementation state for this
 												feature
 											</Text>
@@ -1881,18 +1913,24 @@ function App() {
 																</div>
 															</TableCell>
 															<TableCell>
-																<Badge
-																	type={{
-																		text: library.status,
-																	}}
+																<Chip
+																	text={
+																		library.status
+																	}
 																	variant={
 																		library.status ===
 																		"Released"
-																			? "success"
+																			? "greenLight"
 																			: library.status ===
 																				  "In Progress"
-																				? "warning"
-																				: "secondary"
+																				? "orangeLight"
+																				: library.status ===
+																					  "In Review"
+																					? "blurpleLight"
+																					: library.status ===
+																						  "Ready For Release"
+																						? "orangeLight"
+																						: "grayMedium"
 																	}
 																/>
 															</TableCell>
@@ -2008,7 +2046,7 @@ function App() {
 					title={
 						<span className="audit-modal-title">
 							<AuditLogIcon />
-							Implementation history
+							Audit Log
 						</span>
 					}
 					subtitle={auditLibrary?.name ?? ""}
@@ -2016,7 +2054,14 @@ function App() {
 				<ModalBody>
 					<div className="audit-list" aria-live="polite">
 						{auditLoading ? (
-							<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted">Loading history…</Text>
+							<Text
+								variant="text-sm/normal"
+								color="text-subtle"
+								tag="p"
+								className="muted"
+							>
+								Loading history…
+							</Text>
 						) : auditEntries.length ? (
 							auditEntries.map((entry, index) => (
 								<article
@@ -2085,7 +2130,11 @@ function App() {
 											</span>
 										</button>
 									) : (
-										<Text variant="text-sm/normal" color="text-subtle" tag="p">
+										<Text
+											variant="text-sm/normal"
+											color="text-subtle"
+											tag="p"
+										>
 											{entry.actorName ||
 												(entry.source === "github"
 													? "GitHub automation"
@@ -2105,7 +2154,12 @@ function App() {
 								</article>
 							))
 						) : (
-							<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted">
+							<Text
+								variant="text-sm/normal"
+								color="text-subtle"
+								tag="p"
+								className="muted"
+							>
 								No changes have been recorded for this
 								implementation yet.
 							</Text>
@@ -2132,60 +2186,51 @@ function App() {
 						>
 							<Text
 								variant="text-md/medium"
-								tag="div"
+								tag="label"
+								className="tracking-status-field"
 							>
 								Tracking status
-							</Text>
-							<Text
-				variant="text-sm/normal"
-								color="text-subtle"
-								tag="p"
-							>
-								Choose Auto to follow a pull request, or select a manual status.
-							</Text>
-							<Select
-								label="Tracking status"
-								fullWidth
-								value={
-									editTrackingMode === "auto"
-										? "auto"
-										: editManualStatus
-								}
-								onChange={(value: string) => {
-									if (value === "auto") {
-										setEditTrackingMode("auto");
-									} else {
-										setEditTrackingMode("manual");
-										setEditManualStatus(value);
+								<Text
+									variant="text-sm/normal"
+									color="text-subtle"
+									tag="span"
+									className="mana-field-description"
+								>
+									Choose Auto to follow a pull request, or
+									select a manual status.
+								</Text>
+								<Select
+									label="Tracking status"
+									fullWidth
+									value={
+										editTrackingMode === "auto"
+											? "auto"
+											: editManualStatus
 									}
-								}}
-								options={[
-									{
-										value: "auto",
-										label: "Auto",
-										description:
-											"Follow the linked GitHub pull request.",
-									},
-									...statuses.map((status) => ({
-										value: status,
-										label: status,
-									})),
-								]}
-								required={true}
-							/>
-							<TextInput
-								label={
-									editTrackingMode === "auto"
-										? "GitHub pull request URL"
-										: "GitHub pull request URL (optional)"
-								}
-								type="url"
-								value={editPullRequestUrl}
-								onChange={setEditPullRequestUrl}
-								placeholder="https://github.com/owner/repository/pull/123"
-								required={editTrackingMode === "auto"}
-								clearable={true}
-							/>
+									onChange={(value: string) => {
+										if (value === "auto") {
+											setEditTrackingMode("auto");
+										} else {
+											setEditTrackingMode("manual");
+											setEditManualStatus(value);
+										}
+									}}
+									options={[
+										{
+											value: "auto",
+											label: "Auto",
+											description:
+												"Follow the linked GitHub pull request.",
+										},
+										...statuses.map((status) => ({
+											value: status,
+											label: status,
+										})),
+									]}
+									required={true}
+								/>
+							</Text>
+
 							{editTrackingMode === "manual" &&
 								editManualStatus === "Released" && (
 									<TextInput
@@ -2214,6 +2259,27 @@ function App() {
 										clearable={true}
 									/>
 								)}
+
+							<Text
+								variant="text-md/medium"
+								tag="label"
+								htmlFor="edit-pull-request-url"
+								className="tracking-status-field"
+							>
+								GitHub pull request URL
+								{editTrackingMode === "auto"
+									? " *"
+									: " (optional)"}
+							</Text>
+							<TextInput
+								id="edit-pull-request-url"
+								type="url"
+								value={editPullRequestUrl}
+								onChange={setEditPullRequestUrl}
+								placeholder="https://github.com/owner/repository/pull/123"
+								required={editTrackingMode === "auto"}
+								clearable={true}
+							/>
 							{editTrackingMode === "manual" && (
 								<TextInput
 									label="Commit URL (optional)"
@@ -2310,26 +2376,16 @@ function App() {
 							</form>
 						</section>
 						<section>
-							<div className="admin-list-heading">
-								<div>
+								<Text variant="display-sm" className="admin-list-tools">
 									<Heading level={3}>Tracker access</Heading>
-									<Text variant="text-sm/normal" color="text-subtle" tag="p">
-										Enable or disable trackers, and control
-										which enabled trackers appear to the
-										public.
-									</Text>
-								</div>
-								<div className="admin-list-tools">
-									<input
-										className="admin-feature-search"
-										type="search"
-										value={adminFeatureSearch}
+									<SearchBar
+										query={adminFeatureSearch}
 										placeholder="Search features"
 										aria-label="Search feature access settings"
-										onChange={(event) =>
-											setAdminFeatureSearch(
-												event.currentTarget.value,
-											)
+										size="md"
+										className="admin-feature-search"
+										onChange={(query) =>
+											setAdminFeatureSearch(query)
 										}
 									/>
 									<Button
@@ -2341,8 +2397,7 @@ function App() {
 											void loadFeatureVisibility()
 										}
 									/>
-								</div>
-							</div>
+								</Text>
 							<div className="publication-list">
 								{visibleAdminFeatures.map((feature) => (
 									<div
@@ -2485,7 +2540,12 @@ function App() {
 									</div>
 								))}
 								{visibleAdminFeatures.length === 0 && (
-										<Text variant="text-sm/normal" color="text-subtle" tag="p" className="muted">
+									<Text
+										variant="text-sm/normal"
+										color="text-subtle"
+										tag="p"
+										className="muted"
+									>
 										{publicationLoading
 											? "Loading features…"
 											: featureVisibility.length
@@ -2501,7 +2561,11 @@ function App() {
 									<Heading level={3}>
 										Import existing tracker data
 									</Heading>
-									<Text variant="text-sm/normal" color="text-subtle" tag="p">
+									<Text
+										variant="text-sm/normal"
+										color="text-subtle"
+										tag="p"
+									>
 										This one-time import copies the
 										configured Notion pages into PostgreSQL.
 										It only runs while the database is empty
@@ -2519,7 +2583,7 @@ function App() {
 							)}
 						{adminStatus && (
 							<Text
-				variant="text-sm/normal"
+								variant="text-sm/normal"
 								color="text-subtle"
 								tag="p"
 								className="admin-status"

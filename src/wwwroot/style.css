@@ -1044,6 +1044,12 @@ button {
 	padding: 2px;
 }
 
+.tracking-status-field {
+	display: grid;
+	gap: 6px;
+	width: 100%;
+}
+
 .manage-content {
 	display: grid;
 	gap: 22px;
@@ -1076,21 +1082,15 @@ button {
 
 .admin-list-tools {
 	display: flex;
-	flex: 0 1 420px;
+	flex: 1 1 200px;
 	align-items: center;
-	justify-content: flex-end;
+	justify-content: flex-start;
 	gap: 8px;
 }
 
 .admin-feature-search {
 	width: min(100%, 300px);
-	min-width: 130px;
-	border: 1px solid var(--border-subtle, rgba(255, 255, 255, .12));
-	border-radius: 6px;
-	padding: 8px 10px;
-	background: var(--background-base-lowest, #1e1f22);
-	color: var(--text-default, #dbdee1);
-	font: inherit;
+	min-width: 60px;
 }
 
 .admin-list-heading p {
