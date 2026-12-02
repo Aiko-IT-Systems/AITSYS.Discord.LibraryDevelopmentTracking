@@ -369,10 +369,10 @@ export function TrackerAdminModal({
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
-		featureEditCommitUrls,
-		setFeatureEditCommitUrls,
-		featureEditPullRequestUrls,
-		setFeatureEditPullRequestUrls,
+		featureEditCommitUrl,
+		setFeatureEditCommitUrl,
+		featureEditPullRequestUrl,
+		setFeatureEditPullRequestUrl,
 		featureEditAnnouncementUrl,
 		setFeatureEditAnnouncementUrl,
 		featureEditMedia,
@@ -420,21 +420,17 @@ export function TrackerAdminModal({
 						setFeatureEditDate(formatDateOnly(date))
 					}
 				/>
-				<TextArea
-					label="Implementation commits (one GitHub commit URL per line)"
-					rows={3}
-					maxLength={5000}
-					value={featureEditCommitUrls}
-					description="Commits that demonstrate or preview the implementation."
-					onChange={setFeatureEditCommitUrls}
+				<TextInput
+					label="Implementation commit URL (optional)"
+					maxLength={500}
+					value={featureEditCommitUrl}
+					onChange={setFeatureEditCommitUrl}
 				/>
-				<TextArea
-					label="Implementation pull requests (one GitHub PR URL per line)"
-					rows={3}
-					maxLength={5000}
-					value={featureEditPullRequestUrls}
-					description="Pull requests related to the implementation."
-					onChange={setFeatureEditPullRequestUrls}
+				<TextInput
+					label="Implementation pull request URL (optional)"
+					maxLength={500}
+					value={featureEditPullRequestUrl}
+					onChange={setFeatureEditPullRequestUrl}
 				/>
 				<TextInput
 					label="Original Discord announcement or channel URL"
@@ -968,94 +964,57 @@ export function AuditLogModal({
 							Loading history…
 						</Text>
 					) : entries.length ? (
-						entries.map((entry, index) => (
-							<article
-								className="audit-entry"
-								key={`${entry.occurredAt}-${index}`}
-							>
-								<div className="audit-entry-heading">
-									<Text variant="text-md/medium" color="text-default" tag="strong">
-										{entry.summary}
-									</Text>
+						entries.map((entry, index) => {
+							const actorName = entry.actorName || (entry.source === "github" ? "GitHub automation" : "System");
+							const hasValues = Boolean(entry.previousValue || entry.newValue);
+							const rowContent = (
+								<div className="audit-entry-copy">
+									<div className="audit-entry-line">
+										<Text variant="text-md/medium" color="text-default" tag="strong">{actorName}</Text>
+										<Text variant="text-md/normal" color="text-subtle" tag="span">{entry.summary}</Text>
+									</div>
 									<Text variant="text-sm/normal" color="text-subtle" tag="span">
-										<time dateTime={entry.occurredAt}>
-											{new Intl.DateTimeFormat(undefined, {
-												dateStyle: "medium",
-												timeStyle: "short",
-											}).format(new Date(entry.occurredAt))}
-										</time>
+										<time dateTime={entry.occurredAt}>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.occurredAt))}</time>
 									</Text>
 								</div>
-								{entry.actorDiscordUserId ? (
-									<button
-										className="audit-actor"
-										type="button"
-										aria-label={`Open ${entry.actorName || `Discord user ${entry.actorDiscordUserId}`} profile`}
-										onClick={(event) => {
-											const bounds =
-												event.currentTarget.getBoundingClientRect();
-											void openActivityUserPopout(
-												entry.actorDiscordUserId!,
-												Math.round(
-													bounds.left +
-														bounds.width / 2,
-												),
-												Math.round(bounds.bottom),
-											).catch((cause) =>
-												onError(
-													cause,
-													"Couldn't open this Discord profile",
-												),
-											);
-										}}
-									>
-										{entry.actorAvatarUrl ? (
-											<img
-												src={entry.actorAvatarUrl}
-												alt=""
-												className="audit-actor-avatar"
-											/>
-										) : (
-											<span
-												className="audit-actor-avatar-fallback"
-												aria-hidden="true"
-											>
-												{(entry.actorName || "?")
-													.slice(0, 1)
-													.toUpperCase()}
-											</span>
-										)}
-										<span>
-											{entry.actorName ||
-												`Discord user ${entry.actorDiscordUserId}`}
-										</span>
-										<span className="audit-actor-hint">
-											View profile ↗
-										</span>
-									</button>
-								) : (
-									<Text
-										variant="text-sm/normal"
-										color="text-subtle"
-										tag="p"
-									>
-										{entry.actorName ||
-											(entry.source === "github"
-												? "GitHub automation"
-												: "System")}
-									</Text>
-								)}
-								{(entry.previousValue || entry.newValue) && (
-									<div className="audit-values">
-										<Text variant="text-sm/normal" color="text-default" tag="span">
-											{entry.previousValue || "—"}
-										</Text>
-										<span aria-hidden="true">→</span>
-										<Text variant="text-sm/normal" color="text-default" tag="span">{entry.newValue || "—"}</Text>
-									</div>
-								)}
-							</article>
-						))
+							);
+							return (
+								<article className="audit-entry" key={`${entry.occurredAt}-${index}`}>
+									{entry.actorDiscordUserId ? (
+										<button
+											className="audit-actor"
+											type="button"
+											aria-label={`Open ${actorName} Discord profile`}
+											title={`Open ${actorName} Discord profile`}
+											onClick={(event) => {
+												const bounds = event.currentTarget.getBoundingClientRect();
+												void openActivityUserPopout(entry.actorDiscordUserId!, Math.round(bounds.left + bounds.width / 2), Math.round(bounds.bottom))
+													.catch((cause) => onError(cause, "Couldn't open this Discord profile"));
+											}}
+										>
+											{entry.actorAvatarUrl ? <img src={entry.actorAvatarUrl} alt="" className="audit-actor-avatar" /> : <span className="audit-actor-avatar-fallback" aria-hidden="true">{actorName.slice(0, 1).toUpperCase()}</span>}
+										</button>
+									) : (
+										<span className="audit-source-icon" aria-hidden="true"><AuditLogIcon size={16} /></span>
+									)}
+									{hasValues ? (
+										<details className="audit-entry-details">
+											<summary className="audit-entry-summary">
+												{rowContent}
+												<svg className="audit-entry-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+											</summary>
+											<div className="audit-values">
+												<span>{entry.previousValue || "—"}</span>
+												<span aria-hidden="true">→</span>
+												<span>{entry.newValue || "—"}</span>
+											</div>
+										</details>
+									) : (
+										<div className="audit-entry-summary">{rowContent}</div>
+									)}
+								</article>
+							);
+						})
 					) : (
 						<Text
 							variant="text-sm/normal"

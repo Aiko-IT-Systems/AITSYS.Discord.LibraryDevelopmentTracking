@@ -44,8 +44,8 @@ export function useFeatureAdmin({
 	const [featureEditDate, setFeatureEditDate] = useState("");
 	const [featureEditIsActive, setFeatureEditIsActive] = useState(false);
 	const [featureEditIsPublic, setFeatureEditIsPublic] = useState(false);
-	const [featureEditCommitUrls, setFeatureEditCommitUrls] = useState("");
-	const [featureEditPullRequestUrls, setFeatureEditPullRequestUrls] = useState("");
+	const [featureEditCommitUrl, setFeatureEditCommitUrl] = useState("");
+	const [featureEditPullRequestUrl, setFeatureEditPullRequestUrl] = useState("");
 	const [featureEditAnnouncementUrl, setFeatureEditAnnouncementUrl] = useState("");
 	const [featureEditMedia, setFeatureEditMedia] = useState<FeatureMedia[]>([]);
 	const [featureEditPendingFiles, setFeatureEditPendingFiles] = useState<PendingFeatureMedia[]>([]);
@@ -84,8 +84,8 @@ export function useFeatureAdmin({
 		setFeatureEditDate(feature.discordReleaseDate ?? "");
 		setFeatureEditIsActive(feature.isActive);
 		setFeatureEditIsPublic(feature.isPublic);
-		setFeatureEditCommitUrls(feature.references.filter((reference) => reference.kind === "ImplementationCommit").map((reference) => reference.url).join("\n"));
-		setFeatureEditPullRequestUrls(feature.references.filter((reference) => reference.kind === "ImplementationPullRequest").map((reference) => reference.url).join("\n"));
+		setFeatureEditCommitUrl(feature.references.find((reference) => reference.kind === "ImplementationCommit")?.url ?? "");
+		setFeatureEditPullRequestUrl(feature.references.find((reference) => reference.kind === "ImplementationPullRequest")?.url ?? "");
 		setFeatureEditAnnouncementUrl(feature.references.find((reference) => reference.kind === "Announcement")?.url ?? "");
 		setFeatureEditMedia(feature.media);
 		setFeatureEditPendingFiles([]);
@@ -100,8 +100,8 @@ export function useFeatureAdmin({
 		setFeatureEditDate("");
 		setFeatureEditIsActive(false);
 		setFeatureEditIsPublic(false);
-		setFeatureEditCommitUrls("");
-		setFeatureEditPullRequestUrls("");
+		setFeatureEditCommitUrl("");
+		setFeatureEditPullRequestUrl("");
 		setFeatureEditAnnouncementUrl("");
 		setFeatureEditMedia([]);
 		setFeatureEditPendingFiles([]);
@@ -115,8 +115,8 @@ export function useFeatureAdmin({
 		let metadataSaved = false;
 		try {
 			const references: FeatureReference[] = [
-				...featureEditCommitUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean).map((url) => ({ kind: "ImplementationCommit" as const, url })),
-				...featureEditPullRequestUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean).map((url) => ({ kind: "ImplementationPullRequest" as const, url })),
+				...(featureEditCommitUrl.trim() ? [{ kind: "ImplementationCommit" as const, url: featureEditCommitUrl.trim() }] : []),
+				...(featureEditPullRequestUrl.trim() ? [{ kind: "ImplementationPullRequest" as const, url: featureEditPullRequestUrl.trim() }] : []),
 				...(featureEditAnnouncementUrl.trim() ? [{ kind: "Announcement" as const, url: featureEditAnnouncementUrl.trim() }] : []),
 			];
 			const payload = {
@@ -202,8 +202,14 @@ export function useFeatureAdmin({
 
 	function addFeatureEditFiles(files: FileList | null) {
 		if (!files) return;
+		const selectedFiles = Array.from(files);
 		const available = Math.max(0, 8 - featureEditMedia.length + featureEditRemovedMediaIds.length - featureEditPendingFiles.length);
-		setFeatureEditPendingFiles((current) => [...current, ...Array.from(files).slice(0, available).map((file) => ({ id: crypto.randomUUID(), file, description: file.name.replace(/\.[^.]+$/, "").slice(0, 300) || "Feature media" }))]);
+		const pendingFiles = selectedFiles.slice(0, available).map((file) => ({
+			id: crypto.randomUUID(),
+			file,
+			description: file.name.replace(/\.[^.]+$/, "").slice(0, 300) || "Feature media",
+		}));
+		setFeatureEditPendingFiles((current) => [...current, ...pendingFiles]);
 	}
 
 	function updatePendingFeatureMediaDescription(id: string, description: string) {
@@ -245,10 +251,10 @@ export function useFeatureAdmin({
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
-		featureEditCommitUrls,
-		setFeatureEditCommitUrls,
-		featureEditPullRequestUrls,
-		setFeatureEditPullRequestUrls,
+		featureEditCommitUrl,
+		setFeatureEditCommitUrl,
+		featureEditPullRequestUrl,
+		setFeatureEditPullRequestUrl,
 		featureEditAnnouncementUrl,
 		setFeatureEditAnnouncementUrl,
 		featureEditMedia,

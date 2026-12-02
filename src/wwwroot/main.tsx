@@ -866,7 +866,6 @@ function App() {
 							<>
 								<header className="page-header">
 									<div className="page-title">
-						<img className="tracker-feature-icon" src="/discord.png" alt="" />
 										<div>
 											<Heading level={1}>
 												{currentTracker.title}
