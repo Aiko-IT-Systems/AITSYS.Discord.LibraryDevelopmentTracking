@@ -399,8 +399,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (content.Length is < 1 || content.Length > maxSize)
 			throw new ArgumentException($"This media file must be {maxSize / (1024 * 1024)} MB or smaller.", nameof(content));
 		var feature = await this._db.Features.Include(item => item.Media)
-			.FirstOrDefaultAsync(item => item.Id == featureId && item.IsActive, cancellationToken)
-			?? throw new KeyNotFoundException("The active tracker was not found.");
+			.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+			?? throw new KeyNotFoundException("The tracker was not found.");
 		if (feature.Media.Count >= 8)
 			throw new ArgumentException("A tracker can have up to eight gallery items.", nameof(featureId));
 
@@ -434,14 +434,14 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			?? throw new KeyNotFoundException("The tracker media item was not found.");
 		this._db.FeatureMedia.Remove(media);
 		await this.SaveChangesAsync(cancellationToken);
-		await this._imageStore.DeleteAsync(media.StorageKey);
 		await this.InvalidateFeatureAsync(media.Feature.Key, media.Feature.Id, cancellationToken);
+		await this._imageStore.DeleteAsync(media.StorageKey);
 	}
 
 	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default)
 	{
 		var media = await this._db.FeatureMedia.AsNoTracking()
-			.Where(item => item.Id == mediaId && item.FeatureId == featureId && item.Feature.IsActive && (includeUnpublished || item.Feature.IsPublic))
+			.Where(item => item.Id == mediaId && item.FeatureId == featureId && (includeUnpublished || item.Feature.IsActive && item.Feature.IsPublic))
 			.Select(item => new { item.StorageKey, item.ContentType })
 			.FirstOrDefaultAsync(cancellationToken);
 		if (media is null)

@@ -15,9 +15,18 @@ public sealed class FeatureMediaStore
 		Directory.CreateDirectory(this._root);
 		var storageKey = $"{Guid.NewGuid():N}{extension}";
 		var path = Path.Combine(this._root, storageKey);
-		await using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-		await destination.WriteAsync(content, cancellationToken);
-		return storageKey;
+		try
+		{
+			await using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+			await destination.WriteAsync(content, cancellationToken);
+			return storageKey;
+		}
+		catch
+		{
+			if (File.Exists(path))
+				File.Delete(path);
+			throw;
+		}
 	}
 
 	public string? GetPath(string storageKey)
