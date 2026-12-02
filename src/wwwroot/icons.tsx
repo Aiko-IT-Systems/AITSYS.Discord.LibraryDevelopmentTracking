@@ -1,5 +1,4 @@
-import { ExternalLinkIcon, type IconComponent } from "@discord/mana";
-import { Ref } from "react";
+import type { IconComponent } from "@discord/mana";
 export const languageIconUrls: Record<string, string> = {
 	c: "https://cdn.discordapp.com/emojis/1403420439388094575.webp?size=32",
 	"c++": "https://cdn.discordapp.com/emojis/1403420442244546732.webp?size=32",
@@ -25,7 +24,6 @@ export const languageImageIcons = Object.fromEntries(
 		(({ size = 20, className }) => (
 			<span className={className} aria-hidden="true">
 				<img src={src} width={size} height={size} alt="" />
-				<ExternalLinkIcon size={16} />
 			</span>
 		)) as IconComponent,
 	]),
@@ -36,8 +34,9 @@ export const RepositoryLinkIcon: IconComponent = ({ size = 20, className }) => (
 		<span
 			className="library-language-icon-placeholder"
 			style={{ width: size, height: size }}
-		/>
-		<ExternalLinkIcon size={16} />
+		>
+			&lt;/&gt;
+		</span>
 	</span>
 );
 export function getLanguageIcon(language: string): IconComponent {

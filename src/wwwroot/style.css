@@ -121,12 +121,12 @@ button {
 	gap: 8px;
 }
 
-.sidebar-tools > button {
+.sidebar-tools>button {
 	width: 40px;
 	height: 40px;
 }
 
-.inbox-action > button {
+.inbox-action>button {
 	width: 40px;
 	height: 40px;
 }
@@ -408,14 +408,20 @@ button {
 	font-size: 13px;
 }
 
+.libraries-panel .library-name-column {
+	width: 260px;
+	min-width: 220px;
+	max-width: 300px;
+}
+
 .libraries-panel .implementation-column {
 	width: 172px;
 	min-width: 172px;
 }
 
 .libraries-panel .actions-column {
-	width: 152px;
-	min-width: 152px;
+	width: 196px;
+	min-width: 196px;
 }
 
 .audit-modal-title {
@@ -447,46 +453,92 @@ button {
 	display: flex;
 	min-width: 140px;
 	align-items: center;
-	gap: 7px;
+	gap: 8px;
 }
 
 .library-repository-link {
 	flex: 0 0 auto;
-	max-width: 100%;
 }
 
-.library-repository-link .mana-button-children {
-	display: grid;
-	width: 100%;
-	grid-template-columns: 20px minmax(0, 1fr) 16px;
-	align-items: center;
-	gap: 8px;
+.library-language-icon {
+	display: inline-grid;
+	width: 20px;
+	height: 20px;
+	flex: 0 0 20px;
+	place-items: center;
 }
 
-.library-repository-link .mana-button-icon {
-	display: contents;
-}
-
-.library-repository-link .mana-button-icon > img,
-.library-repository-link .library-language-icon-placeholder {
-	grid-column: 1;
-	grid-row: 1;
-}
-
-.library-repository-link .library-language-icon-placeholder {
+.library-language-icon img {
 	display: block;
+	width: 20px;
+	height: 20px;
+	object-fit: contain;
 }
 
-.library-repository-link .mana-button-icon > svg {
-	grid-column: 3;
-	grid-row: 1;
+.library-language-icon-placeholder {
+	display: grid;
+	place-items: center;
+	border-radius: 4px;
+	background: var(--background-modifier-accent, #4e5058);
+	color: var(--text-normal, #dbdee1);
+	font: 700 8px/1 monospace;
 }
 
-.library-repository-link .mana-button-text {
-	grid-column: 2;
-	grid-row: 1;
+.library-cell strong {
 	min-width: 0;
-	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+.implementation-link-anchor {
+	display: flex;
+	width: 100%;
+	min-width: 124px;
+	min-height: 40px;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 16px;
+	overflow: hidden;
+	border: 1px solid var(--control-secondary-border-default, transparent);
+	border-radius: var(--radius-sm, 4px);
+	background-color: var(--control-secondary-background-default, #4e5058);
+	color: var(--control-secondary-text-default, #dbdee1);
+	text-decoration: none;
+	transition:
+		background-color 50ms ease-in,
+		color 50ms ease-in,
+		border-color 50ms ease-in;
+}
+
+.implementation-link-anchor:hover {
+	border-color: var(--control-secondary-border-hover, transparent);
+	background-color: var(--control-secondary-background-hover, #686d73);
+	color: var(--control-secondary-text-hover, #fff);
+	text-decoration: none;
+}
+
+.implementation-link-anchor:active {
+	border-color: var(--control-secondary-border-active, transparent);
+	background-color: var(--control-secondary-background-active, #3f4147);
+	color: var(--control-secondary-text-active, #fff);
+}
+
+.implementation-link-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.implementation-link-anchor>svg {
+	width: 20px;
+	height: 20px;
+	flex: 0 0 auto;
+}
+
+.note-trigger-anchor {
+	display: inline-flex;
+	flex: 0 0 auto;
 }
 
 .version-cell {
@@ -509,35 +561,6 @@ button {
 .release-history-trigger:focus-visible {
 	color: var(--text-link, #00a8fc);
 	text-decoration: underline;
-}
-
-.library-repository-link.targeted {
-	border-radius: 3px;
-	background: var(--background-modifier-selected, rgba(88, 101, 242, .24));
-	box-shadow: 0 0 0 4px var(--background-modifier-selected, rgba(88, 101, 242, .24));
-}
-
-.note-trigger {
-	display: inline-grid;
-	width: 20px;
-	height: 20px;
-	flex: 0 0 auto;
-	place-items: center;
-	border: 1px solid var(--border-normal, rgba(255, 255, 255, .18));
-	border-radius: 50%;
-	padding: 0;
-	background: transparent;
-	color: var(--text-muted, #b5bac1);
-	font-size: 12px;
-	font-weight: 700;
-	line-height: 1;
-	cursor: pointer;
-}
-
-.note-trigger:hover,
-.note-trigger:focus-visible {
-	border-color: var(--text-link, #00a8fc);
-	color: var(--text-link, #00a8fc);
 }
 
 .note-popover-body {
@@ -820,12 +843,6 @@ button {
 	display: grid;
 	width: min(430px, calc(100vw - 32px));
 	gap: 14px;
-	margin: auto;
-	padding: 28px;
-	border: 1px solid var(--border-subtle, rgba(255, 255, 255, .1));
-	border-radius: 14px;
-	background: var(--background-base-lower, #2b2d31);
-	box-shadow: 0 16px 50px rgba(0, 0, 0, .25);
 }
 
 .activity-shell:has(.auth-card) {
@@ -833,20 +850,11 @@ button {
 	justify-content: center;
 }
 
-.auth-card h1 {
-	margin: 0;
-	color: var(--text-strong, #fff);
-	font-size: 21px;
-}
-
-.auth-card p {
-	margin: 0;
-	color: var(--text-muted, #b5bac1);
-}
-
-.auth-detail {
-	overflow-wrap: anywhere;
-	font-size: 12px;
+.auth-card-header {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 12px;
 }
 
 .auth-card-error {
@@ -1001,7 +1009,7 @@ button {
 	background: currentColor;
 }
 
-.feature-access-summary > .mana-button {
+.feature-access-summary>.mana-button {
 	flex: 0 0 auto;
 }
 
@@ -1069,7 +1077,8 @@ button {
 
 .library-action-group {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
+	align-items: center;
 	gap: 6px;
 }
 
@@ -1176,7 +1185,8 @@ button {
 	border-color: currentColor;
 }
 
-.self-actor:focus-visible, .audit-actor:focus-visible {
+.self-actor:focus-visible,
+.audit-actor:focus-visible {
 	outline: 2px solid var(--text-link, #00a8fc);
 	outline-offset: 2px;
 }
@@ -1297,7 +1307,7 @@ button {
 		min-width: 0;
 	}
 
-	.libraries-panel > .surface-heading {
+	.libraries-panel>.surface-heading {
 		align-items: stretch;
 		flex-direction: column;
 		gap: 12px;
@@ -1316,12 +1326,12 @@ button {
 		gap: 2px;
 	}
 
-	.sidebar-tools > button {
+	.sidebar-tools>button {
 		width: 32px;
 		height: 32px;
 	}
 
-	.inbox-action > button {
+	.inbox-action>button {
 		width: 32px;
 		height: 32px;
 	}

@@ -4,6 +4,7 @@ import {
 	Button,
 	Chip,
 	DatePicker,
+	ExternalLinkIcon,
 	Form,
 	Heading,
 	IconButton,
@@ -27,12 +28,9 @@ import {
 	TextInput,
 } from "@discord/mana";
 import { openActivityLink, openActivityUserPopout } from "./auth";
-import type {
-	FeatureAdminController,
-	LibraryEditorController,
-} from "./hooks";
+import type { FeatureAdminController, LibraryEditorController } from "./hooks";
 import {
-	ImplementationLinkButton,
+	ImplementationLink,
 	LibraryNotes,
 	formatDateOnly,
 	isGitHubRepositoryUrl,
@@ -79,19 +77,29 @@ export function LibrariesTable({
 				.filter(
 					(library) =>
 						!libraryQuery ||
-						library.name.toLocaleLowerCase().includes(libraryQuery) ||
-						library.language.toLocaleLowerCase().includes(libraryQuery),
+						library.name
+							.toLocaleLowerCase()
+							.includes(libraryQuery) ||
+						library.language
+							.toLocaleLowerCase()
+							.includes(libraryQuery),
 				)
 				.sort((a, b) => {
 					let comparison: number;
 					switch (librarySort) {
 						case "name-ascending":
 						case "name-descending":
-							comparison = librarySortCollator.compare(a.name, b.name);
+							comparison = librarySortCollator.compare(
+								a.name,
+								b.name,
+							);
 							break;
 						case "language-ascending":
 						case "language-descending":
-							comparison = librarySortCollator.compare(a.language, b.language);
+							comparison = librarySortCollator.compare(
+								a.language,
+								b.language,
+							);
 							break;
 						case "status-ascending":
 						case "status-descending": {
@@ -112,249 +120,197 @@ export function LibrariesTable({
 				}),
 		[tracker.libraries, libraryQuery, librarySort],
 	);
-	const repositoryButtonNameLength = Math.max(
-		0,
-		...tracker.libraries
-			.filter(
-				(library) =>
-					library.repositoryUrl &&
-					isGitHubRepositoryUrl(library.repositoryUrl),
-			)
-			.map((library) => Array.from(library.name).length),
-	);
-	const repositoryButtonWidth =
-		"calc(" + repositoryButtonNameLength + "ch + 72px)";
-
 	return (
-								<section className="surface libraries-panel">
-									<header className="surface-heading">
-										<div>
-											<Heading level={2}>
-												Libraries
-											</Heading>
-											<Text
-												variant="text-sm/normal"
-												color="text-subtle"
-												tag="p"
-											>
-												Implementation state for this
-												feature
-											</Text>
-										</div>
-										<div className="library-table-controls">
-											<SearchBar
-												className="library-search"
-												query={librarySearch}
-												onChange={setLibrarySearch}
-												onClear={() => setLibrarySearch("")}
-												placeholder="Search libraries"
-												aria-label="Search libraries"
-												size="md"
-											/>
-											<Button
-												ref={librarySortButtonRef}
-												className="library-sort-trigger"
-												variant="secondary"
-												text="Sort"
-												icon={LibrarySortIcon}
-												aria-label="Sort libraries"
-												aria-haspopup="dialog"
-												aria-expanded={
-													librarySortMenuOpen
-												}
-												onClick={() =>
-													setLibrarySortMenuOpen(
-														(open) => !open,
-													)
-												}
-											/>
-											<BasePopover
-												targetElementRef={
-													librarySortButtonRef
-												}
-												shouldShow={librarySortMenuOpen}
-												onRequestClose={() =>
-													setLibrarySortMenuOpen(
-														false,
-													)
-												}
-												position="bottom"
-												align="end"
-												hideCaret
-												aria-label="Sort libraries"
-												className="library-sort-popover"
-											>
-												<RadioGroup
-													label="Sort by"
-													options={librarySortOptions}
-													value={librarySort}
-													onChange={(value) =>
-														setLibrarySort(
-															value as LibrarySortOption,
-														)
-													}
+		<section className="surface libraries-panel">
+			<header className="surface-heading">
+				<div>
+					<Heading level={2}>Libraries</Heading>
+					<Text variant="text-sm/normal" color="text-subtle" tag="p">
+						Implementation state for this feature
+					</Text>
+				</div>
+				<div className="library-table-controls">
+					<SearchBar
+						className="library-search"
+						query={librarySearch}
+						onChange={setLibrarySearch}
+						onClear={() => setLibrarySearch("")}
+						placeholder="Search libraries"
+						aria-label="Search libraries"
+						size="sm"
+					/>
+					<Button
+						ref={librarySortButtonRef}
+						className="library-sort-trigger"
+						variant="secondary"
+						text="Sort"
+						icon={LibrarySortIcon}
+						aria-label="Sort libraries"
+						aria-haspopup="dialog"
+						aria-expanded={librarySortMenuOpen}
+						onClick={() => setLibrarySortMenuOpen((open) => !open)}
+						size="sm"
+					/>
+					<BasePopover
+						targetElementRef={librarySortButtonRef}
+						shouldShow={librarySortMenuOpen}
+						onRequestClose={() => setLibrarySortMenuOpen(false)}
+						position="bottom"
+						align="end"
+						hideCaret
+						aria-label="Sort libraries"
+						className="library-sort-popover"
+					>
+						<RadioGroup
+							label="Sort by"
+							options={librarySortOptions}
+							value={librarySort}
+							onChange={(value) =>
+								setLibrarySort(value as LibrarySortOption)
+							}
+						/>
+					</BasePopover>
+				</div>
+			</header>
+			<div className="table-wrap">
+				<Table stickyHeader>
+					<TableHeader>
+						<TableRow>
+							<TableColumn className="library-name-column">
+								Library
+							</TableColumn>
+							<TableColumn>Status</TableColumn>
+							<TableColumn>Version</TableColumn>
+							<TableColumn className="implementation-column">
+								Implementation
+							</TableColumn>
+							<TableColumn className="actions-column">
+								Actions
+							</TableColumn>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{sortedLibraries.length === 0 ? (
+							<TableRow>
+								<TableCell colSpan={5}>
+									No libraries match this search.
+								</TableCell>
+							</TableRow>
+						) : (
+							sortedLibraries.map((library) => {
+								const LanguageIcon = getLanguageIcon(
+									library.language,
+								);
+								const repositoryUrl =
+									library.repositoryUrl &&
+									isGitHubRepositoryUrl(library.repositoryUrl)
+										? library.repositoryUrl
+										: null;
+								const canEdit = canEditLibrary(library);
+								return (
+									<TableRow key={library.name}>
+										<TableCell className="library-name-column">
+											<div className="library-cell">
+												<LanguageIcon
+													size={20}
+													className="library-language-icon"
 												/>
-											</BasePopover>
-										</div>
-									</header>
-									<div className="table-wrap">
-										<Table stickyHeader>
-											<TableHeader>
-												<TableRow>
-													<TableColumn>
-														Library
-													</TableColumn>
-													<TableColumn>
-														Status
-													</TableColumn>
-													<TableColumn>
-														Version
-													</TableColumn>
-													<TableColumn className="implementation-column">
-														Implementation
-													</TableColumn>
-													<TableColumn className="actions-column">
-														Actions
-													</TableColumn>
-												</TableRow>
-											</TableHeader>
-											<TableBody>
-												{sortedLibraries.length === 0 ? (
-													<TableRow>
-														<TableCell colSpan={5}>
-															No libraries match this search.
-														</TableCell>
-													</TableRow>
-												) : (
-													sortedLibraries.map(
-													(library) => (
-														<TableRow
-															key={library.name}
-														>
-															<TableCell>
-																<div className="library-cell">
-																	{library.repositoryUrl &&
-																	isGitHubRepositoryUrl(
-																		library.repositoryUrl,
-																	) ? (
-																		<Button
-																			className="library-repository-link"
-																			type="button"
-																			variant="secondary"
-																			size="md"
-																			aria-label={`Open ${library.name} GitHub repository`}
-																			style={{
-																				width: repositoryButtonWidth,
-																			}}
-																			icon={getLanguageIcon(
-																				library.language,
-																			)}
-																			iconPosition="start"
-																			text={
-																				library.name
-																			}
-																			onClick={() =>
-																				void openActivityLink(
-																					library.repositoryUrl!,
-																				)
-																			}
-																		/>
-																	) : (
-																		<strong>
-																			{
-																				library.name
-																			}
-																		</strong>
-																	)}
-																	{library.notes && (
-																		<LibraryNotes
-																			name={
-																				library.name
-																			}
-																			note={
-																				library.notes
-																			}
-																		/>
-																	)}
-																</div>
-															</TableCell>
-															<TableCell>
-																<Chip
-																	text={
-																		library.status
-																	}
-																	variant={
-																		library.status ===
-																		"Released"
-																			? "greenLight"
-																			: library.status ===
-																				  "In Progress"
-																				? "orangeLight"
-																				: library.status ===
-																					  "In Review"
-																					? "blurpleLight"
-																					: library.status ===
-																						  "Ready For Release"
-																						? "orangeLight"
-																						: "grayMedium"
-																	}
-																/>
-															</TableCell>
-															<TableCell>
-																<div className="version-cell">
-																	{library.version ||
-																		"—"}
-																</div>
-															</TableCell>
-															<TableCell className="implementation-column">
-																<ImplementationLinkButton
-																	library={
-																		library
-																	}
-																/>
-															</TableCell>
-															<TableCell className="actions-column">
-																{canEditLibrary(
-																	library,
-																) ? (
-																	<div className="library-action-group">
-																		<IconButton
-																			aria-label="Edit library"
-																			variant="secondary"
-																			icon={
-																				EditIcon
-																			}
-																			onClick={() =>
-																				onEditLibrary(
-																					library,
-																				)
-																			}
-																		/>
-																		<IconButton
-																			aria-label="View implementation history"
-																			variant="secondary"
-																			icon={
-																				AuditLogIcon
-																			}
-																			onClick={() =>
-																				void onOpenLibraryAudit(
-																					library,
-																				)
-																			}
-																		/>
-																	</div>
-																) : (
-																	"—"
-																)}
-															</TableCell>
-														</TableRow>
-													),
-													)
-												)}
-											</TableBody>
-										</Table>
-									</div>
-								</section>
+												<strong>{library.name}</strong>
+											</div>
+										</TableCell>
+										<TableCell>
+											<Chip
+												text={library.status}
+												variant={
+													library.status ===
+													"Released"
+														? "greenLight"
+														: library.status ===
+															  "In Progress"
+															? "orangeLight"
+															: library.status ===
+																  "In Review"
+																? "blurpleLight"
+																: library.status ===
+																	  "Ready For Release"
+																	? "orangeLight"
+																	: "grayMedium"
+												}
+											/>
+										</TableCell>
+										<TableCell>
+											<div className="version-cell">
+												{library.version || "—"}
+											</div>
+										</TableCell>
+										<TableCell className="implementation-column">
+											<ImplementationLink
+												library={library}
+											/>
+										</TableCell>
+										<TableCell className="actions-column">
+											<div className="library-action-group">
+												<IconButton
+													aria-label="Edit library"
+													title="Edit library"
+													variant="primary"
+													size="sm"
+													icon={EditIcon}
+													disabled={!canEdit}
+													onClick={() => {
+														if (canEdit)
+															onEditLibrary(
+																library,
+															);
+													}}
+												/>
+												<IconButton
+													aria-label="View implementation history"
+													title="View implementation history"
+													variant="secondary"
+													size="sm"
+													icon={AuditLogIcon}
+													disabled={!canEdit}
+													onClick={() => {
+														if (canEdit)
+															void onOpenLibraryAudit(
+																library,
+															);
+													}}
+												/>
+												<IconButton
+													className="library-repository-link"
+													aria-label={`Open ${library.name} GitHub repository`}
+													title={
+														repositoryUrl
+															? `Open ${library.name} GitHub repository`
+															: "No GitHub repository linked"
+													}
+													variant="secondary"
+													size="sm"
+													icon={ExternalLinkIcon}
+													disabled={!repositoryUrl}
+													onClick={() => {
+														if (repositoryUrl)
+															void openActivityLink(
+																repositoryUrl,
+															);
+													}}
+												/>
+												<LibraryNotes
+													name={library.name}
+													note={library.notes}
+												/>
+											</div>
+										</TableCell>
+									</TableRow>
+								);
+							})
+						)}
+					</TableBody>
+				</Table>
+			</div>
+		</section>
 	);
 }
 
@@ -444,7 +400,7 @@ export function TrackerAdminModal({
 					<Button
 						text="Cancel"
 						type="button"
-						size="md"
+						size="sm"
 						variant="secondary"
 						disabled={featureEditBusy}
 						onClick={cancelFeatureEdit}
@@ -453,7 +409,7 @@ export function TrackerAdminModal({
 						text={
 							featureEditIsNew ? "Create tracker" : "Save changes"
 						}
-						size="md"
+						size="sm"
 						type="submit"
 						loading={featureEditBusy}
 						disabled={!featureEditTitle.trim()}
@@ -464,187 +420,173 @@ export function TrackerAdminModal({
 	}
 
 	return (
-<Modal
-	open={open}
-	onClose={onClose}
-	size="lg"
-	className="manage-modal"
->
-	<ModalHeader
-		title="Tracker administration"
-		subtitle="Library Implementation Trackers"
-	/>
-	<ModalBody>
-		<div className="manage-content">
-			<section>
-				<div className="admin-list-heading">
-					<Heading level={3}>Tracker access</Heading>
-					<div className="admin-list-tools">
-						<SearchBar
-							query={adminFeatureSearch}
-							placeholder="Search features"
-							aria-label="Search feature access settings"
-							size="md"
-							className="admin-feature-search"
-							onChange={(query) =>
-								setAdminFeatureSearch(query)
-							}
-						/>
-						<IconButton
-							aria-label="Add new tracker"
-							aria-controls="new-tracker-draft"
-							aria-expanded={featureEditIsNew}
-							size="md"
-							title="Add new tracker"
-							icon={PlusIcon}
-							disabled={
-								featureEditBusy ||
-								featureEditIsNew ||
-								featureEditId !== null
-							}
-							onClick={beginFeatureCreate}
-						/>
-						<IconButton
-							aria-label="Refresh tracker list"
-							size="md"
-							icon={RefreshIcon}
-							title="Refresh tracker list"
-							variant="secondary"
-							loading={publicationLoading}
-							onClick={() =>
-								void loadFeatureVisibility()
-							}
-						/>
-					</div>
-				</div>
-				<div className="publication-list">
-					{featureEditIsNew && (
-						<div
-							id="new-tracker-draft"
-							className="publication-row"
-							data-active={featureEditIsActive}
-							data-draft="true"
-						>
-							<div className="publication-title">
-								<strong>
-									{featureEditTitle ||
-										"New tracker"}
-								</strong>
-								<span>
-									{featureEditDescription ||
-										(featureEditTitle
-											? "No description provided."
-											: "Unsaved draft")}
-								</span>
+		<Modal open={open} onClose={onClose} size="lg" className="manage-modal">
+			<ModalHeader
+				title="Tracker administration"
+				subtitle="Library Implementation Trackers"
+			/>
+			<ModalBody>
+				<div className="manage-content">
+					<section>
+						<div className="admin-list-heading">
+							<Heading level={3}>Tracker access</Heading>
+							<div className="admin-list-tools">
+								<SearchBar
+									query={adminFeatureSearch}
+									placeholder="Search features"
+									aria-label="Search feature access settings"
+									size="sm"
+									className="admin-feature-search"
+									onChange={(query) =>
+										setAdminFeatureSearch(query)
+									}
+								/>
+								<IconButton
+									aria-label="Add new tracker"
+									aria-controls="new-tracker-draft"
+									aria-expanded={featureEditIsNew}
+									size="sm"
+									title="Add new tracker"
+									icon={PlusIcon}
+									disabled={
+										featureEditBusy ||
+										featureEditIsNew ||
+										featureEditId !== null
+									}
+									onClick={beginFeatureCreate}
+								/>
+								<IconButton
+									aria-label="Refresh tracker list"
+									size="sm"
+									icon={RefreshIcon}
+									title="Refresh tracker list"
+									variant="secondary"
+									loading={publicationLoading}
+									onClick={() => void loadFeatureVisibility()}
+								/>
 							</div>
-							<div className="feature-access-summary">
-								{featureEditIsPublic && (
-									<Chip
-										text="Public"
-										icon={PublicFeatureIcon}
-										variant="grayDark"
-									/>
-								)}
-							</div>
-							{renderFeatureEditForm()}
 						</div>
+						<div className="publication-list">
+							{featureEditIsNew && (
+								<div
+									id="new-tracker-draft"
+									className="publication-row"
+									data-active={featureEditIsActive}
+									data-draft="true"
+								>
+									<div className="publication-title">
+										<strong>
+											{featureEditTitle || "New tracker"}
+										</strong>
+										<span>
+											{featureEditDescription ||
+												(featureEditTitle
+													? "No description provided."
+													: "Unsaved draft")}
+										</span>
+									</div>
+									<div className="feature-access-summary">
+										{featureEditIsPublic && (
+											<Chip
+												text="Public"
+												icon={PublicFeatureIcon}
+												variant="grayDark"
+											/>
+										)}
+									</div>
+									{renderFeatureEditForm()}
+								</div>
+							)}
+							{visibleAdminFeatures.map((feature) => {
+								const isEditing = featureEditId === feature.id;
+								const isActive = isEditing
+									? featureEditIsActive
+									: feature.isActive;
+								const isPublic = isEditing
+									? featureEditIsPublic
+									: feature.isPublic;
+								const title = isEditing
+									? featureEditTitle || feature.title
+									: feature.title;
+								const description = isEditing
+									? featureEditDescription
+									: (feature.description ?? "");
+								return (
+									<div
+										className="publication-row"
+										data-active={isActive}
+										key={feature.id}
+									>
+										<div className="publication-title">
+											<strong>{title}</strong>
+											<span>
+												{description ||
+													"No description provided."}
+											</span>
+										</div>
+										<div className="feature-access-summary">
+											{isPublic && (
+												<Chip
+													text="Public"
+													icon={PublicFeatureIcon}
+													variant="grayDark"
+												/>
+											)}
+											<IconButton
+												aria-label={`Edit ${feature.title}`}
+												title={`Edit ${feature.title}`}
+												size="sm"
+												variant="secondary"
+												icon={EditIcon}
+												disabled={
+													featureEditBusy ||
+													(featureEditId !== null &&
+														!isEditing) ||
+													featureEditIsNew
+												}
+												onClick={() =>
+													beginFeatureEdit(feature)
+												}
+											/>
+										</div>
+										{isEditing && renderFeatureEditForm()}
+									</div>
+								);
+							})}
+							{visibleAdminFeatures.length === 0 &&
+								!featureEditIsNew && (
+									<Text
+										variant="text-sm/normal"
+										color="text-subtle"
+										tag="p"
+										className="muted"
+									>
+										{publicationLoading
+											? "Loading features…"
+											: featureVisibility.length
+												? "No features match your search."
+												: "No features yet."}
+									</Text>
+								)}
+						</div>
+					</section>
+					{adminStatus && (
+						<Text
+							variant="text-sm/normal"
+							color="text-subtle"
+							tag="p"
+							className="admin-status"
+							role="status"
+							aria-live="polite"
+						>
+							{adminStatus}
+						</Text>
 					)}
-					{visibleAdminFeatures.map((feature) => {
-						const isEditing =
-							featureEditId === feature.id;
-						const isActive = isEditing
-							? featureEditIsActive
-							: feature.isActive;
-						const isPublic = isEditing
-							? featureEditIsPublic
-							: feature.isPublic;
-						const title = isEditing
-							? featureEditTitle || feature.title
-							: feature.title;
-						const description = isEditing
-							? featureEditDescription
-							: (feature.description ?? "");
-						return (
-							<div
-								className="publication-row"
-								data-active={isActive}
-								key={feature.id}
-							>
-								<div className="publication-title">
-									<strong>{title}</strong>
-									<span>
-										{description ||
-											"No description provided."}
-									</span>
-								</div>
-								<div className="feature-access-summary">
-									{isPublic && (
-										<Chip
-											text="Public"
-											icon={PublicFeatureIcon}
-											variant="grayDark"
-										/>
-									)}
-									<IconButton
-										aria-label={`Edit ${feature.title}`}
-										title={`Edit ${feature.title}`}
-										size="md"
-										variant="secondary"
-										icon={EditIcon}
-										disabled={
-											featureEditBusy ||
-											(featureEditId !==
-												null &&
-												!isEditing) ||
-											featureEditIsNew
-										}
-										onClick={() =>
-											beginFeatureEdit(
-												feature,
-											)
-										}
-									/>
-								</div>
-								{isEditing &&
-									renderFeatureEditForm()}
-							</div>
-						);
-					})}
-					{visibleAdminFeatures.length === 0 &&
-						!featureEditIsNew && (
-							<Text
-								variant="text-sm/normal"
-								color="text-subtle"
-								tag="p"
-								className="muted"
-							>
-								{publicationLoading
-									? "Loading features…"
-									: featureVisibility.length
-										? "No features match your search."
-										: "No features yet."}
-							</Text>
-						)}
 				</div>
-			</section>
-			{adminStatus && (
-				<Text
-					variant="text-sm/normal"
-					color="text-subtle"
-					tag="p"
-					className="admin-status"
-					role="status"
-					aria-live="polite"
-				>
-					{adminStatus}
-				</Text>
-			)}
-		</div>
-	</ModalBody>
-</Modal>
+			</ModalBody>
+		</Modal>
 	);
 }
-
 
 type LibraryEditorModalProps = {
 	controller: LibraryEditorController;
@@ -656,225 +598,238 @@ export function LibraryEditorModal({
 	statuses,
 }: LibraryEditorModalProps) {
 	const {
-		editLibrary, setEditLibrary, editLibraryError, editLibraryFieldErrors,
-		editTrackingMode, setEditTrackingMode, editLibraryBusy, editPullRequestUrl,
-		setEditPullRequestUrl, editVersion, setEditVersion, editManualStatus,
-		setEditManualStatus, editCommitUrl, setEditCommitUrl, editRepositoryUrl,
-		setEditRepositoryUrl, editNotes, setEditNotes, editReleaseUrl,
-		setEditReleaseUrl, clearLibraryEditError, submitLibraryEdit,
+		editLibrary,
+		setEditLibrary,
+		editLibraryError,
+		editLibraryFieldErrors,
+		editTrackingMode,
+		setEditTrackingMode,
+		editLibraryBusy,
+		editPullRequestUrl,
+		setEditPullRequestUrl,
+		editVersion,
+		setEditVersion,
+		editManualStatus,
+		setEditManualStatus,
+		editCommitUrl,
+		setEditCommitUrl,
+		editRepositoryUrl,
+		setEditRepositoryUrl,
+		editNotes,
+		setEditNotes,
+		editReleaseUrl,
+		setEditReleaseUrl,
+		clearLibraryEditError,
+		submitLibraryEdit,
 	} = controller;
 	return (
-			<Modal
-				open={!!editLibrary}
-				onClose={() => !editLibraryBusy && setEditLibrary(null)}
-				size="md"
-			>
-				<ModalHeader
-					title="Edit implementation"
-					subtitle={editLibrary?.name}
-				/>
-				<ModalBody>
-					{editLibrary && (
-						<Form
-							id="library-edit-form"
-							onSubmit={(event) => void submitLibraryEdit(event)}
-							className="form-stack"
+		<Modal
+			open={!!editLibrary}
+			onClose={() => !editLibraryBusy && setEditLibrary(null)}
+			size="md"
+		>
+			<ModalHeader
+				title="Edit implementation"
+				subtitle={editLibrary?.name}
+			/>
+			<ModalBody>
+				{editLibrary && (
+					<Form
+						id="library-edit-form"
+						onSubmit={(event) => void submitLibraryEdit(event)}
+						className="form-stack"
+					>
+						{editLibraryError && (
+							<Text
+								variant="text-sm/normal"
+								color="text-feedback-critical"
+								tag="p"
+								role="alert"
+							>
+								{editLibraryError}
+							</Text>
+						)}
+						<Text
+							variant="text-md/medium"
+							tag="label"
+							className="tracking-status-field"
 						>
-							{editLibraryError && (
+							Tracking status
+							<Text
+								variant="text-sm/normal"
+								color="text-subtle"
+								tag="span"
+								className="mana-field-description"
+							>
+								Choose Auto to follow a pull request, or select
+								a manual status.
+							</Text>
+							<Select
+								label="Tracking status"
+								fullWidth
+								value={
+									editTrackingMode === "auto"
+										? "auto"
+										: editManualStatus
+								}
+								onChange={(value: string) => {
+									if (value === "auto") {
+										setEditTrackingMode("auto");
+									} else {
+										setEditTrackingMode("manual");
+										setEditManualStatus(value);
+									}
+									clearLibraryEditError("status");
+								}}
+								options={[
+									{
+										value: "auto",
+										label: "Auto",
+										description:
+											"Follow the linked GitHub pull request.",
+									},
+									...statuses.map((status) => ({
+										value: status,
+										label: status,
+									})),
+								]}
+								error={!!editLibraryFieldErrors.status}
+								required={true}
+							/>
+							{editLibraryFieldErrors.status && (
 								<Text
 									variant="text-sm/normal"
 									color="text-feedback-critical"
-									tag="p"
+									tag="span"
 									role="alert"
 								>
-									{editLibraryError}
+									{editLibraryFieldErrors.status}
 								</Text>
 							)}
-							<Text
-								variant="text-md/medium"
-								tag="label"
-								className="tracking-status-field"
-							>
-								Tracking status
-								<Text
-									variant="text-sm/normal"
-									color="text-subtle"
-									tag="span"
-									className="mana-field-description"
-								>
-									Choose Auto to follow a pull request, or
-									select a manual status.
-								</Text>
-								<Select
-									label="Tracking status"
-									fullWidth
-									value={
-										editTrackingMode === "auto"
-											? "auto"
-											: editManualStatus
-									}
-									onChange={(value: string) => {
-										if (value === "auto") {
-											setEditTrackingMode("auto");
-										} else {
-											setEditTrackingMode("manual");
-											setEditManualStatus(value);
-										}
-										clearLibraryEditError("status");
-									}}
-									options={[
-										{
-											value: "auto",
-											label: "Auto",
-											description:
-												"Follow the linked GitHub pull request.",
-										},
-										...statuses.map((status) => ({
-											value: status,
-											label: status,
-										})),
-									]}
-									error={!!editLibraryFieldErrors.status}
-									required={true}
-								/>
-								{editLibraryFieldErrors.status && (
-									<Text
-										variant="text-sm/normal"
-										color="text-feedback-critical"
-										tag="span"
-										role="alert"
-									>
-										{editLibraryFieldErrors.status}
-									</Text>
-								)}
-							</Text>
+						</Text>
 
-							{editTrackingMode === "manual" &&
-								editManualStatus === "Released" && (
-									<TextInput
-										label="Released version"
-										maxLength={100}
-										value={editVersion}
-										onChange={(value) => {
-											setEditVersion(value);
-											clearLibraryEditError("version");
-										}}
-										error={editLibraryFieldErrors.version}
-										disabled={
-											editManualStatus !== "Released"
-										}
-										required={
-											editTrackingMode === "manual" &&
-											editManualStatus === "Released"
-										}
-										clearable={true}
-									/>
-								)}
-
-							{editTrackingMode === "manual" &&
-								editManualStatus === "Released" && (
-									<TextInput
-										label="Release URL (optional)"
-										type="url"
-										value={editReleaseUrl}
-										onChange={(value) => {
-											setEditReleaseUrl(value);
-											clearLibraryEditError("releaseUrl");
-										}}
-										error={editLibraryFieldErrors.releaseUrl}
-										clearable={true}
-									/>
-								)}
-
-							<Text
-								variant="text-md/medium"
-								tag="label"
-								htmlFor="edit-pull-request-url"
-								className="tracking-status-field"
-							>
-								GitHub pull request URL
-								{editTrackingMode === "auto"
-									? " *"
-									: " (optional)"}
-							</Text>
-							<TextInput
-								id="edit-pull-request-url"
-								type="url"
-								value={editPullRequestUrl}
-								onChange={(value) => {
-									setEditPullRequestUrl(value);
-									clearLibraryEditError("pullRequestUrl");
-								}}
-								error={editLibraryFieldErrors.pullRequestUrl}
-								placeholder="https://github.com/owner/repository/pull/123"
-								required={editTrackingMode === "auto"}
-								clearable={true}
-							/>
-							{editTrackingMode === "manual" && (
+						{editTrackingMode === "manual" &&
+							editManualStatus === "Released" && (
 								<TextInput
-									label="Commit URL (optional)"
-									type="url"
-									value={editCommitUrl}
+									label="Released version"
+									maxLength={100}
+									value={editVersion}
 									onChange={(value) => {
-										setEditCommitUrl(value);
-										clearLibraryEditError("commitUrl");
+										setEditVersion(value);
+										clearLibraryEditError("version");
 									}}
-									error={editLibraryFieldErrors.commitUrl}
-									placeholder="https://github.com/owner/repository/commit/sha"
+									error={editLibraryFieldErrors.version}
+									disabled={editManualStatus !== "Released"}
+									required={
+										editTrackingMode === "manual" &&
+										editManualStatus === "Released"
+									}
 									clearable={true}
 								/>
 							)}
+
+						{editTrackingMode === "manual" &&
+							editManualStatus === "Released" && (
+								<TextInput
+									label="Release URL (optional)"
+									type="url"
+									value={editReleaseUrl}
+									onChange={(value) => {
+										setEditReleaseUrl(value);
+										clearLibraryEditError("releaseUrl");
+									}}
+									error={editLibraryFieldErrors.releaseUrl}
+									clearable={true}
+								/>
+							)}
+
+						<Text
+							variant="text-md/medium"
+							tag="label"
+							htmlFor="edit-pull-request-url"
+							className="tracking-status-field"
+						>
+							GitHub pull request URL
+							{editTrackingMode === "auto" ? " *" : " (optional)"}
+						</Text>
+						<TextInput
+							id="edit-pull-request-url"
+							type="url"
+							value={editPullRequestUrl}
+							onChange={(value) => {
+								setEditPullRequestUrl(value);
+								clearLibraryEditError("pullRequestUrl");
+							}}
+							error={editLibraryFieldErrors.pullRequestUrl}
+							placeholder="https://github.com/owner/repository/pull/123"
+							required={editTrackingMode === "auto"}
+							clearable={true}
+						/>
+						{editTrackingMode === "manual" && (
 							<TextInput
-								label="GitHub repository URL"
+								label="Commit URL (optional)"
 								type="url"
-								value={editRepositoryUrl}
+								value={editCommitUrl}
 								onChange={(value) => {
-									setEditRepositoryUrl(value);
-									clearLibraryEditError("repositoryUrl");
+									setEditCommitUrl(value);
+									clearLibraryEditError("commitUrl");
 								}}
-								error={editLibraryFieldErrors.repositoryUrl}
-								placeholder="https://github.com/owner/repository"
-								description="This repository URL is shared by this library across every tracked feature. Leave it empty to remove it."
-								required={true}
+								error={editLibraryFieldErrors.commitUrl}
+								placeholder="https://github.com/owner/repository/commit/sha"
+								clearable={true}
 							/>
-							<TextArea
-								label="Private implementation note"
-								description="Visible to library developers in the Activity; not shown on the public catalogue."
-								rows={4}
-								maxLength={4000}
-								value={editNotes}
-								onChange={(value) => {
-									setEditNotes(value);
-									clearLibraryEditError("notes");
-								}}
-								error={editLibraryFieldErrors.notes}
-								showCharacterCount={true}
-							/>
-						</Form>
-					)}
-				</ModalBody>
-				<ModalActionBar
-					actions={[
-						{
-							text: "Cancel",
-							variant: "secondary",
-							disabled: editLibraryBusy,
-							onClick: () => setEditLibrary(null),
-						},
-						{
-							text: "Save changes",
-							variant: "primary",
-							loading: editLibraryBusy,
-							onClick: () =>
-								(
-									document.getElementById(
-										"library-edit-form",
-									) as HTMLFormElement | null
-								)?.requestSubmit(),
-						},
-					]}
-				/>
-			</Modal>
+						)}
+						<TextInput
+							label="GitHub repository URL"
+							type="url"
+							value={editRepositoryUrl}
+							onChange={(value) => {
+								setEditRepositoryUrl(value);
+								clearLibraryEditError("repositoryUrl");
+							}}
+							error={editLibraryFieldErrors.repositoryUrl}
+							placeholder="https://github.com/owner/repository"
+							description="This repository URL is shared by this library across every tracked feature. Leave it empty to remove it."
+							required={true}
+						/>
+						<TextArea
+							label="Private implementation note"
+							description="Visible to library developers in the Activity; not shown on the public catalogue."
+							rows={4}
+							maxLength={4000}
+							value={editNotes}
+							onChange={(value) => {
+								setEditNotes(value);
+								clearLibraryEditError("notes");
+							}}
+							error={editLibraryFieldErrors.notes}
+							showCharacterCount={true}
+						/>
+					</Form>
+				)}
+			</ModalBody>
+			<ModalActionBar
+				actions={[
+					{
+						text: "Cancel",
+						variant: "secondary",
+						disabled: editLibraryBusy,
+						onClick: () => setEditLibrary(null),
+					},
+					{
+						text: "Save changes",
+						variant: "primary",
+						loading: editLibraryBusy,
+						onClick: () =>
+							(
+								document.getElementById(
+									"library-edit-form",
+								) as HTMLFormElement | null
+							)?.requestSubmit(),
+					},
+				]}
+			/>
+		</Modal>
 	);
 }
 
@@ -940,7 +895,10 @@ export function AuditLogModal({
 												event.currentTarget.getBoundingClientRect();
 											void openActivityUserPopout(
 												entry.actorDiscordUserId!,
-												Math.round(bounds.left + bounds.width / 2),
+												Math.round(
+													bounds.left +
+														bounds.width / 2,
+												),
 												Math.round(bounds.bottom),
 											).catch((cause) =>
 												onError(
@@ -964,7 +922,7 @@ export function AuditLogModal({
 												{(entry.actorName || "?")
 													.slice(0, 1)
 													.toUpperCase()}
-												</span>
+											</span>
 										)}
 										<span>
 											{entry.actorName ||
@@ -975,16 +933,22 @@ export function AuditLogModal({
 										</span>
 									</button>
 								) : (
-								<Text variant="text-sm/normal" color="text-subtle" tag="p">
-									{entry.actorName ||
-									(entry.source === "github"
-										? "GitHub automation"
-										: "System")}
-								</Text>
+									<Text
+										variant="text-sm/normal"
+										color="text-subtle"
+										tag="p"
+									>
+										{entry.actorName ||
+											(entry.source === "github"
+												? "GitHub automation"
+												: "System")}
+									</Text>
 								)}
 								{(entry.previousValue || entry.newValue) && (
 									<div className="audit-values">
-										<span>{entry.previousValue || "—"}</span>
+										<span>
+											{entry.previousValue || "—"}
+										</span>
 										<span aria-hidden="true">→</span>
 										<span>{entry.newValue || "—"}</span>
 									</div>
@@ -998,7 +962,8 @@ export function AuditLogModal({
 							tag="p"
 							className="muted"
 						>
-							No changes have been recorded for this implementation yet.
+							No changes have been recorded for this
+							implementation yet.
 						</Text>
 					)}
 				</div>

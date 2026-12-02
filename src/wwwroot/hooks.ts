@@ -1,9 +1,5 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
-import type {
-	FeatureVisibility,
-	Library,
-	LibraryEditField,
-} from "./functions";
+import { useMemo, useRef, useState, type SubmitEvent } from "react";
+import type { FeatureVisibility, Library, LibraryEditField } from "./functions";
 
 type ActivityJsonFetcher = <T>(
 	input: RequestInfo | URL,
@@ -57,7 +53,8 @@ export function useFeatureAdmin({
 			const items = await fetchActivityJson<FeatureVisibility[]>(
 				"/api/admin/tracker/features/publication",
 			);
-			if (visibilityRequest !== featureVisibilityRequestId.current) return;
+			if (visibilityRequest !== featureVisibilityRequestId.current)
+				return;
 			setFeatureVisibility(items);
 		} catch (cause) {
 			if (
@@ -91,7 +88,7 @@ export function useFeatureAdmin({
 		setFeatureEditIsPublic(false);
 	}
 
-	async function saveFeatureMetadata(event: FormEvent) {
+	async function saveFeatureMetadata(event: SubmitEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!featureEditIsNew && !featureEditId) return;
 		setFeatureEditBusy(true);
@@ -132,7 +129,10 @@ export function useFeatureAdmin({
 				);
 				setAdminStatus("Feature settings updated.");
 				setFeatureEditId(null);
-				await Promise.all([loadFeatureVisibility(), loadTrackers(true)]);
+				await Promise.all([
+					loadFeatureVisibility(),
+					loadTrackers(true),
+				]);
 			}
 		} catch (cause) {
 			showError(
@@ -198,7 +198,9 @@ export function useLibraryEditor({
 	reloadTrackers,
 }: LibraryEditorOptions) {
 	const [editLibrary, setEditLibrary] = useState<Library | null>(null);
-	const [editLibraryError, setEditLibraryError] = useState<string | null>(null);
+	const [editLibraryError, setEditLibraryError] = useState<string | null>(
+		null,
+	);
 	const [editLibraryFieldErrors, setEditLibraryFieldErrors] = useState<
 		Partial<Record<LibraryEditField, string>>
 	>({});
@@ -242,7 +244,7 @@ export function useLibraryEditor({
 		});
 	}
 
-	async function submitLibraryEdit(event: FormEvent) {
+	async function submitLibraryEdit(event: SubmitEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!editLibrary || !hasTracker) return;
 		setEditLibraryError(null);

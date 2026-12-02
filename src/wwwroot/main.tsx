@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-	Button,
 	Combobox,
 	Heading,
 	Modal,
@@ -17,6 +16,8 @@ import {
 	TextArea,
 	IconButton,
 	GearIcon,
+	Card,
+	ButtonGroup,
 } from "@discord/mana";
 import {
 	ArcElement,
@@ -41,7 +42,6 @@ import {
 	setActivityPresence,
 	HttpError,
 	type SessionResponse,
-	type ViewerIdentity,
 } from "./auth";
 import { subscribeToTrackerUpdates } from "./tracker-updates";
 import {
@@ -213,7 +213,8 @@ function App() {
 		availableTrackers = trackers,
 		keepVisible = false,
 	) {
-		if (!availableTrackers.some((tracker) => tracker.id === id)) return true;
+		if (!availableTrackers.some((tracker) => tracker.id === id))
+			return true;
 		selectedIdRef.current = id;
 		setSelectedId(id);
 		if (!keepVisible) {
@@ -261,7 +262,8 @@ function App() {
 					cause.status === 404
 				)
 					setCurrentTracker(null);
-				if (!keepVisible) showError(cause, "Couldn't load this tracker's details");
+				if (!keepVisible)
+					showError(cause, "Couldn't load this tracker's details");
 			}
 			return false;
 		} finally {
@@ -302,7 +304,8 @@ function App() {
 			setTrackerDetailsById({});
 			if (localPendingPreviewRef.current && loaded.length > 0) {
 				const firstFeatureId = loaded[0].id;
-				const pendingForFirstFeature = pendingWork?.[firstFeatureId] ?? [];
+				const pendingForFirstFeature =
+					pendingWork?.[firstFeatureId] ?? [];
 				setPendingWorkByFeature({
 					...(pendingWork ?? {}),
 					[firstFeatureId]: Array.from(
@@ -544,11 +547,17 @@ function App() {
 	return (
 		<div className="activity-shell">
 			{!session ? (
-				<section
-					className={`auth-card ${authFailed ? "auth-card-error" : ""}`}
+				<Card
+					type={`${authFailed ? "warning" : "primary"}`}
+					className="auth-card"
+					padding={16}
 				>
-					<AppBrandingIcon />
-					<Heading level={1}>Library Development Tracking</Heading>
+					<div className="auth-card-header">
+						<AppBrandingIcon />
+						<Heading level={3}>
+							Library Development Tracking
+						</Heading>
+					</div>
 					<Text variant="text-md/normal" color="text-subtle" tag="p">
 						{authFailed
 							? "Unable to authenticate this Discord Activity."
@@ -559,16 +568,15 @@ function App() {
 						aria-label="Activity authentication"
 					/>
 					{authDetail && (
-						<Text
-							variant="text-sm/normal"
-							color="text-subtle"
-							tag="p"
-							className="auth-detail"
+						<Card
+							type="danger"
+							className="auth-card-error"
+							padding={8}
 						>
-							{authDetail}
-						</Text>
+							<Text variant="text-sm/normal">{authDetail}</Text>
+						</Card>
 					)}
-				</section>
+				</Card>
 			) : (
 				<>
 					<aside
@@ -591,7 +599,7 @@ function App() {
 								className="topbar-tracker-select"
 								disabled={!trackers.length}
 								onChange={(value: string) => {
-								void selectTracker(value);
+									void selectTracker(value);
 								}}
 							/>
 							<div className="sidebar-tools">
@@ -611,31 +619,56 @@ function App() {
 										placement="bottom-end"
 										aria-label="Pending library work by tracker"
 									>
-										<MenuGroup label={localPendingPreview ? "Pending work · local preview" : "Pending work"}>
+										<MenuGroup
+											label={
+												localPendingPreview
+													? "Pending work · local preview"
+													: "Pending work"
+											}
+										>
 											{pendingInboxItems.length ? (
-												pendingInboxItems.map(({ tracker: tracker, libraries }) => (
-													<MenuItem
-														key={tracker.id}
-														label={tracker.name}
-														subtext={libraries.join(", ")}
-														trailing={libraries.length}
-														onAction={() => void selectTracker(tracker.id)}
-													/>
-												))
+												pendingInboxItems.map(
+													({
+														tracker: tracker,
+														libraries,
+													}) => (
+														<MenuItem
+															key={tracker.id}
+															label={tracker.name}
+															subtext={libraries.join(
+																", ",
+															)}
+															trailing={
+																libraries.length
+															}
+															onAction={() =>
+																void selectTracker(
+																	tracker.id,
+																)
+															}
+														/>
+													),
+												)
 											) : (
-												<MenuItem label="No pending library work." disabled />
+												<MenuItem
+													label="No pending library work."
+													disabled
+												/>
 											)}
 										</MenuGroup>
 									</Menu>
 									{pendingInboxCount > 0 && (
-										<span className="inbox-count-badge" aria-hidden="true">
+										<span
+											className="inbox-count-badge"
+											aria-hidden="true"
+										>
 											<NumberBadge
 												count={pendingInboxCount}
 												color="var(--badge-notification-background)"
 											/>
 										</span>
 									)}
-																</div>
+								</div>
 								<IconButton
 									aria-label="Refresh tracker list"
 									title="Refresh tracker list"
@@ -644,7 +677,11 @@ function App() {
 									variant="secondary"
 									loading={refreshing}
 									onClick={() =>
-										void loadTrackers(true, undefined, false)
+										void loadTrackers(
+											true,
+											undefined,
+											false,
+										)
 									}
 								/>
 								{canManageTrackers && (
@@ -782,7 +819,7 @@ function App() {
 								<span className="welcome-icon">▤</span>
 								<Heading level={1}>
 									{trackers.length
-										? "Select a tracked feature"
+										? "Select a tracker"
 										: "No trackers available"}
 								</Heading>
 								<Text
@@ -791,8 +828,8 @@ function App() {
 									tag="p"
 								>
 									{trackers.length
-										? "Choose a feature from the sidebar to view its implementation progress."
-										: "No features have been imported yet."}
+										? "Choose a tracker from the menu."
+										: "No trackers has been added yet."}
 								</Text>
 							</section>
 						)}
@@ -800,9 +837,6 @@ function App() {
 							<>
 								<header className="page-header">
 									<div className="page-title">
-										<span className="page-icon">
-											{currentTracker.icon || "📄"}
-										</span>
 										<div>
 											<Heading level={1}>
 												{currentTracker.title}
@@ -824,34 +858,38 @@ function App() {
 												? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentTracker.lastEditedAt))}`
 												: "Loaded from database"}
 										</span>
-										<Button
-											text="Public Page"
-											variant="secondary"
-											icon={PublicFeatureIcon}
-											iconPosition="start"
-											size="md"
-											minWidth={140}
-											disabled={
-												!currentTracker.publicPageUrl
-											}
-											onClick={() =>
-												currentTracker.publicPageUrl &&
-												void openActivityLink(
-													currentTracker.publicPageUrl,
-												)
-											}
-										/>
-										<IconButton
-											aria-label="Invite to Discord Activity"
-											variant="secondary"
-											icon={InviteIcon}
-											size="md"
-											loading={shareBusy}
-											disabled={!currentTracker.customId}
-											onClick={() =>
-												void shareCurrentActivity()
-											}
-										/>
+										<ButtonGroup size="sm">
+											<IconButton
+												aria-label="Open public tracker page"
+												title="Open public tracker page"
+												variant="secondary"
+												icon={PublicFeatureIcon}
+												size="sm"
+												disabled={
+													!currentTracker.publicPageUrl
+												}
+												onClick={() =>
+													currentTracker.publicPageUrl &&
+													void openActivityLink(
+														currentTracker.publicPageUrl,
+													)
+												}
+											/>
+											<IconButton
+												aria-label="Invite to Discord Activity"
+												title="Invite to Discord Activity"
+												variant="secondary"
+												icon={InviteIcon}
+												size="sm"
+												loading={shareBusy}
+												disabled={
+													!currentTracker.customId
+												}
+												onClick={() =>
+													void shareCurrentActivity()
+												}
+											/>
+										</ButtonGroup>
 									</div>
 								</header>
 								<section
@@ -864,14 +902,22 @@ function App() {
 											key={status}
 										>
 											<span>{status}</span>
-											<strong>
+											<Text
+												variant="text-sm/bold"
+												color="text-default"
+												tag="strong"
+											>
 												{counts.get(status) ?? 0}
-											</strong>
-											<small>
+											</Text>
+											<Text
+												variant="text-sm/semibold"
+												color="text-subtle"
+												tag="em"
+											>
 												{total
 													? `${Math.round(((counts.get(status) ?? 0) / total) * 100)}%`
 													: "0%"}
-											</small>
+											</Text>
 											<i
 												style={{
 													background:
@@ -899,7 +945,9 @@ function App() {
 											</div>
 											<IconButton
 												aria-label="Share"
+												title="Share chart"
 												variant="secondary"
+												size="sm"
 												icon={ShareImageIcon}
 												loading={
 													shareChartBusy ===
@@ -924,14 +972,14 @@ function App() {
 										</div>
 									</article>
 								</section>
-							<LibrariesTable
-								tracker={currentTracker}
-								canEditLibrary={canEditLibrary}
-								onEditLibrary={openLibraryEditor}
-								onOpenLibraryAudit={(library) =>
-									void openLibraryAudit(library)
-								}
-							/>
+								<LibrariesTable
+									tracker={currentTracker}
+									canEditLibrary={canEditLibrary}
+									onEditLibrary={openLibraryEditor}
+									onOpenLibraryAudit={(library) =>
+										void openLibraryAudit(library)
+									}
+								/>
 							</>
 						)}
 					</main>
@@ -989,7 +1037,10 @@ function App() {
 				onError={showError}
 			/>
 
-			<LibraryEditorModal controller={libraryEditor} statuses={statuses} />
+			<LibraryEditorModal
+				controller={libraryEditor}
+				statuses={statuses}
+			/>
 
 			<TrackerAdminModal
 				open={manageOpen}

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
-	Button,
-	ExternalLinkIcon,
-	Popover,
-	Tooltip as ManaTooltip,
+	Anchor,
+	BasePopover,
+	CircleInfoIcon,
+	IconButton,
 	type RadioGroupOption,
 } from "@discord/mana";
 import { Chart } from "chart.js";
@@ -216,21 +216,30 @@ export function getImplementationLinkLabel(library: Library): string {
 	return "Open";
 }
 
-export function ImplementationLinkButton({ library }: { library: Library }) {
+export function ImplementationLink({ library }: { library: Library }) {
 	const url = getImplementationLinkUrl(library);
 	if (!url) return <>—</>;
 
 	const label = getImplementationLinkLabel(library);
 	return (
-		<Button
-			text={label}
-			minWidth={124}
-			icon={ExternalLinkIcon}
-			iconPosition="end"
-			variant="secondary"
+		<Anchor
+			href={url}
 			aria-label={`Open implementation reference ${label}`}
-			onClick={() => void openActivityLink(url)}
-		/>
+			onClick={(event) => {
+				if (
+					event.button !== 0 ||
+					event.metaKey ||
+					event.ctrlKey ||
+					event.shiftKey ||
+					event.altKey
+				)
+					return;
+				event.preventDefault();
+				void openActivityLink(url);
+			}}
+		>
+			{label}
+		</Anchor>
 	);
 }
 
@@ -377,33 +386,45 @@ export function ViewerAvatar({
 	);
 }
 
-export function LibraryNotes({ name, note }: { name: string; note: string }) {
-	const triggerRef = useRef<HTMLButtonElement>(null);
+export function LibraryNotes({
+	name,
+	note,
+}: {
+	name: string;
+	note?: string | null;
+}) {
+	const triggerRef = useRef<HTMLSpanElement>(null);
 	const [open, setOpen] = useState(false);
 	return (
 		<>
-			<ManaTooltip text="View notes" position="top">
-				<button
-					ref={triggerRef}
+			<span ref={triggerRef} className="note-trigger-anchor">
+				<IconButton
 					className="note-trigger"
-					type="button"
+					size="sm"
+					variant="secondary"
+					icon={CircleInfoIcon}
 					aria-label={`View notes for ${name}`}
+					title={
+						note
+							? `View notes for ${name}`
+							: "No implementation note"
+					}
+					disabled={!note}
 					aria-expanded={open}
 					onClick={() => setOpen((current) => !current)}
-				>
-					i
-				</button>
-			</ManaTooltip>
-			<Popover
+				/>
+			</span>
+			<BasePopover
 				targetElementRef={triggerRef}
-				shouldShow={open}
+				shouldShow={open && !!note}
 				onRequestClose={() => setOpen(false)}
 				position="top"
-				align="start"
-				title={`Notes · ${name}`}
-				body={<span className="note-popover-body">{note}</span>}
+				align="center"
 				aria-label={`Notes for ${name}`}
-			/>
+				className="note-popover"
+			>
+				<div className="note-popover-body">{note}</div>
+			</BasePopover>
 		</>
 	);
 }
