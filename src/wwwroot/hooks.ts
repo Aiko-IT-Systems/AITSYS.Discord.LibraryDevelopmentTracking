@@ -375,6 +375,8 @@ export function useLibraryEditor({
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
+						implementationRevision: editLibrary.implementationRevision,
+						libraryRevision: editLibrary.libraryRevision,
 						autoTrack: editTrackingMode === "auto",
 						status: editManualStatus,
 						pullRequestUrl: editPullRequestUrl.trim() || null,

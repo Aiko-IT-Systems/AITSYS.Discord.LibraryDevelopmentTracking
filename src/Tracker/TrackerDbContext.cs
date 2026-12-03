@@ -3,6 +3,7 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
@@ -18,10 +19,34 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 	public DbSet<ImplementationStatusEvent> StatusEvents => this.Set<ImplementationStatusEvent>();
 	public DbSet<ImplementationAuditEntry> AuditEntries => this.Set<ImplementationAuditEntry>();
 
+	// Feature/library creation both populate the same cross-product. Serialize that workflow
+	// at the database, not just in one bot process, and lock before reading either side.
+	internal Task<IDbContextTransaction> BeginCatalogWriteAsync(CancellationToken cancellationToken)
+		=> this.BeginLockedWriteAsync($"SELECT pg_advisory_xact_lock({1948352171}, {1})", cancellationToken);
+
+	internal Task<IDbContextTransaction> BeginGalleryWriteAsync(Guid featureId, CancellationToken cancellationToken)
+		=> this.BeginLockedWriteAsync($"SELECT pg_advisory_xact_lock(hashtextextended({featureId.ToString("D")}, 1948352171))", cancellationToken);
+
+	private async Task<IDbContextTransaction> BeginLockedWriteAsync(FormattableString lockCommand, CancellationToken cancellationToken)
+	{
+		var transaction = await this.Database.BeginTransactionAsync(cancellationToken);
+		try
+		{
+			await this.Database.ExecuteSqlAsync(lockCommand, cancellationToken);
+			return transaction;
+		}
+		catch
+		{
+			await transaction.DisposeAsync();
+			throw;
+		}
+	}
+
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
 		var features = modelBuilder.Entity<TrackedFeature>();
 		features.HasKey(entity => entity.Id);
+		features.Property<uint>("Version").HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		features.HasIndex(entity => entity.Key).IsUnique();
 		features.HasIndex(entity => entity.ExternalReference).IsUnique().HasFilter("\"ExternalReference\" IS NOT NULL");
 		features.Property(entity => entity.Key).HasMaxLength(120).IsRequired();
@@ -34,12 +59,14 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 		var featureReferences = modelBuilder.Entity<TrackedFeatureReference>();
 		featureReferences.HasKey(entity => entity.Id);
+		featureReferences.Property<uint>("Version").HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		featureReferences.HasIndex(entity => new { entity.FeatureId, entity.Kind }).IsUnique();
 		featureReferences.Property(entity => entity.Kind).HasConversion<string>().HasMaxLength(32);
 		featureReferences.Property(entity => entity.Url).HasMaxLength(500).IsRequired();
 
 		var featureMedia = modelBuilder.Entity<TrackedFeatureMedia>();
 		featureMedia.HasKey(entity => entity.Id);
+		featureMedia.Property<uint>("Version").HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		featureMedia.HasIndex(entity => new { entity.FeatureId, entity.SortOrder });
 		featureMedia.Property(entity => entity.StorageKey).HasMaxLength(80).IsRequired();
 		featureMedia.Property(entity => entity.ContentType).HasMaxLength(32).IsRequired();
@@ -47,6 +74,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 		var libraries = modelBuilder.Entity<TrackedLibrary>();
 		libraries.HasKey(entity => entity.Id);
+		libraries.Property(entity => entity.Version).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		libraries.HasIndex(entity => entity.Key).IsUnique();
 		libraries.Property(entity => entity.Key).HasMaxLength(120).IsRequired();
 		libraries.Property(entity => entity.Name).HasMaxLength(160).IsRequired();
@@ -55,6 +83,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 		var implementations = modelBuilder.Entity<FeatureImplementation>();
 		implementations.HasKey(entity => entity.Id);
+		implementations.Property(entity => entity.Version).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		implementations.HasIndex(entity => new { entity.FeatureId, entity.LibraryId }).IsUnique();
 		implementations.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(32);
 		implementations.Property(entity => entity.ReferenceUrl).HasMaxLength(500);
@@ -64,6 +93,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 		var pullRequests = modelBuilder.Entity<TrackedPullRequest>();
 		pullRequests.HasKey(entity => entity.Id);
+		pullRequests.Property<uint>("Version").HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		pullRequests.HasIndex(entity => entity.ImplementationId).IsUnique();
 		pullRequests.HasIndex(entity => new { entity.State, entity.LastCheckedAt });
 		pullRequests.HasIndex(entity => new { entity.State, entity.NextCheckAt });
@@ -76,6 +106,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 		var releases = modelBuilder.Entity<TrackedRelease>();
 		releases.HasKey(entity => entity.Id);
+		releases.Property<uint>("RowVersion").HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		releases.HasIndex(entity => new { entity.ImplementationId, entity.ReleasedAt });
 		releases.Property(entity => entity.Version).HasMaxLength(100).IsRequired();
 		releases.Property(entity => entity.ReleaseUrl).HasMaxLength(500);

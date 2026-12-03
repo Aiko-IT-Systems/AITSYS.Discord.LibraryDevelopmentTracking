@@ -58,6 +58,8 @@ export type LanguageBreakdown = {
 };
 export type Library = {
 	id: string;
+	implementationRevision?: number;
+	libraryRevision?: number;
 	name: string;
 	language: string;
 	repositoryUrl?: string | null;

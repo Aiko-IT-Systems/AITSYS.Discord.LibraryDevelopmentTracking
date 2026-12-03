@@ -10,6 +10,7 @@ using System.Globalization;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
@@ -30,6 +31,14 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 	private Task<int> SaveChangesAsync(CancellationToken cancellationToken)
 		=> this._writes.CommitAsync(() => this._db.SaveChangesAsync(cancellationToken), cancellationToken);
+
+	private Task<int> CommitWriteAsync(IDbContextTransaction transaction, CancellationToken cancellationToken)
+		=> this._writes.CommitAsync(async () =>
+		{
+			var saved = await this._db.SaveChangesAsync(cancellationToken);
+			await transaction.CommitAsync(cancellationToken);
+			return saved;
+		}, cancellationToken);
 
 	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, CancellationToken cancellationToken = default)
 	{
@@ -64,7 +73,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var normalizedName = libraryName.ToLowerInvariant();
 		var rows = await this._db.Implementations.AsNoTracking()
 			.Where(implementation => implementation.Feature.IsActive && implementation.Library.IsActive
-				&& implementation.Library.Name.Equals(normalizedName, StringComparison.CurrentCultureIgnoreCase))
+				&& implementation.Library.Name.ToLower() == normalizedName)
 			.OrderBy(implementation => implementation.Feature.SortOrder)
 			.ThenBy(implementation => implementation.Feature.Title)
 			.Select(implementation => new { implementation.Feature.Title, implementation.Status })
@@ -114,7 +123,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				[.. implementation.Releases.OrderByDescending(release => release.ReleasedAt).Select(release => new ReleaseDto(release.Version, release.ReleaseUrl, release.ReleasedAt))],
 				implementation.PullRequest is { } pullRequest
 					? new PullRequestDto(pullRequest.Url, pullRequest.Title, pullRequest.State, pullRequest.IsDraft, pullRequest.MergedAt)
-					: null))
+					: null,
+				implementation.Version,
+				implementation.Library.Version))
 			.ToList();
 
 		var statusCounts = Enum.GetValues<ImplementationStatus>()
@@ -172,13 +183,14 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (string.IsNullOrWhiteSpace(cleanName) || cleanName.Length > 160)
 			throw new ArgumentException("A library name of 1–160 characters is required.", nameof(name));
 
+		var repository = await this._gitHub.GetRepositoryInfoAsync(repositoryUrl, cancellationToken);
+		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var normalizedName = cleanName.ToLowerInvariant();
-		if (await this._db.Libraries.AnyAsync(library => library.Name.Equals(normalizedName, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
+		if (await this._db.Libraries.AnyAsync(library => library.Name.ToLower() == normalizedName, cancellationToken))
 			throw new InvalidOperationException("A library with that name is already tracked.");
 
-		var repository = await this._gitHub.GetRepositoryInfoAsync(repositoryUrl, cancellationToken);
 		var normalizedRepositoryUrl = repository.Url.ToLowerInvariant();
-		if (await this._db.Libraries.AnyAsync(library => library.RepositoryUrl != null && library.RepositoryUrl.Equals(normalizedRepositoryUrl, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
+		if (await this._db.Libraries.AnyAsync(library => library.RepositoryUrl != null && library.RepositoryUrl.ToLower() == normalizedRepositoryUrl, cancellationToken))
 			throw new InvalidOperationException("That GitHub repository is already tracked.");
 
 		var id = Guid.NewGuid();
@@ -228,7 +240,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		}
 
 		this._db.Libraries.Add(library);
-		await this.SaveChangesAsync(cancellationToken);
+		await this.CommitWriteAsync(transaction, cancellationToken);
 		await this.InvalidateAllFeaturesAsync(cancellationToken);
 		return new LibraryCreationResult(library.Name, library.Language, library.RepositoryUrl!, features.Count);
 	}
@@ -244,6 +256,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 	public async Task<LibraryRemovalResult> DeactivateLibraryAsync(string libraryKey, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default)
 	{
+		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var library = await this._db.Libraries
 			.Include(item => item.Implementations)
 			.FirstOrDefaultAsync(item => item.Key == libraryKey, cancellationToken)
@@ -257,7 +270,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		foreach (var implementation in library.Implementations)
 			AddAudit(implementation, "library-deactivated", "Removed library from active tracking", "Active", "Inactive", "discord-command", actorDiscordUserId, actorName);
 
-		await this.SaveChangesAsync(cancellationToken);
+		await this.CommitWriteAsync(transaction, cancellationToken);
 		await this.InvalidateAllFeaturesAsync(cancellationToken);
 		return new LibraryRemovalResult(library.Name, library.Implementations.Count);
 	}
@@ -277,7 +290,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			normalizedUrl = $"https://github.com/{parsed.Owner.ToLowerInvariant()}/{parsed.Name.ToLowerInvariant()}";
 			if (await this._db.Libraries.AnyAsync(item => item.Id != library.Id
 				&& item.RepositoryUrl != null
-				&& item.RepositoryUrl.Equals(normalizedUrl, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
+				&& item.RepositoryUrl.ToLower() == normalizedUrl, cancellationToken))
 				throw new InvalidOperationException("That GitHub repository is already assigned to another library.");
 		}
 
@@ -303,6 +316,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (description?.Length > 5000)
 			throw new ArgumentException("Feature descriptions cannot exceed 5,000 characters.", nameof(description));
 
+		var normalizedReferences = NormalizeFeatureReferences(references);
+		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var id = Guid.NewGuid();
 		var keyBase = CleanTitleREgex().Replace(cleanTitle.ToLowerInvariant(), "-").Trim('-');
 		if (string.IsNullOrWhiteSpace(keyBase))
@@ -313,7 +328,6 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			key = $"{keyBase}-{id.ToString("N")[..8]}";
 
 		var sortOrder = (await this._db.Features.Select(feature => (int?)feature.SortOrder).MaxAsync(cancellationToken) ?? -1) + 1;
-		var normalizedReferences = NormalizeFeatureReferences(references);
 		var feature = new TrackedFeature
 		{
 			Id = id,
@@ -340,7 +354,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		}
 
 		this._db.Features.Add(feature);
-		await this.SaveChangesAsync(cancellationToken);
+		await this.CommitWriteAsync(transaction, cancellationToken);
 		await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
 		return new FeatureSummaryDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DiscordReleaseDate, feature.Implementations.Count, 0);
 	}
@@ -426,26 +440,31 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var extension = GetValidatedMediaExtension(contentType, signature.AsSpan(0, signatureLength), out var normalizedContentType, out var maxSize);
 		if (contentLength is < 1 || contentLength > maxSize)
 			throw new ArgumentException($"This media file must be {maxSize / (1024 * 1024)} MB or smaller.", nameof(content));
-		var feature = await this._db.Features.Include(item => item.Media)
-			.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
-			?? throw new KeyNotFoundException("The tracker was not found.");
-		if (feature.Media.Count >= 8)
-			throw new ArgumentException("A tracker can have up to eight gallery items.", nameof(featureId));
-
+		// Do not hold a database lock during the upload. Check the cap under the
+		// per-feature lock and remove the staged object if the database rejects it.
 		var storageKey = await this._mediaStore.SaveAsync(content, signature.AsMemory(0, signatureLength), contentLength, maxSize, extension, cancellationToken);
-		var media = new TrackedFeatureMedia
-		{
-			FeatureId = featureId,
-			StorageKey = storageKey,
-			ContentType = normalizedContentType,
-			Description = description.Trim(),
-			IsPublic = isPublic,
-			SortOrder = feature.Media.Count
-		};
-		this._db.FeatureMedia.Add(media);
+		TrackedFeature feature;
+		TrackedFeatureMedia media;
 		try
 		{
-			await this.SaveChangesAsync(cancellationToken);
+			await using var transaction = await this._db.BeginGalleryWriteAsync(featureId, cancellationToken);
+			feature = await this._db.Features.Include(item => item.Media)
+				.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+				?? throw new KeyNotFoundException("The tracker was not found.");
+			if (feature.Media.Count >= 8)
+				throw new ArgumentException("A tracker can have up to eight gallery items.", nameof(featureId));
+
+			media = new TrackedFeatureMedia
+			{
+				FeatureId = featureId,
+				StorageKey = storageKey,
+				ContentType = normalizedContentType,
+				Description = description.Trim(),
+				IsPublic = isPublic,
+				SortOrder = feature.Media.Select(item => item.SortOrder).DefaultIfEmpty(-1).Max() + 1
+			};
+			this._db.FeatureMedia.Add(media);
+			await this.CommitWriteAsync(transaction, cancellationToken);
 		}
 		catch
 		{
@@ -670,7 +689,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		long? actorDiscordUserId,
 		string? actorName,
 		string source = "activity",
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default,
+		uint? expectedImplementationVersion = null,
+		uint? expectedLibraryVersion = null)
 	{
 		if (notes?.Length > 4000)
 			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
@@ -749,10 +770,13 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				.FirstOrDefaultAsync(item => item.Implementations.Any(implementation => implementation.Id == implementationId), cancellationToken)
 				?? throw new KeyNotFoundException("The implementation was not found.");
 			var implementation = library.Implementations.First(item => item.Id == implementationId);
+			if ((expectedImplementationVersion is { } implementationVersion && implementation.Version != implementationVersion)
+				|| (expectedLibraryVersion is { } libraryVersion && library.Version != libraryVersion))
+				throw new DbUpdateConcurrencyException("This implementation changed while you were editing it.");
 
 			if (normalizedRepositoryUrl is not null && await this._db.Libraries.AnyAsync(item => item.Id != library.Id
 				&& item.RepositoryUrl != null
-				&& item.RepositoryUrl.Equals(normalizedRepositoryUrl, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
+				&& item.RepositoryUrl.ToLower() == normalizedRepositoryUrl, cancellationToken))
 				throw new InvalidOperationException("That GitHub repository is already assigned to another library.");
 
 			var repositoryChanged = !string.Equals(library.RepositoryUrl, normalizedRepositoryUrl, StringComparison.OrdinalIgnoreCase);
@@ -1447,7 +1471,7 @@ public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status)
 public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media);
 public sealed record StatusCountDto(string Name, int Count);
 public sealed record LanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
-public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, bool ManualTracking, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, PullRequestDto? PullRequest);
+public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, bool ManualTracking, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, PullRequestDto? PullRequest, uint ImplementationRevision, uint LibraryRevision);
 public sealed record LibraryCreationResult(string Name, string Language, string RepositoryUrl, int FeatureCount);
 public sealed record TrackedLibraryOptionDto(string Key, string Name);
 public sealed record LibraryRemovalResult(string Name, int FeatureCount);

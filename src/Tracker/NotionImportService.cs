@@ -41,7 +41,9 @@ internal sealed partial class NotionImportService(TrackerDbContext db, ActivityT
 			details.Add((detail, isActive));
 		}
 
-		await using var transaction = await this._db.Database.BeginTransactionAsync(cancellationToken);
+		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
+		if (await this._db.Features.AnyAsync(cancellationToken) || await this._db.Libraries.AnyAsync(cancellationToken))
+			throw new InvalidOperationException("The tracker catalogue changed during import. The one-time import requires an empty database.");
 		var librariesByKey = new Dictionary<string, TrackedLibrary>(StringComparer.OrdinalIgnoreCase);
 		var featureKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		var importedFeatures = new List<TrackedFeature>(details.Count);

@@ -33,6 +33,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
+using Npgsql;
+
 using IPNetwork = System.Net.IPNetwork;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking;
@@ -323,6 +325,18 @@ public sealed class DiscordBot
 		this.WebApplication.UseForwardedHeaders();
 		this.WebApplication.UseRouting();
 		this.WebApplication.UseRateLimiter();
+		this.WebApplication.Use(async (context, next) =>
+		{
+			try
+			{
+				await next();
+			}
+			catch (DbUpdateException ex) when (IsTrackerWriteConflict(ex) && !context.Response.HasStarted)
+			{
+				context.Response.StatusCode = StatusCodes.Status409Conflict;
+				await context.Response.WriteAsJsonAsync(new { message = "Another update changed this tracker while you were editing. Refresh and try again." }, context.RequestAborted);
+			}
+		});
 		this.WebApplication.Use(async (context, next) =>
 		{
 			if (PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path))
@@ -686,7 +700,7 @@ public sealed class DiscordBot
 			{
 				return Results.BadRequest(new { message = ex.Message });
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not DbUpdateException dbException || !IsTrackerWriteConflict(dbException))
 			{
 				logger.LogError(ex, "Failed to create tracker feature.");
 				return Results.Problem("The feature could not be created right now.", statusCode: StatusCodes.Status500InternalServerError);
@@ -987,7 +1001,7 @@ public sealed class DiscordBot
 			{
 				return Results.BadRequest(new { message = ex.Message });
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not DbUpdateException dbException || !IsTrackerWriteConflict(dbException))
 			{
 				logger.LogError(ex, "Failed to update manual tracking for implementation {ImplementationId}.", implementationId);
 				return Results.Problem("The manual update could not be saved right now.", statusCode: StatusCodes.Status500InternalServerError);
@@ -1037,7 +1051,9 @@ public sealed class DiscordBot
 					payload.ReleaseUrl,
 					session is null ? null : checked((long)session.UserId),
 					session?.Username ?? "Local Development",
-					cancellationToken: cancellationToken);
+					cancellationToken: cancellationToken,
+					expectedImplementationVersion: payload.ImplementationRevision,
+					expectedLibraryVersion: payload.LibraryRevision);
 				return Results.NoContent();
 			}
 			catch (KeyNotFoundException ex)
@@ -1052,7 +1068,7 @@ public sealed class DiscordBot
 			{
 				return Results.Conflict(new { message = ex.Message });
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not DbUpdateException dbException || !IsTrackerWriteConflict(dbException))
 			{
 				logger.LogError(ex, "Failed to update implementation {ImplementationId}.", implementationId);
 				return Results.Problem("The implementation could not be updated right now.", statusCode: StatusCodes.Status500InternalServerError);
@@ -1099,7 +1115,7 @@ public sealed class DiscordBot
 			{
 				return Results.Conflict(new { message = ex.Message });
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not DbUpdateException dbException || !IsTrackerWriteConflict(dbException))
 			{
 				logger.LogError(ex, "Failed to attach GitHub PR to implementation {ImplementationId}.", implementationId);
 				return Results.Problem("The pull request could not be attached right now.", statusCode: StatusCodes.Status502BadGateway);
@@ -1146,7 +1162,7 @@ public sealed class DiscordBot
 			{
 				return Results.Conflict(new { message = ex.Message });
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not DbUpdateException dbException || !IsTrackerWriteConflict(dbException))
 			{
 				logger.LogError(ex, "Failed to record release for implementation {ImplementationId}.", implementationId);
 				return Results.Problem("The release could not be recorded right now.", statusCode: StatusCodes.Status500InternalServerError);
@@ -1194,7 +1210,7 @@ public sealed class DiscordBot
 			{
 				return Results.Conflict(new { message = ex.Message });
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not DbUpdateException dbException || !IsTrackerWriteConflict(dbException))
 			{
 				logger.LogError(ex, "Failed to update repository URL for implementation {ImplementationId}.", implementationId);
 				return Results.Problem("The library repository URL could not be updated right now.", statusCode: StatusCodes.Status500InternalServerError);
@@ -1630,6 +1646,10 @@ public sealed class DiscordBot
 	private static string SanitizeActivityFileName(string value)
 		=> new([.. value.Where(character => char.IsLetterOrDigit(character) || character is '-' or '_')]);
 
+	private static bool IsTrackerWriteConflict(DbUpdateException exception)
+		=> exception is DbUpdateConcurrencyException
+			|| exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Libraries_NormalizedRepositoryUrl" };
+
 	private sealed record UpdateLibraryRequest(string LibraryName, string Status, string? PrCommit, string? Version, string? Notes);
 	private sealed record CreateNotionRequest(string Title, string Description, bool AutoEnable = true);
 	private sealed record UpdateNotionMetadataRequest(string Title, string Description);
@@ -1638,7 +1658,7 @@ public sealed class DiscordBot
 	private sealed record SetFeaturePublicRequest(bool IsPublic);
 	private sealed record SetFeatureActiveRequest(bool IsActive);
 	private sealed record SetManualImplementationRequest(string Status, string? Version, string? CommitUrl);
-	private sealed record UpdateImplementationDetailsRequest(bool AutoTrack, string? Status, string? PullRequestUrl, string? Version, string? CommitUrl, string? RepositoryUrl, string? Notes, string? ReleaseUrl);
+	private sealed record UpdateImplementationDetailsRequest(bool AutoTrack, string? Status, string? PullRequestUrl, string? Version, string? CommitUrl, string? RepositoryUrl, string? Notes, string? ReleaseUrl, uint? ImplementationRevision, uint? LibraryRevision);
 	private sealed record AddPullRequestRequest(string Url);
 	private sealed record SetLibraryRepositoryRequest(string? RepositoryUrl);
 	private sealed record RecordReleaseRequest(string Version, string? ReleaseUrl);

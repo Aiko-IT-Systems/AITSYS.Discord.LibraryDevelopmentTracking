@@ -72,6 +72,7 @@ public sealed class TrackedFeatureMedia
 
 public sealed class TrackedLibrary
 {
+	public uint Version { get; set; }
 	public Guid Id { get; set; } = Guid.NewGuid();
 	public required string Key { get; set; }
 	public required string Name { get; set; }
@@ -87,6 +88,7 @@ public sealed class TrackedLibrary
 
 public sealed class FeatureImplementation
 {
+	public uint Version { get; set; }
 	public Guid Id { get; set; } = Guid.NewGuid();
 	public Guid FeatureId { get; set; }
 	public TrackedFeature Feature { get; set; } = null!;
