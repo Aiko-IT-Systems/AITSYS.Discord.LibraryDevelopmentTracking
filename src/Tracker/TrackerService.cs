@@ -11,18 +11,17 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, IDistributedCache cache, ILogger<TrackerService> logger, Config config, TrackerWriteCoordinator writes, TrackerUpdates updates, FeatureMediaStore mediaStore)
+public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, TrackerReadCache cache, ILogger<TrackerService> logger, Config config, TrackerWriteCoordinator writes, TrackerUpdates updates, FeatureMediaStore mediaStore)
 {
 	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private static readonly JsonSerializerOptions s_cacheOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 	private readonly TrackerDbContext _db = db;
 	private readonly GitHubPullRequestClient _gitHub = gitHub;
-	private readonly IDistributedCache _cache = cache;
+	private readonly TrackerReadCache _cache = cache;
 	private readonly ILogger<TrackerService> _logger = logger;
 	private readonly Config _config = config;
 	private readonly TrackerWriteCoordinator _writes = writes;
@@ -43,11 +42,10 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, CancellationToken cancellationToken = default)
 	{
 		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:v2";
-		var cached = await this.TryReadCacheAsync<IReadOnlyList<FeatureSummaryDto>>(cacheKey, cancellationToken);
+		var generation = await this._cache.GetGenerationAsync(cancellationToken);
+		var cached = await this._cache.ReadAsync<IReadOnlyList<FeatureSummaryDto>>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (cached is not null)
 			return cached;
-
-		var revision = this._writes.Revision;
 		var features = await this._db.Features.AsNoTracking()
 			.Where(feature => feature.IsActive && (includeUnpublished || feature.IsPublic))
 			.OrderByDescending(feature => feature.DiscordReleaseDate ?? DateOnly.FromDateTime(feature.CreatedAt.UtcDateTime))
@@ -64,7 +62,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				feature.Implementations.Count(implementation => implementation.Status != ImplementationStatus.Released),
 				feature.Implementations.Count(implementation => implementation.Status == ImplementationStatus.Released)))
 			.ToListAsync(cancellationToken);
-		await this.TryWriteCacheAsync(cacheKey, features, revision, cancellationToken);
+		await this._cache.WriteAsync(cacheKey, features, generation, s_cacheLifetime, s_cacheOptions, cancellationToken);
 		return features;
 	}
 
@@ -90,11 +88,11 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			cancellationToken))
 			return null;
 
-		var cached = await this.TryReadCacheAsync<FeatureDetailsDto>(cacheKey, cancellationToken);
+		// For public viewers, avoid serving a cached detail after a visibility revocation.
+		var generation = includeUnpublished ? await this._cache.GetGenerationAsync(cancellationToken) : null;
+		var cached = await this._cache.ReadAsync<FeatureDetailsDto>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (cached is not null)
 			return cached;
-
-		var revision = this._writes.Revision;
 		var feature = await this._db.Features.AsNoTracking()
 			.AsSplitQuery()
 			.Include(item => item.References)
@@ -102,7 +100,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.Include(item => item.Implementations).ThenInclude(item => item.Library)
 			.Include(item => item.Implementations).ThenInclude(item => item.PullRequest)
 			.Include(item => item.Implementations).ThenInclude(item => item.Releases)
-			.FirstOrDefaultAsync(item => item.IsActive && (item.Key == key || item.Id == featureId), cancellationToken);
+			.FirstOrDefaultAsync(item => item.IsActive && (includeUnpublished || item.IsPublic) && (item.Key == key || item.Id == featureId), cancellationToken);
 		if (feature is null)
 			return null;
 
@@ -140,7 +138,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, feature.IsPublic ? BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key) : null, statusCounts, languageCounts, libraries,
 			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
 			[.. feature.Media.Where(media => includeUnpublished || media.IsPublic).OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))]);
-		await this.TryWriteCacheAsync(cacheKey, details, revision, cancellationToken);
+		await this._cache.WriteAsync(cacheKey, details, generation, s_cacheLifetime, s_cacheOptions, cancellationToken);
 		return details;
 	}
 
@@ -151,17 +149,17 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			return new Dictionary<string, string[]>();
 
 		var cacheKey = $"tracker:pending-work:{(includeUnpublished ? "all" : "public")}:v1";
-		var pending = await this.TryReadCacheAsync<Dictionary<string, string[]>>(cacheKey, cancellationToken);
+		var generation = await this._cache.GetGenerationAsync(cancellationToken);
+		var pending = await this._cache.ReadAsync<Dictionary<string, string[]>>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (pending is null)
 		{
-			var revision = this._writes.Revision;
 			var rows = await this._db.Implementations.AsNoTracking()
 				.Where(item => item.Feature.IsActive && item.Library.IsActive && item.Status != ImplementationStatus.Released && (includeUnpublished || item.Feature.IsPublic))
 				.Select(item => new { item.FeatureId, item.Library.Name })
 				.ToListAsync(cancellationToken);
 			pending = rows.GroupBy(item => item.FeatureId.ToString())
 				.ToDictionary(group => group.Key, group => group.Select(item => item.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-			await this.TryWriteCacheAsync(cacheKey, pending, revision, cancellationToken);
+			await this._cache.WriteAsync(cacheKey, pending, generation, s_cacheLifetime, s_cacheOptions, cancellationToken);
 		}
 
 		return pending.Where(entry => entry.Value.Any(libraryFilter.Contains))
@@ -1100,8 +1098,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			this._writes.RecordWrite();
 		}, cancellationToken);
 
-		foreach (var feature in pullRequests.Select(pullRequest => pullRequest.Implementation.Feature).Where(feature => updatedFeatureIds.Contains(feature.Id)).DistinctBy(feature => feature.Id))
-			await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+		if (updatedFeatureIds.Count is not 0)
+			await this.InvalidateAllFeaturesAsync(cancellationToken);
 		return changed;
 	}
 
@@ -1297,74 +1295,14 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			ActorName = actorName
 		});
 
-	private async Task<T?> TryReadCacheAsync<T>(string key, CancellationToken cancellationToken)
-	{
-		try
-		{
-			var value = await this._cache.GetStringAsync(key, cancellationToken);
-			return value is null ? default : JsonSerializer.Deserialize<T>(value, s_cacheOptions);
-		}
-		catch (Exception ex)
-		{
-			this._logger.LogDebug(ex, "Tracker read cache is unavailable for {CacheKey}; using PostgreSQL.", key);
-			return default;
-		}
-	}
-
-	private async Task TryWriteCacheAsync<T>(string key, T value, long revision, CancellationToken cancellationToken)
-	{
-		try
-		{
-			var payload = JsonSerializer.Serialize(value, s_cacheOptions);
-			await this._writes.RunExclusiveAsync(async () =>
-			{
-				if (revision == this._writes.Revision)
-					await this._cache.SetStringAsync(key, payload, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = s_cacheLifetime }, cancellationToken);
-			}, cancellationToken);
-		}
-		catch (Exception ex)
-		{
-			this._logger.LogDebug(ex, "Tracker read cache is unavailable for {CacheKey}; continuing without Redis.", key);
-		}
-	}
-
 	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
-		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v5";
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v6";
 
-	internal async Task InvalidateFeatureAsync(string featureKey, Guid featureId, CancellationToken cancellationToken)
-	{
-		string[] cacheKeys =
-		[
-			"tracker:features:all:v2", "tracker:features:public:v2",
-			"tracker:pending-work:all:v1", "tracker:pending-work:public:v1",
-			"public:catalogue:overview:v3", $"public:feature:{featureKey}:detail:v7",
-			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: true),
-			GetFeatureDetailsCacheKey(featureKey, includeUnpublished: false),
-			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: true),
-			GetFeatureDetailsCacheKey(featureId.ToString("D"), includeUnpublished: false),
-			GetFeatureDetailsCacheKey(featureId.ToString("N"), includeUnpublished: true),
-			GetFeatureDetailsCacheKey(featureId.ToString("N"), includeUnpublished: false)
-		];
-		foreach (var key in cacheKeys)
-		{
-			try
-			{
-				await this._cache.RemoveAsync(key, cancellationToken);
-			}
-			catch (Exception ex)
-			{
-				this._logger.LogDebug(ex, "Tracker read cache invalidation failed for {CacheKey}.", key);
-			}
-		}
-		this._updates.Publish();
-	}
+	internal Task InvalidateFeatureAsync(string featureKey, Guid featureId, CancellationToken cancellationToken)
+		=> this._updates.PublishAsync();
 
-	private async Task InvalidateAllFeaturesAsync(CancellationToken cancellationToken)
-	{
-		var features = await this._db.Features.AsNoTracking().Select(feature => new { feature.Key, feature.Id }).ToListAsync(cancellationToken);
-		foreach (var feature in features)
-			await this.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
-	}
+	internal Task InvalidateAllFeaturesAsync(CancellationToken cancellationToken)
+		=> this._updates.PublishAsync();
 
 	[GeneratedRegex("[^a-z0-9.+-]+")]
 	private static partial Regex CleanNameRegex();

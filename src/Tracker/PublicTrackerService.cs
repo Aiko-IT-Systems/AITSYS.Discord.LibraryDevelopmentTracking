@@ -5,28 +5,22 @@
 using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributedCache cache, ILogger<PublicTrackerService> logger, TrackerWriteCoordinator writes, FeatureMediaStore mediaStore)
+public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadCache cache, FeatureMediaStore mediaStore)
 {
 	private const string OverviewCacheKey = "public:catalogue:overview:v3";
 	private static readonly JsonSerializerOptions s_pullRequestJsonOptions = new() { PropertyNameCaseInsensitive = true };
-	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(10);
+	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private readonly PublicTrackerDbContext _db = db;
-	private readonly IDistributedCache _cache = cache;
-	private readonly ILogger<PublicTrackerService> _logger = logger;
-	private readonly TrackerWriteCoordinator _writes = writes;
+	private readonly TrackerReadCache _cache = cache;
 	private readonly FeatureMediaStore _mediaStore = mediaStore;
 
-	public Task<PublicCatalogueOverviewDto> GetOverviewAsync(CancellationToken cancellationToken = default)
-		=> this.ReadCurrentAsync(revision => this.LoadOverviewAsync(revision, cancellationToken), cancellationToken);
-
-	private async Task<PublicCatalogueOverviewDto> LoadOverviewAsync(long revision, CancellationToken cancellationToken)
+	public async Task<PublicCatalogueOverviewDto> GetOverviewAsync(CancellationToken cancellationToken = default)
 	{
-		var cached = await this.ReadAsync<PublicCatalogueOverviewDto>(OverviewCacheKey, cancellationToken);
+		var generation = await this._cache.GetGenerationAsync(cancellationToken);
+		var cached = await this._cache.ReadAsync<PublicCatalogueOverviewDto>(OverviewCacheKey, generation, null, cancellationToken);
 		if (cached is not null)
 		{
 			var publishedKeys = await this._db.Features
@@ -68,25 +62,32 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 			.Distinct(StringComparer.OrdinalIgnoreCase)
 			.Count();
 		var result = new PublicCatalogueOverviewDto([.. features.Select(item => item.Summary)], [.. features.Select(item => item.Stats)], features.Count, trackedLibraryCount, features.Sum(item => item.Summary.LibraryCount));
-		await this.WriteAsync(OverviewCacheKey, result, revision, cancellationToken);
+		await this._cache.WriteAsync(OverviewCacheKey, result, generation, s_cacheLifetime, null, cancellationToken);
 		return result;
 	}
 
-	public Task<PublicFeatureDetailsDto?> GetFeatureDetailsAsync(string key, CancellationToken cancellationToken = default)
-		=> this.ReadCurrentAsync(revision => this.LoadFeatureDetailsAsync(key, revision, cancellationToken), cancellationToken);
-
-	private async Task<PublicFeatureDetailsDto?> LoadFeatureDetailsAsync(string key, long revision, CancellationToken cancellationToken)
+	public async Task<PublicFeatureDetailsDto?> GetFeatureDetailsAsync(string key, CancellationToken cancellationToken = default)
 	{
 		var cacheKey = $"public:feature:{key}:detail:v7";
-		var cached = await this.ReadAsync<PublicFeatureDetailsDto>(cacheKey, cancellationToken);
+		var generation = await this._cache.GetGenerationAsync(cancellationToken);
+		var cached = await this._cache.ReadAsync<PublicFeatureDetailsDto>(cacheKey, generation, null, cancellationToken);
 		if (cached is not null)
-			return await this._db.Features.AnyAsync(row => row.FeatureKey == key, cancellationToken) ? cached : null;
+		{
+			if (!await this._db.Features.AnyAsync(row => row.FeatureKey == key, cancellationToken))
+				return null;
+
+			var visibleMediaIds = await this._db.FeatureMedia.Where(row => row.FeatureKey == key)
+				.Select(row => row.MediaId)
+				.ToListAsync(cancellationToken);
+			if (visibleMediaIds.ToHashSet().SetEquals(cached.Media.Select(media => media.Id)))
+				return cached;
+		}
 
 		var rows = await this._db.Features.AsNoTracking()
 			.Where(row => row.FeatureKey == key)
 			.OrderBy(row => row.LibraryName)
 			.ToListAsync(cancellationToken);
-		if (rows.Count == 0)
+		if (rows.Count is 0)
 			return null;
 
 		var first = rows[0];
@@ -111,7 +112,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 				row.Version,
 				row.PullRequestLink is null ? null : JsonSerializer.Deserialize<PublicPullRequestLink>(row.PullRequestLink, s_pullRequestJsonOptions),
 				row.CommitUrl))]);
-		await this.WriteAsync(cacheKey, details, revision, cancellationToken);
+		await this._cache.WriteAsync(cacheKey, details, generation, s_cacheLifetime, null, cancellationToken);
 		return details;
 	}
 
@@ -126,49 +127,6 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, IDistributed
 
 		var path = this._mediaStore.GetPath(media.StorageKey);
 		return path is null ? null : new PublicFeatureMediaFile(path, media.ContentType);
-	}
-
-	private async Task<T> ReadCurrentAsync<T>(Func<long, Task<T>> load, CancellationToken cancellationToken)
-	{
-		while (true)
-		{
-			cancellationToken.ThrowIfCancellationRequested();
-			var revision = this._writes.Revision;
-			var result = await load(revision);
-			if (revision == this._writes.Revision)
-				return result;
-		}
-	}
-
-	private async Task<T?> ReadAsync<T>(string key, CancellationToken token)
-	{
-		try
-		{
-			var value = await this._cache.GetStringAsync(key, token);
-			return value is null ? default : JsonSerializer.Deserialize<T>(value);
-		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
-		{
-			this._logger.LogWarning(ex, "Redis cache read failed for public catalogue key {CacheKey}; reading the restricted public database view.", key);
-			return default;
-		}
-	}
-
-	private async Task WriteAsync<T>(string key, T value, long revision, CancellationToken token)
-	{
-		try
-		{
-			var payload = JsonSerializer.Serialize(value);
-			await this._writes.RunExclusiveAsync(async () =>
-			{
-				if (revision == this._writes.Revision)
-					await this._cache.SetStringAsync(key, payload, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = s_cacheLifetime }, token);
-			}, token);
-		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
-		{
-			this._logger.LogWarning(ex, "Redis cache write failed for public catalogue key {CacheKey}.", key);
-		}
 	}
 }
 

@@ -271,7 +271,9 @@ public sealed class DiscordBot
 		});
 		builder.Services.AddSingleton<GitHubPullRequestClient>();
 		builder.Services.AddSingleton<TrackerWriteCoordinator>();
+		builder.Services.AddSingleton<TrackerReadCache>();
 		builder.Services.AddSingleton<TrackerUpdates>();
+		builder.Services.AddHostedService(services => services.GetRequiredService<TrackerUpdates>());
 		builder.Services.AddScoped<TrackerService>();
 		builder.Services.AddScoped<NotionImportService>();
 		if (!this._designPreview)

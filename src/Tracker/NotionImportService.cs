@@ -164,8 +164,8 @@ internal sealed partial class NotionImportService(TrackerDbContext db, ActivityT
 			await transaction.CommitAsync(cancellationToken);
 			return saved;
 		}, cancellationToken);
-		foreach (var feature in importedFeatures)
-			await this._tracker.InvalidateFeatureAsync(feature.Key, feature.Id, cancellationToken);
+		if (importedFeatures.Count is not 0)
+			await this._tracker.InvalidateAllFeaturesAsync(cancellationToken);
 		this._logger.LogInformation("Imported {FeatureCount} features, {LibraryCount} libraries, and {ImplementationCount} implementation records from Notion.", details.Count, librariesByKey.Count, implementationCount);
 		return new(details.Count, librariesByKey.Count, implementationCount);
 	}
