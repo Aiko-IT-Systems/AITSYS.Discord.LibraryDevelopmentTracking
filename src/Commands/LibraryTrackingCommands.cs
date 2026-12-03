@@ -126,7 +126,8 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			var changesNotes = !string.Equals(proposedNotes, originalNotes, StringComparison.Ordinal);
 
 			var stateBeforePreview = await ReadImplementationStateAsync(scopeFactory, implementationId);
-			if (stateBeforePreview is null || stateBeforePreview.Status != ParseStatus(implementation.Status)
+			if (stateBeforePreview is null || stateBeforePreview.Version != implementation.ImplementationRevision
+				|| stateBeforePreview.Status != ParseStatus(implementation.Status)
 				|| !string.Equals(stateBeforePreview.Notes, implementation.Notes, StringComparison.Ordinal))
 			{
 				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("This implementation changed while the form was open. Run the command again to review the latest version.", DiscordColor.Yellow));
@@ -175,40 +176,27 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			}
 
 			var actorId = checked((long)ctx.UserId);
-			var completedWrite = false;
 			try
 			{
 				await using var scope = scopeFactory.CreateAsyncScope();
 				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+				var expectedVersion = stateBeforePreview.Version;
 				if (hasPullRequest)
-				{
-					await tracker.AddPullRequestAsync(implementationId, pullRequestUrl!, actorId, actorName: ctx.User.Username, source: "discord-command");
-					completedWrite = true;
-				}
+					await tracker.AddPullRequestAsync(implementationId, pullRequestUrl!, actorId, ctx.User.Username, "discord-command",
+						expectedVersion: expectedVersion, replaceNotes: changesNotes, notes: proposedNotes);
 				else if (manualStatus is { } status)
-				{
-					await tracker.SetManualImplementationAsync(implementationId, status, version, commitUrl, actorId, ctx.User.Username, source: "discord-command");
-					completedWrite = true;
-				}
+					await tracker.SetManualImplementationAsync(implementationId, status, version, commitUrl, actorId, ctx.User.Username, "discord-command",
+						expectedVersion: expectedVersion, replaceNotes: changesNotes, notes: proposedNotes);
 				else if (hasRelease)
-				{
-					await tracker.RecordReleaseAsync(implementationId, version!, null, actorId, actorName: ctx.User.Username, source: "discord-command");
-					completedWrite = true;
-				}
-				if (changesNotes)
-					await tracker.UpdateNotesAsync(implementationId, proposedNotes, actorId, actorName: ctx.User.Username, source: "discord-command");
+					await tracker.RecordReleaseAsync(implementationId, version!, null, actorId, ctx.User.Username, "discord-command",
+						expectedVersion: expectedVersion, replaceNotes: changesNotes, notes: proposedNotes);
+				else if (changesNotes)
+					await tracker.UpdateNotesAsync(implementationId, proposedNotes, actorId, ctx.User.Username, "discord-command",
+						expectedVersion: expectedVersion);
 			}
-			catch (DbUpdateConcurrencyException)
+			catch (DbUpdateException ex) when (DiscordBot.IsTrackerWriteConflict(ex))
 			{
-				var warning = completedWrite
-					? "The status change was saved, but the note changed while this command was running. Refresh and retry the note separately."
-					: "This implementation changed while you were saving. Refresh and try again.";
-				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse(warning, DiscordColor.Yellow));
-				return;
-			}
-			catch (Exception) when (completedWrite)
-			{
-				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("The implementation update was saved, but the note could not be saved. Check the latest state before trying again.", DiscordColor.Yellow));
+				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("This implementation changed while you were saving. No changes were made. Refresh and try again.", DiscordColor.Yellow));
 				return;
 			}
 
@@ -224,7 +212,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 		}
 	}
 
-	private sealed record ImplementationState(ImplementationStatus Status, string? Notes, string? ReferenceUrl, DateTimeOffset UpdatedAt);
+	private sealed record ImplementationState(ImplementationStatus Status, string? Notes, string? ReferenceUrl, uint Version);
 
 	private static async Task<ImplementationState?> ReadImplementationStateAsync(IServiceScopeFactory scopeFactory, Guid implementationId)
 	{
@@ -232,7 +220,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 		return await db.Implementations.AsNoTracking()
 			.Where(item => item.Id == implementationId && item.Feature.IsActive && item.Library.IsActive)
-			.Select(item => new ImplementationState(item.Status, item.Notes, item.ReferenceUrl, item.UpdatedAt))
+			.Select(item => new ImplementationState(item.Status, item.Notes, item.ReferenceUrl, item.Version))
 			.SingleOrDefaultAsync();
 	}
 

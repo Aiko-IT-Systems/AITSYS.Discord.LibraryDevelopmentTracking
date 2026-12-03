@@ -38,6 +38,8 @@ export function useFeatureAdmin({
 	>([]);
 	const [adminFeatureSearch, setAdminFeatureSearch] = useState("");
 	const [featureEditId, setFeatureEditId] = useState<string | null>(null);
+	const featureEditRevision = useRef<number | undefined>(undefined);
+	const savedFeaturePayload = useRef<string | null>(null);
 	const [featureEditIsNew, setFeatureEditIsNew] = useState(false);
 	const [featureEditTitle, setFeatureEditTitle] = useState("");
 	const [featureEditDescription, setFeatureEditDescription] = useState("");
@@ -79,6 +81,8 @@ export function useFeatureAdmin({
 	}
 
 	function beginFeatureEdit(feature: FeatureVisibility) {
+		featureEditRevision.current = feature.revision;
+		savedFeaturePayload.current = null;
 		setFeatureEditIsNew(false);
 		setFeatureEditId(feature.id);
 		setFeatureEditTitle(feature.title);
@@ -96,6 +100,8 @@ export function useFeatureAdmin({
 	}
 
 	function beginFeatureCreate() {
+		featureEditRevision.current = undefined;
+		savedFeaturePayload.current = null;
 		setFeatureEditId(null);
 		setFeatureEditIsNew(true);
 		setFeatureEditTitle("");
@@ -132,9 +138,10 @@ export function useFeatureAdmin({
 				isPublic: featureEditIsPublic,
 				references,
 			};
+			const payloadKey = JSON.stringify(payload);
 			let targetFeatureId = featureEditId;
 			if (featureEditIsNew) {
-				const feature = await fetchActivityJson<{ id: string; customId: string }>(
+				const feature = await fetchActivityJson<{ id: string; customId: string; revision?: number }>(
 					"/api/admin/tracker/features",
 					{
 						method: "POST",
@@ -143,19 +150,25 @@ export function useFeatureAdmin({
 					},
 				);
 				targetFeatureId = feature.id;
+				featureEditRevision.current = feature.revision;
+				savedFeaturePayload.current = payloadKey;
 				metadataSaved = true;
 				setFeatureEditIsNew(false);
 				setFeatureEditId(feature.id);
 				await loadTrackers(false, feature.customId);
-			} else {
-				await fetchActivityJson(
+			} else if (savedFeaturePayload.current !== payloadKey) {
+				const saved = await fetchActivityJson<{ revision?: number } | null>(
 					`/api/admin/tracker/features/${encodeURIComponent(featureEditId!)}`,
 					{
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify(payload),
+						body: JSON.stringify({ ...payload, revision: featureEditRevision.current }),
 					},
 				);
+				featureEditRevision.current = saved?.revision;
+				savedFeaturePayload.current = payloadKey;
+				metadataSaved = true;
+			} else {
 				metadataSaved = true;
 			}
 			if (targetFeatureId && featureEditRemovedMediaIds.length > 0) {

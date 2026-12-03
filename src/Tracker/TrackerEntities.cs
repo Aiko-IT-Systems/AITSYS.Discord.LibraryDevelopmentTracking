@@ -22,6 +22,7 @@ public enum PullRequestState
 
 public sealed class TrackedFeature
 {
+	public uint Version { get; set; }
 	public Guid Id { get; set; } = Guid.NewGuid();
 	public required string Key { get; set; }
 	public required string Title { get; set; }

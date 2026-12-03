@@ -349,12 +349,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		this._db.Features.Add(feature);
 		await this.CommitWriteAsync(transaction, cancellationToken);
 		await this.InvalidateTrackerAsync();
-		return new FeatureSummaryDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DiscordReleaseDate, feature.Implementations.Count, 0);
+		return new FeatureSummaryDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DiscordReleaseDate, feature.Implementations.Count, 0, feature.Version);
 	}
 
 	public async Task<IReadOnlyList<FeatureVisibilityDto>> GetFeatureVisibilityAsync(CancellationToken cancellationToken = default)
 	{
-		var features = await this._db.Features.AsNoTracking()
+		var features = await this._db.Features.AsNoTracking().AsSplitQuery()
 			.Include(feature => feature.References)
 			.Include(feature => feature.Media)
 			.OrderByDescending(feature => feature.DiscordReleaseDate ?? DateOnly.FromDateTime(feature.CreatedAt.UtcDateTime))
@@ -363,10 +363,10 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.ToListAsync(cancellationToken);
 		return [.. features.Select(feature => new FeatureVisibilityDto(feature.Id, feature.Title, feature.Description, feature.DiscordReleaseDate, feature.IsActive, feature.IsPublic,
 			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
-			[.. feature.Media.OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))]))];
+			[.. feature.Media.OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))], feature.Version))];
 	}
 
-	public async Task UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, bool isActive, bool isPublic, IReadOnlyList<FeatureReferenceInput>? references = null, CancellationToken cancellationToken = default)
+	public async Task<uint> UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, bool isActive, bool isPublic, IReadOnlyList<FeatureReferenceInput>? references = null, CancellationToken cancellationToken = default, uint? expectedVersion = null)
 	{
 		var cleanTitle = title.Trim();
 		if (string.IsNullOrWhiteSpace(cleanTitle) || cleanTitle.Length > 200)
@@ -377,6 +377,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 		var feature = await this._db.Features.Include(item => item.References).FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
 			?? throw new KeyNotFoundException("The feature was not found.");
+		if (expectedVersion is { } version && feature.Version != version)
+			throw new DbUpdateConcurrencyException("This tracker changed while you were editing it.");
 		feature.Title = cleanTitle;
 		feature.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
 		feature.DiscordReleaseDate = discordReleaseDate;
@@ -412,6 +414,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this._db.SaveChangesAsync(cancellationToken);
 
 		await this.InvalidateTrackerAsync();
+		return feature.Version;
 	}
 
 	public async Task<FeatureMediaDto> AddFeatureMediaAsync(Guid featureId, string description, string contentType, long contentLength, Stream content, bool isPublic = false, CancellationToken cancellationToken = default)
@@ -522,7 +525,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task AddPullRequestAsync(Guid implementationId, string url, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default)
+	public async Task AddPullRequestAsync(Guid implementationId, string url, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default,
+		uint? expectedVersion = null, bool replaceNotes = false, string? notes = null)
 	{
 		if (!GitHubPullRequestClient.TryParsePullRequestUrl(url, out var parsed) || parsed is null)
 			throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/pull/{number} URL.", nameof(url));
@@ -537,7 +541,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			&& currentPullRequest.RepositoryOwner == repositoryOwner
 			&& currentPullRequest.RepositoryName == repositoryName
 			&& currentPullRequest.Number == parsed.Number;
-		if (matchesCurrentPullRequest && !currentPullRequest!.ManualTracking)
+		if (!replaceNotes && expectedVersion is null && matchesCurrentPullRequest && !currentPullRequest!.ManualTracking)
 			return;
 
 		var pullRequest = new TrackedPullRequest
@@ -554,13 +558,22 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
 			?? throw new KeyNotFoundException("The implementation was not found.");
+		CheckImplementationVersion(implementation, expectedVersion);
 		var existingPullRequest = implementation.PullRequest;
 		var samePullRequest = existingPullRequest is not null
 			&& existingPullRequest.RepositoryOwner == repositoryOwner
 			&& existingPullRequest.RepositoryName == repositoryName
 			&& existingPullRequest.Number == parsed.Number;
 		if (samePullRequest && !implementation.ManualTracking)
+		{
+			if (replaceNotes)
+			{
+				ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
+				await this._db.SaveChangesAsync(cancellationToken);
+				await this.InvalidateTrackerAsync();
+			}
 			return;
+		}
 
 		var previousUrl = existingPullRequest?.Url;
 		var previousStatus = implementation.Status;
@@ -619,12 +632,15 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 		RecalculateStatus(implementation, previousStatus, eventType, actorDiscordUserId);
 		AddAudit(implementation, eventType, summary, previousValue, newValue, source, actorDiscordUserId, actorName);
+		if (replaceNotes)
+			ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
 		await this._db.SaveChangesAsync(cancellationToken);
 
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task RecordReleaseAsync(Guid implementationId, string version, string? releaseUrl, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default)
+	public async Task RecordReleaseAsync(Guid implementationId, string version, string? releaseUrl, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default,
+		uint? expectedVersion = null, bool replaceNotes = false, string? notes = null)
 	{
 		var cleanVersion = version.Trim();
 		if (string.IsNullOrWhiteSpace(cleanVersion) || cleanVersion.Length > 100)
@@ -636,6 +652,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
 			?? throw new KeyNotFoundException("The implementation was not found.");
+		CheckImplementationVersion(implementation, expectedVersion);
 		if (implementation.Status != ImplementationStatus.ReadyForRelease)
 			throw new InvalidOperationException("A release can only be recorded after all tracked pull requests are merged.");
 
@@ -652,6 +669,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		implementation.UpdatedAt = DateTimeOffset.UtcNow;
 		AddStatusEvent(implementation, previousStatus, "release-recorded", actorDiscordUserId);
 		AddAudit(implementation, "release-recorded", "Recorded a release", previousStatus.ToString(), $"{cleanVersion} · Released", source, actorDiscordUserId, actorName);
+		if (replaceNotes)
+			ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
 		await this._db.SaveChangesAsync(cancellationToken);
 
 		await this.InvalidateTrackerAsync();
@@ -912,13 +931,32 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		target.ClosedAt = snapshot.ClosedAt;
 	}
 
-	public async Task UpdateNotesAsync(Guid implementationId, string? notes, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default)
+	private static void CheckImplementationVersion(FeatureImplementation implementation, uint? expectedVersion)
+	{
+		if (expectedVersion is { } version && implementation.Version != version)
+			throw new DbUpdateConcurrencyException("This implementation changed after the preview.");
+	}
+
+	private static void ApplyConfirmedNotes(FeatureImplementation implementation, string? notes, long? actorId, string? actorName, string source)
+	{
+		if (notes?.Length > 4000)
+			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
+
+		var previous = implementation.Notes;
+		implementation.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+		if (!string.Equals(previous, implementation.Notes, StringComparison.Ordinal))
+			AddAudit(implementation, "notes-updated", "Updated the private implementation note", previous, implementation.Notes, source, actorId, actorName);
+	}
+
+	public async Task UpdateNotesAsync(Guid implementationId, string? notes, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default,
+		uint? expectedVersion = null)
 	{
 		if (notes?.Length > 4000)
 			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
 
 		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
 			?? throw new KeyNotFoundException("The implementation was not found.");
+		CheckImplementationVersion(implementation, expectedVersion);
 		var previousNotes = implementation.Notes;
 		implementation.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
 		implementation.UpdatedByDiscordUserId = actorDiscordUserId;
@@ -930,11 +968,13 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task SetManualImplementationAsync(Guid implementationId, ImplementationStatus status, string? version, string? commitUrl, long? actorDiscordUserId, string? actorName, string source = "activity", CancellationToken cancellationToken = default)
+	public async Task SetManualImplementationAsync(Guid implementationId, ImplementationStatus status, string? version, string? commitUrl, long? actorDiscordUserId, string? actorName, string source = "activity", CancellationToken cancellationToken = default,
+		uint? expectedVersion = null, bool replaceNotes = false, string? notes = null)
 	{
 
 		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
 			?? throw new KeyNotFoundException("The implementation was not found.");
+		CheckImplementationVersion(implementation, expectedVersion);
 		var cleanVersion = version?.Trim();
 		if (status == ImplementationStatus.Released && string.IsNullOrWhiteSpace(cleanVersion))
 			throw new ArgumentException("Enter a release version when setting the status to Released.", nameof(version));
@@ -970,6 +1010,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (!string.Equals(previousReference, implementation.ReferenceUrl, StringComparison.Ordinal))
 			AddAudit(implementation, "commit-reference-updated", "Updated commit reference", previousReference, implementation.ReferenceUrl, source, actorDiscordUserId, actorName);
 
+		if (replaceNotes)
+			ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
 		await this._db.SaveChangesAsync(cancellationToken);
 
 		await this.InvalidateTrackerAsync();
@@ -1375,8 +1417,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private static partial Regex DiscordChannelAndMessageRegex { get; }
 }
 
-public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount);
-public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media);
+public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount, uint? Revision = null);
+public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media, uint Revision);
 public sealed record FeatureReferenceInput(FeatureReferenceKind Kind, string Url);
 public sealed record FeatureReferenceDto(string Kind, string Url);
 public sealed record FeatureMediaDto(Guid Id, string Description, string ContentType, int SortOrder, string Url, bool IsPublic);

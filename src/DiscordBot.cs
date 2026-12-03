@@ -729,8 +729,8 @@ public sealed class DiscordBot
 				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
-				await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, payload.References, cancellationToken);
-				return Results.NoContent();
+				var revision = await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, payload.References, cancellationToken, payload.Revision);
+				return Results.Json(new { revision });
 			}
 			catch (ArgumentException ex)
 			{
@@ -1647,7 +1647,7 @@ public sealed class DiscordBot
 	private static string SanitizeActivityFileName(string value)
 		=> new([.. value.Where(character => char.IsLetterOrDigit(character) || character is '-' or '_')]);
 
-	private static bool IsTrackerWriteConflict(DbUpdateException exception)
+	internal static bool IsTrackerWriteConflict(DbUpdateException exception)
 		=> exception is DbUpdateConcurrencyException
 			|| exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Libraries_NormalizedRepositoryUrl" or "IX_PullRequests_ImplementationId" or "IX_FeatureReferences_FeatureId_Kind" };
 
@@ -1655,7 +1655,7 @@ public sealed class DiscordBot
 	private sealed record CreateNotionRequest(string Title, string Description, bool AutoEnable = true);
 	private sealed record UpdateNotionMetadataRequest(string Title, string Description);
 	private sealed record CreateFeatureRequest(string Title, string? Description, DateOnly? DiscordReleaseDate = null, bool IsActive = false, bool IsPublic = false, FeatureReferenceInput[]? References = null);
-	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, FeatureReferenceInput[]? References = null);
+	private sealed record UpdateFeatureMetadataRequest(string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, FeatureReferenceInput[]? References = null, uint? Revision = null);
 	private sealed record SetFeaturePublicRequest(bool IsPublic);
 	private sealed record SetFeatureActiveRequest(bool IsActive);
 	private sealed record SetManualImplementationRequest(string Status, string? Version, string? CommitUrl);

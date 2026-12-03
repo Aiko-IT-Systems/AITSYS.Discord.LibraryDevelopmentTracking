@@ -24,6 +24,7 @@ export type AminTracker = {
 };
 export type FeatureVisibility = {
 	id: string;
+	revision?: number;
 	title: string;
 	description: string | null;
 	discordReleaseDate: string | null;
