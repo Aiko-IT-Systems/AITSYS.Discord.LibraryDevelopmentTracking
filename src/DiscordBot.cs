@@ -944,16 +944,12 @@ public sealed class DiscordBot
 				return Results.Json(new { message = "You are not allowed to view this library's history." }, statusCode: StatusCodes.Status403Forbidden);
 
 			var entries = await tracker.GetImplementationAuditAsync(implementationId, cancellationToken);
-			if (this._designPreview)
-				return Results.Json(entries);
-
-			return Results.Json(entries.Select(entry =>
-			{
-				return ulong.TryParse(entry.ActorDiscordUserId, out var actorId)
+			return this._designPreview
+				? Results.Json(entries)
+				: Results.Json(entries.Select(entry => ulong.TryParse(entry.ActorDiscordUserId, out var actorId)
 					&& discordClient.TryGetUser(actorId, out var actor, fetch: false)
 					? (entry with { ActorAvatarUrl = actor.AvatarUrl })
-					: entry;
-			}));
+					: entry));
 		});
 
 		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/manual", async (

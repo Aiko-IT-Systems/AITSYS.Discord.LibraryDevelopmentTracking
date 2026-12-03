@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed class FeatureMediaStore
+public sealed partial class FeatureMediaStore
 {
 	private const string StoragePathEnvironmentVariable = "FEATURE_MEDIA_STORAGE_PATH";
 	private readonly string _root = Path.GetFullPath(Environment.GetEnvironmentVariable(StoragePathEnvironmentVariable)
@@ -44,9 +44,9 @@ public sealed class FeatureMediaStore
 			{
 				ArrayPool<byte>.Shared.Return(buffer);
 			}
-			if (written != expectedLength)
-				throw new InvalidDataException("The uploaded media length did not match its multipart metadata.");
-			return storageKey;
+			return written != expectedLength
+				? throw new InvalidDataException("The uploaded media length did not match its multipart metadata.")
+				: storageKey;
 		}
 		catch
 		{
@@ -58,7 +58,7 @@ public sealed class FeatureMediaStore
 
 	public string? GetPath(string storageKey)
 	{
-		if (!Regex.IsMatch(storageKey, @"\A[0-9a-f]{32}\.(?:png|jpe?g|webp|gif|mp4|webm)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+		if (!StorageKeyRegex.IsMatch(storageKey))
 			return null;
 
 		var path = Path.Combine(this._root, storageKey);
@@ -72,4 +72,7 @@ public sealed class FeatureMediaStore
 			File.Delete(path);
 		return Task.CompletedTask;
 	}
+
+	[GeneratedRegex(@"\A[0-9a-f]{32}\.(?:png|jpe?g|webp|gif|mp4|webm)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex StorageKeyRegex { get; }
 }

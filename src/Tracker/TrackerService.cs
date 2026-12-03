@@ -28,7 +28,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private readonly TrackerUpdates _updates = updates;
 	private readonly FeatureMediaStore _mediaStore = mediaStore;
 
-	private Task SaveChangesAsync(CancellationToken cancellationToken)
+	private Task<int> SaveChangesAsync(CancellationToken cancellationToken)
 		=> this._writes.CommitAsync(() => this._db.SaveChangesAsync(cancellationToken), cancellationToken);
 
 	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, CancellationToken cancellationToken = default)
@@ -64,7 +64,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		var normalizedName = libraryName.ToLowerInvariant();
 		var rows = await this._db.Implementations.AsNoTracking()
 			.Where(implementation => implementation.Feature.IsActive && implementation.Library.IsActive
-				&& implementation.Library.Name.ToLower() == normalizedName)
+				&& implementation.Library.Name.Equals(normalizedName, StringComparison.CurrentCultureIgnoreCase))
 			.OrderBy(implementation => implementation.Feature.SortOrder)
 			.ThenBy(implementation => implementation.Feature.Title)
 			.Select(implementation => new { implementation.Feature.Title, implementation.Status })
@@ -173,12 +173,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			throw new ArgumentException("A library name of 1–160 characters is required.", nameof(name));
 
 		var normalizedName = cleanName.ToLowerInvariant();
-		if (await this._db.Libraries.AnyAsync(library => library.Name.ToLower() == normalizedName, cancellationToken))
+		if (await this._db.Libraries.AnyAsync(library => library.Name.Equals(normalizedName, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
 			throw new InvalidOperationException("A library with that name is already tracked.");
 
 		var repository = await this._gitHub.GetRepositoryInfoAsync(repositoryUrl, cancellationToken);
 		var normalizedRepositoryUrl = repository.Url.ToLowerInvariant();
-		if (await this._db.Libraries.AnyAsync(library => library.RepositoryUrl != null && library.RepositoryUrl.ToLower() == normalizedRepositoryUrl, cancellationToken))
+		if (await this._db.Libraries.AnyAsync(library => library.RepositoryUrl != null && library.RepositoryUrl.Equals(normalizedRepositoryUrl, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
 			throw new InvalidOperationException("That GitHub repository is already tracked.");
 
 		var id = Guid.NewGuid();
@@ -277,7 +277,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			normalizedUrl = $"https://github.com/{parsed.Owner.ToLowerInvariant()}/{parsed.Name.ToLowerInvariant()}";
 			if (await this._db.Libraries.AnyAsync(item => item.Id != library.Id
 				&& item.RepositoryUrl != null
-				&& item.RepositoryUrl.ToLower() == normalizedUrl, cancellationToken))
+				&& item.RepositoryUrl.Equals(normalizedUrl, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
 				throw new InvalidOperationException("That GitHub repository is already assigned to another library.");
 		}
 
@@ -385,10 +385,10 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 				for (var index = 0; index < normalizedReferences.Length; index++)
 				{
-					var reference = normalizedReferences[index];
-					if (existingReferences.TryGetValue(reference.Kind, out var existing))
+					var (kind, url) = normalizedReferences[index];
+					if (existingReferences.TryGetValue(kind, out var existing))
 					{
-						existing.Url = reference.Url;
+						existing.Url = url;
 						existing.SortOrder = index;
 						continue;
 					}
@@ -396,8 +396,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 					this._db.FeatureReferences.Add(new TrackedFeatureReference
 					{
 						FeatureId = featureId,
-						Kind = reference.Kind,
-						Url = reference.Url,
+						Kind = kind,
+						Url = url,
 						SortOrder = index
 					});
 				}
@@ -484,7 +484,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default)
 	{
 		var media = await this._db.FeatureMedia.AsNoTracking()
-			.Where(item => item.Id == mediaId && item.FeatureId == featureId && item.Feature.IsActive && (includeUnpublished || item.IsPublic && item.Feature.IsPublic))
+			.Where(item => item.Id == mediaId && item.FeatureId == featureId && item.Feature.IsActive && (includeUnpublished || (item.IsPublic && item.Feature.IsPublic)))
 			.Select(item => new { item.StorageKey, item.ContentType })
 			.FirstOrDefaultAsync(cancellationToken);
 		if (media is null)
@@ -752,7 +752,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 			if (normalizedRepositoryUrl is not null && await this._db.Libraries.AnyAsync(item => item.Id != library.Id
 				&& item.RepositoryUrl != null
-				&& item.RepositoryUrl.ToLower() == normalizedRepositoryUrl, cancellationToken))
+				&& item.RepositoryUrl.Equals(normalizedRepositoryUrl, StringComparison.CurrentCultureIgnoreCase), cancellationToken))
 				throw new InvalidOperationException("That GitHub repository is already assigned to another library.");
 
 			var repositoryChanged = !string.Equals(library.RepositoryUrl, normalizedRepositoryUrl, StringComparison.OrdinalIgnoreCase);
@@ -778,13 +778,13 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			{
 				var pullRequest = implementation.PullRequest;
 				var samePullRequest = pullRequest is not null
-					&& pullRequest.RepositoryOwner == parsedPullRequest!.Owner.ToLowerInvariant()
-					&& pullRequest.RepositoryName == parsedPullRequest.Repository.ToLowerInvariant()
+					&& pullRequest.RepositoryOwner.Equals(parsedPullRequest!.Owner, StringComparison.InvariantCultureIgnoreCase)
+					&& pullRequest.RepositoryName.Equals(parsedPullRequest.Repository, StringComparison.InvariantCultureIgnoreCase)
 					&& pullRequest.Number == parsedPullRequest.Number;
 				var eventType = "tracking-mode-changed";
 				var summary = "Switched to GitHub PR automation";
-				string? previousValue = previousManualTracking ? "Manual" : null;
-				string? newValue = previousManualTracking ? "GitHub PR automation" : null;
+				var previousValue = previousManualTracking ? "Manual" : null;
+				var newValue = previousManualTracking ? "GitHub PR automation" : null;
 
 				if (pullRequest is null)
 				{
@@ -851,8 +851,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				}
 				else
 				{
-					var sameReference = pullRequest.RepositoryOwner == parsedPullRequest.Owner.ToLowerInvariant()
-						&& pullRequest.RepositoryName == parsedPullRequest.Repository.ToLowerInvariant()
+					var sameReference = pullRequest.RepositoryOwner.Equals(parsedPullRequest.Owner, StringComparison.InvariantCultureIgnoreCase)
+						&& pullRequest.RepositoryName.Equals(parsedPullRequest.Repository, StringComparison.InvariantCultureIgnoreCase)
 						&& pullRequest.Number == parsedPullRequest.Number;
 					pullRequest.RepositoryOwner = parsedPullRequest.Owner.ToLowerInvariant();
 					pullRequest.RepositoryName = parsedPullRequest.Repository.ToLowerInvariant();
@@ -1071,7 +1071,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			if (pullRequests.Count == 0)
 				return;
 
-			changed = ApplyPollResults(pullRequests, results, updatedFeatureIds, pollInterval);
+			changed = this.ApplyPollResults(pullRequests, results, updatedFeatureIds, pollInterval);
 			await this._db.SaveChangesAsync(cancellationToken);
 			this._writes.RecordWrite();
 		}, cancellationToken);
@@ -1134,10 +1134,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 						ReleasedAt = discoveredRelease.PublishedAt
 					});
 				}
-				else if (existingRelease.ReleaseUrl is null)
-				{
-					existingRelease.ReleaseUrl = discoveredRelease.Url;
-				}
+				else
+					existingRelease.ReleaseUrl ??= discoveredRelease.Url;
 
 				var releasePreviousStatus = implementation.Status;
 				implementation.Status = ImplementationStatus.Released;
@@ -1368,12 +1366,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			var valid = reference.Kind switch
 			{
 				FeatureReferenceKind.GremlinDocumentationCommit => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
-					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/commit/[0-9a-f]{7,40}/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+					&& CommitUrlRegex.IsMatch(path),
 				FeatureReferenceKind.DocumentationPullRequest => uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
-					&& Regex.IsMatch(path, "^/[^/]+/[^/]+/pull/[1-9][0-9]*/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+					&& PullRequestUrlRegex.IsMatch(path),
 				FeatureReferenceKind.Announcement => new[] { "discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com" }
 					.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
-					&& Regex.IsMatch(path, "^/channels/[0-9]{17,20}/[0-9]{17,20}(?:/[0-9]{17,20})?/?$", RegexOptions.CultureInvariant),
+					&& DiscordChannelAndMessageRegex.IsMatch(path),
 				_ => false
 			};
 			if (!valid)
@@ -1427,6 +1425,15 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 	private static FeatureMediaDto ToFeatureMediaDto(Guid featureId, TrackedFeatureMedia media)
 		=> new(media.Id, media.Description, media.ContentType, media.SortOrder, $"/api/tracking/features/{featureId:D}/media/{media.Id:D}", media.IsPublic);
+
+	[GeneratedRegex("^/[^/]+/[^/]+/commit/[0-9a-f]{7,40}/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex CommitUrlRegex { get; }
+
+	[GeneratedRegex("^/[^/]+/[^/]+/pull/[1-9][0-9]*/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex PullRequestUrlRegex { get; }
+
+	[GeneratedRegex("^/channels/[0-9]{17,20}/[0-9]{17,20}(?:/[0-9]{17,20})?/?$", RegexOptions.CultureInvariant)]
+	private static partial Regex DiscordChannelAndMessageRegex { get; }
 }
 
 public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount);

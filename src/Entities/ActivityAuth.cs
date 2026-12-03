@@ -170,10 +170,9 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 					throw new UnauthorizedAccessException("The Discord application channel's guild could not be verified.");
 
 				var member = await guild.TryGetMemberAsync(userId, fetch: true);
-				if (member is null || (channel.PermissionsFor(member) & Permissions.AccessChannels) != Permissions.AccessChannels)
-					throw new UnauthorizedAccessException("You do not have access to this Discord application channel.");
-
-				return new ActivityLaunchContext(
+				return member is null || (channel.PermissionsFor(member) & Permissions.AccessChannels) != Permissions.AccessChannels
+					? throw new UnauthorizedAccessException("You do not have access to this Discord application channel.")
+					: new ActivityLaunchContext(
 					instanceId,
 					null,
 					channel.Id.ToString(),
