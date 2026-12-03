@@ -72,6 +72,8 @@ button {
 
 .sidebar-header {
 	display: flex;
+	align-items: center;
+	gap: 12px;
 	width: auto;
 	min-width: 0;
 	flex: 0 0 auto;
@@ -107,13 +109,19 @@ button {
 	background: transparent;
 }
 
+.activity-view-tabs {
+	flex: 0 0 auto;
+}
+
 .topbar-tracker-select {
+	grid-column: 2;
 	width: min(100%, 840px);
-	min-width: 220px;
+	min-width: 0;
 	justify-self: stretch;
 }
 
 .sidebar-tools {
+	grid-column: 3;
 	display: flex;
 	min-width: 0;
 	align-items: center;
@@ -1124,13 +1132,18 @@ button {
 	width: 100%;
 }
 
-.manage-content {
+.admin-page {
 	display: grid;
-	gap: 22px;
-	padding: 2px;
+	width: min(100%, 1120px);
+	gap: 24px;
+	margin-inline: auto;
 }
 
-.admin-list-heading h3 {
+.admin-page-header p {
+	margin: 6px 0 0;
+}
+
+.admin-list-heading h2 {
 	margin: 0;
 	white-space: nowrap;
 	flex: 0 0 auto;
@@ -1146,10 +1159,11 @@ button {
 
 .admin-list-tools {
 	display: flex;
-	flex: 0 1 420px;
+	flex: 0 1 640px;
 	min-width: 0;
 	align-items: center;
 	justify-content: flex-end;
+	flex-wrap: wrap;
 	gap: 8px;
 }
 
@@ -1157,6 +1171,10 @@ button {
 	flex: 1 1 260px;
 	width: min(100%, 300px);
 	min-width: 0;
+}
+
+.admin-feature-filter {
+	flex: 0 1 140px;
 }
 
 .admin-list-heading p {
@@ -1167,11 +1185,8 @@ button {
 
 .publication-list {
 	display: grid;
-	max-height: min(48vh, 480px);
 	gap: 8px;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	padding: 2px 6px 6px 0;
+	padding-block: 2px 6px;
 }
 
 .publication-row {
@@ -1187,6 +1202,10 @@ button {
 
 .publication-row[data-draft="true"] {
 	border-style: dashed;
+}
+
+.publication-row[data-editing="true"] {
+	border-color: var(--border-strong, rgba(255, 255, 255, .2));
 }
 
 .feature-edit-form {
@@ -1350,7 +1369,7 @@ button {
 	flex: 0 0 auto;
 }
 
-.publication-row[data-active="false"] .publication-title {
+.publication-row[data-active="false"]:not([data-editing="true"]):not([data-draft="true"]) .publication-title {
 	opacity: .58;
 }
 
@@ -1652,7 +1671,17 @@ button {
 	}
 
 	.sidebar-header {
+		gap: 6px;
 		padding: 0;
+	}
+
+	.navigation-primary:has(.activity-view-tabs) > .topbar-tracker-select {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+
+	.navigation-primary:has(.activity-view-tabs) > .sidebar-tools {
+		grid-row: 1;
 	}
 
 	.brand-mark.small {
@@ -1833,6 +1862,7 @@ button {
 	}
 
 	.admin-feature-search {
-		flex: 1 1 auto;
+		flex: 1 1 100%;
+		width: 100%;
 	}
 }

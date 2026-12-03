@@ -15,7 +15,7 @@ import {
 	Text,
 	TextArea,
 	IconButton,
-	GearIcon,
+	TabBar,
 	Card,
 	ButtonGroup,
 	Button,
@@ -77,7 +77,7 @@ import {
 	LibrariesTable,
 	AuditLogModal,
 	LibraryEditorModal,
-	TrackerAdminModal,
+	TrackerAdminPanel,
 } from "./components";
 import { useFeatureAdmin, useLibraryEditor } from "./hooks";
 
@@ -125,7 +125,7 @@ function App() {
 	const [auditLibrary, setAuditLibrary] = useState<Library | null>(null);
 	const [auditEntries, setAuditEntries] = useState<ImplementationAudit[]>([]);
 	const [auditLoading, setAuditLoading] = useState(false);
-	const [manageOpen, setManageOpen] = useState(false);
+	const [view, setView] = useState<"trackers" | "admin">("trackers");
 	const [shareBusy, setShareBusy] = useState(false);
 	const [shareChartBusy, setShareChartBusy] = useState<string | null>(null);
 	const [shareChartDialogKind, setShareChartDialogKind] = useState<
@@ -138,11 +138,14 @@ function App() {
 	const trackerListRequestId = useRef(0);
 	const foregroundTrackerListRequestId = useRef<number | null>(null);
 	const mainContentRef = useRef<HTMLElement>(null);
+	const activityShellRef = useRef<HTMLDivElement>(null);
 	const canManageTrackers =
 		!!session &&
 		(session.localDev ||
 			session.user.type === "Admin" ||
 			session.user.type === "Employee");
+	const adminView = canManageTrackers && view === "admin";
+	const TrackerPanel = canManageTrackers ? TabBar.Panel : "div";
 	const trackerReferences = currentTracker?.references ?? [];
 	const gremlinDocumentationCommitUrl = trackerReferences.find(
 		(reference) => reference.kind === "GremlinDocumentationCommit",
@@ -397,9 +400,18 @@ function App() {
 	}
 
 	useEffect(() => {
-		if (manageOpen && canManageTrackers)
-			void featureAdmin.loadFeatureVisibility();
-	}, [manageOpen, canManageTrackers]);
+		if (adminView) void featureAdmin.loadFeatureVisibility();
+	}, [adminView]);
+
+	function selectActivityView(nextView: string | number) {
+		if (nextView !== "trackers" && nextView !== "admin") return;
+		if (nextView === "admin" && !canManageTrackers) return;
+		if (nextView === view) return;
+		setInboxOpen(false);
+		setView(nextView);
+		mainContentRef.current?.scrollTo(0, 0);
+		activityShellRef.current?.scrollTo(0, 0);
+	}
 
 	useEffect(() => {
 		let alive = true;
@@ -455,7 +467,7 @@ function App() {
 	const refreshFromTrackerUpdate = useEffectEvent(async () => {
 		const [refreshed] = await Promise.all([
 			loadTrackers(true),
-			manageOpen && canManageTrackers
+			adminView
 				? featureAdmin.loadFeatureVisibility(true)
 				: null,
 		]);
@@ -567,7 +579,7 @@ function App() {
 		.filter((item) => item.libraries.length > 0);
 	const pendingInboxCount = pendingInboxItems.length;
 	return (
-		<div className="activity-shell">
+		<div className="activity-shell" ref={activityShellRef}>
 			{!session ? (
 				<Card
 					type={`${authFailed ? "warning" : "primary"}`}
@@ -603,118 +615,126 @@ function App() {
 				<>
 					<aside
 						className="sidebar sticky-navigation"
-						aria-label="Tracker navigation"
+						aria-label="Activity navigation"
 					>
-						<div className="navigation-primary">
+						<div className="navigation-primary" data-tracker-view={!adminView}>
 							<header className="sidebar-header">
 								<AppBrandingIcon className="small" />
-							</header>
-							<Combobox
-								options={trackerOptions}
-								value={selectedId ?? ""}
-								placeholder={
-									loadingTrackers
-										? "Loading trackers…"
-										: "Select a tracker"
-								}
-								aria-label="Search and select a tracker"
-								className="topbar-tracker-select"
-								disabled={!trackers.length}
-								onChange={(value: string) => {
-									void selectTracker(value);
-								}}
-							/>
-							<div className="sidebar-tools">
-								<div className="inbox-action">
-									<Menu
-										trigger={
-											<IconButton
-												aria-label={`Trackers with pending work: ${pendingInboxCount}`}
-												title="Pending library work"
-												size="md"
-												icon={InboxIcon}
-												variant="secondary"
-											/>
-										}
-										open={inboxOpen}
-										onOpenChange={setInboxOpen}
-										placement="bottom-end"
-										aria-label="Pending library work by tracker"
-									>
-										<MenuGroup
-											label={
-												localPendingPreview
-													? "Pending work · local preview"
-													: "Pending work"
-											}
-										>
-											{pendingInboxItems.length ? (
-												pendingInboxItems.map(
-													({
-														tracker: tracker,
-														libraries,
-													}) => (
-														<MenuItem
-															key={tracker.id}
-															label={tracker.name}
-															subtext={libraries.join(
-																", ",
-															)}
-															trailing={
-																libraries.length
-															}
-															onAction={() =>
-																void selectTracker(
-																	tracker.id,
-																)
-															}
-														/>
-													),
-												)
-											) : (
-												<MenuItem
-													label="No pending library work."
-													disabled
-												/>
-											)}
-										</MenuGroup>
-									</Menu>
-									{pendingInboxCount > 0 && (
-										<span
-											className="inbox-count-badge"
-											aria-hidden="true"
-										>
-											<NumberBadge
-												count={pendingInboxCount}
-												color="var(--badge-notification-background)"
-											/>
-										</span>
-									)}
-								</div>
-								<IconButton
-									aria-label="Refresh tracker list"
-									title="Refresh tracker list"
-									size="md"
-									icon={RefreshIcon}
-									variant="secondary"
-									loading={refreshing}
-									onClick={() =>
-										void loadTrackers(
-											true,
-											undefined,
-											false,
-										)
-									}
-								/>
 								{canManageTrackers && (
-									<IconButton
-										aria-label="Open tracker administration"
-										title="Tracker administration"
-										size="md"
-										icon={GearIcon}
-										variant="secondary"
-										onClick={() => setManageOpen(true)}
-									/>
+									<TabBar
+										type="top-pill"
+										selectedItem={adminView ? "admin" : "trackers"}
+										onItemSelect={selectActivityView}
+										aria-label="Activity view"
+										className="activity-view-tabs"
+									>
+										<TabBar.Item id="trackers">Trackers</TabBar.Item>
+										<TabBar.Item id="admin">Admin</TabBar.Item>
+									</TabBar>
+								)}
+							</header>
+							{!adminView && (
+								<Combobox
+									options={trackerOptions}
+									value={selectedId ?? ""}
+									placeholder={
+										loadingTrackers
+											? "Loading trackers…"
+											: "Select a tracker"
+									}
+									aria-label="Search and select a tracker"
+									className="topbar-tracker-select"
+									disabled={!trackers.length}
+									onChange={(value: string) => {
+										void selectTracker(value);
+									}}
+								/>
+							)}
+							<div className="sidebar-tools">
+								{!adminView && (
+									<>
+										<div className="inbox-action">
+											<Menu
+												trigger={
+													<IconButton
+														aria-label={`Trackers with pending work: ${pendingInboxCount}`}
+														title="Pending library work"
+														size="md"
+														icon={InboxIcon}
+														variant="secondary"
+													/>
+												}
+												open={inboxOpen}
+												onOpenChange={setInboxOpen}
+												placement="bottom-end"
+												aria-label="Pending library work by tracker"
+											>
+												<MenuGroup
+													label={
+														localPendingPreview
+															? "Pending work · local preview"
+															: "Pending work"
+													}
+												>
+													{pendingInboxItems.length ? (
+														pendingInboxItems.map(
+															({
+																tracker: tracker,
+																libraries,
+															}) => (
+																<MenuItem
+																	key={tracker.id}
+																	label={tracker.name}
+																	subtext={libraries.join(
+																		", ",
+																	)}
+																	trailing={
+																		libraries.length
+																	}
+																	onAction={() =>
+																		void selectTracker(
+																			tracker.id,
+																		)
+																	}
+																/>
+															),
+														)
+													) : (
+														<MenuItem
+															label="No pending library work."
+															disabled
+														/>
+													)}
+												</MenuGroup>
+											</Menu>
+											{pendingInboxCount > 0 && (
+												<span
+													className="inbox-count-badge"
+													aria-hidden="true"
+												>
+													<NumberBadge
+														count={pendingInboxCount}
+														color="var(--badge-notification-background)"
+													/>
+												</span>
+											)}
+										</div>
+										<IconButton
+											aria-label="Refresh tracker list"
+											title="Refresh tracker list"
+											size="md"
+											icon={RefreshIcon}
+											variant="secondary"
+											loading={refreshing}
+											onClick={() =>
+												void loadTrackers(
+													true,
+													undefined,
+													false,
+												)
+											}
+										/>
+									</>
 								)}
 								{viewer && (
 									<ViewerAvatar
@@ -748,402 +768,410 @@ function App() {
 								/>
 							</Card>
 						)}
-						{loadingDetails && (
-							<section
-								className="dashboard-skeleton"
-								role="status"
-								aria-label="Loading tracker details"
-							>
-								<header className="dashboard-skeleton-header">
-									<div className="dashboard-skeleton-title">
-										<span className="skeleton-block skeleton-title" />
-										<span className="skeleton-block skeleton-description" />
-									</div>
-									<div className="dashboard-skeleton-actions">
-										<span className="skeleton-block dashboard-skeleton-sync" />
-										<span className="skeleton-block" />
-										<span className="skeleton-block" />
-									</div>
-								</header>
-								<div className="dashboard-skeleton-metrics">
-									{Array.from({ length: 5 }, (_, index) => (
-										<div
-											className="dashboard-skeleton-metric"
-											key={index}
-										>
-											<span className="skeleton-block" />
-											<span className="skeleton-block" />
-											<span className="skeleton-block" />
-										</div>
-									))}
-								</div>
-								<div className="dashboard-skeleton-chart">
-									<div className="dashboard-skeleton-surface dashboard-skeleton-language-chart">
-										<div className="dashboard-skeleton-surface-heading">
-											<span className="skeleton-block" />
-											<span className="skeleton-block" />
-										</div>
-										<div className="dashboard-skeleton-bars">
-											{[
-												20, 42, 32, 18, 24, 38, 30, 34,
-												20, 22, 38, 74, 20, 28, 94,
-											].map((height, index) => (
-												<span
-													className="dashboard-skeleton-language-column"
+						{adminView ? (
+							<TabBar.Panel id="admin" aria-label="Tracker administration">
+								<TrackerAdminPanel controller={featureAdmin} />
+							</TabBar.Panel>
+						) : (
+							<TrackerPanel id="trackers" aria-label="Trackers">
+								{loadingDetails && (
+									<section
+										className="dashboard-skeleton"
+										role="status"
+										aria-label="Loading tracker details"
+									>
+										<header className="dashboard-skeleton-header">
+											<div className="dashboard-skeleton-title">
+												<span className="skeleton-block skeleton-title" />
+												<span className="skeleton-block skeleton-description" />
+											</div>
+											<div className="dashboard-skeleton-actions">
+												<span className="skeleton-block dashboard-skeleton-sync" />
+												<span className="skeleton-block" />
+												<span className="skeleton-block" />
+											</div>
+										</header>
+										<div className="dashboard-skeleton-metrics">
+											{Array.from({ length: 5 }, (_, index) => (
+												<div
+													className="dashboard-skeleton-metric"
 													key={index}
 												>
-													<span
-														className="skeleton-block"
-														style={{
-															height: `${height}%`,
-														}}
-													/>
 													<span className="skeleton-block" />
-												</span>
+													<span className="skeleton-block" />
+													<span className="skeleton-block" />
+												</div>
 											))}
 										</div>
-										<div className="dashboard-skeleton-language-legend">
-											{Array.from(
-												{ length: 5 },
-												(_, index) => (
-													<span key={index}>
+										<div className="dashboard-skeleton-chart">
+											<div className="dashboard-skeleton-surface dashboard-skeleton-language-chart">
+												<div className="dashboard-skeleton-surface-heading">
+													<span className="skeleton-block" />
+													<span className="skeleton-block" />
+												</div>
+												<div className="dashboard-skeleton-bars">
+													{[
+														20, 42, 32, 18, 24, 38, 30, 34,
+														20, 22, 38, 74, 20, 28, 94,
+													].map((height, index) => (
+														<span
+															className="dashboard-skeleton-language-column"
+															key={index}
+														>
+															<span
+																className="skeleton-block"
+																style={{
+																	height: `${height}%`,
+																}}
+															/>
+															<span className="skeleton-block" />
+														</span>
+													))}
+												</div>
+												<div className="dashboard-skeleton-language-legend">
+													{Array.from(
+														{ length: 5 },
+														(_, index) => (
+															<span key={index}>
+																<i className="skeleton-block" />
+																<i className="skeleton-block" />
+															</span>
+														),
+													)}
+												</div>
+											</div>
+										</div>
+										<div className="dashboard-skeleton-surface dashboard-skeleton-table">
+											<div className="dashboard-skeleton-surface-heading">
+												<div className="dashboard-skeleton-table-title">
+													<span className="skeleton-block" />
+													<span className="skeleton-block" />
+												</div>
+												<div className="dashboard-skeleton-table-controls">
+													<span className="skeleton-block" />
+													<span className="skeleton-block" />
+												</div>
+											</div>
+											<div className="dashboard-skeleton-table-heading">
+												{Array.from(
+													{ length: 5 },
+													(_, index) => (
+														<span
+															className="skeleton-block"
+															key={index}
+														/>
+													),
+												)}
+											</div>
+											{Array.from({ length: 5 }, (_, row) => (
+												<div
+													className="dashboard-skeleton-table-row"
+													key={row}
+												>
+													<span className="dashboard-skeleton-library">
 														<i className="skeleton-block" />
 														<i className="skeleton-block" />
 													</span>
-												),
-											)}
+													<span className="dashboard-skeleton-status">
+														<i className="skeleton-block" />
+													</span>
+													<span className="skeleton-block dashboard-skeleton-version" />
+													<span className="dashboard-skeleton-implementation">
+														<i className="skeleton-block" />
+													</span>
+													<span className="dashboard-skeleton-row-actions">
+														<i className="skeleton-block" />
+														<i className="skeleton-block" />
+														<i className="skeleton-block" />
+														<i className="skeleton-block" />
+													</span>
+												</div>
+											))}
 										</div>
-									</div>
-								</div>
-								<div className="dashboard-skeleton-surface dashboard-skeleton-table">
-									<div className="dashboard-skeleton-surface-heading">
-										<div className="dashboard-skeleton-table-title">
-											<span className="skeleton-block" />
-											<span className="skeleton-block" />
-										</div>
-										<div className="dashboard-skeleton-table-controls">
-											<span className="skeleton-block" />
-											<span className="skeleton-block" />
-										</div>
-									</div>
-									<div className="dashboard-skeleton-table-heading">
-										{Array.from(
-											{ length: 5 },
-											(_, index) => (
-												<span
-													className="skeleton-block"
-													key={index}
-												/>
-											),
-										)}
-									</div>
-									{Array.from({ length: 5 }, (_, row) => (
-										<div
-											className="dashboard-skeleton-table-row"
-											key={row}
-										>
-											<span className="dashboard-skeleton-library">
-												<i className="skeleton-block" />
-												<i className="skeleton-block" />
-											</span>
-											<span className="dashboard-skeleton-status">
-												<i className="skeleton-block" />
-											</span>
-											<span className="skeleton-block dashboard-skeleton-version" />
-											<span className="dashboard-skeleton-implementation">
-												<i className="skeleton-block" />
-											</span>
-											<span className="dashboard-skeleton-row-actions">
-												<i className="skeleton-block" />
-												<i className="skeleton-block" />
-												<i className="skeleton-block" />
-												<i className="skeleton-block" />
-											</span>
-										</div>
-									))}
-								</div>
-							</section>
-						)}
-						{!currentTracker && !loadingDetails && (
-							<section className="welcome-panel">
-								<Heading level={1}>
-									{trackers.length
-										? "Select a tracker"
-										: "No trackers available"}
-								</Heading>
-								<Text
-									variant="text-md/normal"
-									color="text-subtle"
-									tag="p"
-								>
-									{trackers.length
-										? "Choose a tracker from the menu."
-										: "No trackers has been added yet."}
-								</Text>
-							</section>
-						)}
-						{currentTracker && (
-							<>
-								<Card
-									type="custom"
-									padding={16}
-									className="tracker-detail-card"
-									style={{
-										backgroundColor: "var(--background-base-lower, #2b2d31)",
-										borderColor: "var(--border-subtle, rgba(255, 255, 255, .08))",
-										borderRadius: 10,
-									}}
-								>
-								<header className="page-header">
-									<div className="page-title">
-										<div>
-											<Heading level={1}>
-												{currentTracker.title}
-											</Heading>
-											<Text
-												variant="text-md/normal"
-												color="text-subtle"
-												tag="p"
-												className="tracker-description"
-											>
-												{currentTracker.description ||
-													"No description is available."}
-											</Text>
-										</div>
-									</div>
-									<div className="page-actions">
-										<span className="sync-state">
-											<i />
-											{currentTracker.lastEditedAt
-												? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentTracker.lastEditedAt))}`
-												: "Loaded from database"}
-										</span>
-										<ButtonGroup size="md">
-											<IconButton
-												aria-label="Open Gremlin documentation commit"
-												title="Open Gremlin documentation commit"
-												variant="secondary"
-												icon={!gremlinDocumentationCommitUrl ? LalaCatShrugIcon : LalaCatSmugIcon}
-												disabled={
-													!gremlinDocumentationCommitUrl
-												}
-												onClick={() =>
-													gremlinDocumentationCommitUrl &&
-													void openActivityLink(gremlinDocumentationCommitUrl)
-												}
-											/>
-											<IconButton
-												aria-label="Open documentation pull request"
-												title="Open documentation pull request"
-												variant="secondary"
-												icon={GitHubIcon}
-												disabled={
-													!documentationPullRequestUrl
-												}
-												onClick={() =>
-													documentationPullRequestUrl &&
-													void openActivityLink(documentationPullRequestUrl)
-												}
-											/>
-											<IconButton
-												aria-label="Open Discord announcement"
-												 title="Open Discord announcement"
-												variant="secondary"
-												icon={DiscordAnnouncementIcon}
-												disabled={
-													!canViewDiscordAnnouncement ||
-													!announcementUrl
-												}
-												onClick={() =>
-													announcementUrl &&
-													void openActivityLink(announcementUrl)
-												}
-											/>
-											<IconButton
-												aria-label="Open public tracker page"
-												title="Open public tracker page"
-												variant="secondary"
-												icon={currentTracker.publicPageUrl ? PublicFeatureIcon : PrivateFeatureIcon}
-												disabled={
-													!currentTracker.publicPageUrl
-												}
-												onClick={() =>
-													currentTracker.publicPageUrl &&
-													void openActivityLink(
-														currentTracker.publicPageUrl,
-													)
-												}
-											/>
-											<IconButton
-												aria-label="Invite to Discord Activity"
-												title="Invite to Discord Activity"
-												variant="secondary"
-												icon={InviteIcon}
-												loading={shareBusy}
-												disabled={
-													!currentTracker.customId
-												}
-												onClick={() =>
-													void shareCurrentActivity()
-												}
-											/>
-										</ButtonGroup>
-									</div>
-								</header>
-								{currentTracker.media.length > 0 && (
-									<details className="tracker-media-details">
-										<summary className="tracker-media-summary">
-											<span className="tracker-media-summary-copy">
-												<Text variant="text-md/semibold" tag="span">Attachments</Text>
-												<Text variant="text-sm/normal" color="text-subtle" tag="span">{currentTracker.media.length} items</Text>
-											</span>
-											<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-										</summary>
-										<div className="tracker-feature-media-groups">
-											{currentTracker.media.some((media) => !media.contentType.startsWith("video/")) && (
-												<section className="tracker-feature-media-group" aria-label="Images">
-													<Text variant="text-md/semibold" tag="h3">Images</Text>
-													<div className="tracker-feature-media">
-														{currentTracker.media.filter((media) => !media.contentType.startsWith("video/")).map((media) => (
-															<figure className="tracker-feature-media-item" key={media.id}>
-																<button
-																	className="tracker-feature-media-preview"
-																	type="button"
-																	aria-label={`View image: ${media.description}`}
-																	title={media.description}
-																	onClick={() =>
-																		void openTrackedMediaInViewer(currentTracker.id, media.id, {
-																			url: new URL(media.url, window.location.origin).href,
-																			type: "image",
-																			alt: media.description,
-																		}).catch((cause) => showError(cause, "Couldn't open media"))
-																	}
-																>
-																	<img src={media.url} alt="" loading="lazy" />
-																</button>
-																<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
-															</figure>
-														))}
-													</div>
-												</section>
-											)}
-											{currentTracker.media.some((media) => media.contentType.startsWith("video/")) && (
-												<section className="tracker-feature-media-group" aria-label="Videos">
-													<Text variant="text-md/semibold" tag="h3">Videos</Text>
-													<div className="tracker-feature-media-videos">
-														{currentTracker.media.filter((media) => media.contentType.startsWith("video/")).map((media) => (
-															<figure className="tracker-feature-media-video-item" key={media.id}>
-																<video
-																	className="tracker-feature-media-video"
-																	src={media.url}
-																	controls
-																	playsInline
-																	preload="metadata"
-																	aria-label={media.description}
-																/>
-																<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
-														</figure>
-														))}
-													</div>
-												</section>
-											)}
-										</div>
-									</details>
+									</section>
 								)}
-								</Card>
-								<section
-									className="metrics-grid"
-									aria-label="Implementation status"
-								>
-									{statuses.map((status) => (
-										<article
-											className="metric-card"
-											key={status}
+								{!currentTracker && !loadingDetails && (
+									<section className="welcome-panel">
+										<Heading level={1}>
+											{trackers.length
+												? "Select a tracker"
+												: "No trackers available"}
+										</Heading>
+										<Text
+											variant="text-md/normal"
+											color="text-subtle"
+											tag="p"
 										>
-											<span>{status}</span>
-											<Text
-												variant="text-sm/bold"
-												color="text-default"
-												tag="strong"
-											>
-												{counts.get(status) ?? 0}
-											</Text>
-											<Text
-												variant="text-sm/semibold"
-												color="text-subtle"
-												tag="em"
-											>
-												{total
-													? `${Math.round(((counts.get(status) ?? 0) / total) * 100)}%`
-													: "0%"}
-											</Text>
-											<i
-												style={{
-													background:
-														statusColors[status],
-												}}
-											/>
-										</article>
-									))}
-								</section>
-								<section className="chart-grid">
-									<article className="surface chart-panel">
-										<header className="surface-heading">
-											<div>
-												<Heading level={2}>
-													Language support
-												</Heading>
-												<Text
-													variant="text-sm/normal"
-													color="text-subtle"
-													tag="p"
-												>
-													Implementation status
-													grouped by language
-												</Text>
+											{trackers.length
+												? "Choose a tracker from the menu."
+												: "No trackers has been added yet."}
+										</Text>
+									</section>
+								)}
+								{currentTracker && (
+									<>
+										<Card
+											type="custom"
+											padding={16}
+											className="tracker-detail-card"
+											style={{
+												backgroundColor: "var(--background-base-lower, #2b2d31)",
+												borderColor: "var(--border-subtle, rgba(255, 255, 255, .08))",
+												borderRadius: 10,
+											}}
+										>
+										<header className="page-header">
+											<div className="page-title">
+												<div>
+													<Heading level={1}>
+														{currentTracker.title}
+													</Heading>
+													<Text
+														variant="text-md/normal"
+														color="text-subtle"
+														tag="p"
+														className="tracker-description"
+													>
+														{currentTracker.description ||
+															"No description is available."}
+													</Text>
+												</div>
 											</div>
-											<IconButton
-												aria-label="Share"
-												title="Share chart"
-												variant="secondary"
-												size="sm"
-												icon={ShareImageIcon}
-												loading={
-													shareChartBusy ===
-													"language"
-												}
-												onClick={() =>
-													openShareChartDialog(
-														"language",
-													)
-												}
-											/>
+											<div className="page-actions">
+												<span className="sync-state">
+													<i />
+													{currentTracker.lastEditedAt
+														? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentTracker.lastEditedAt))}`
+														: "Loaded from database"}
+												</span>
+												<ButtonGroup size="md">
+													<IconButton
+														aria-label="Open Gremlin documentation commit"
+														title="Open Gremlin documentation commit"
+														variant="secondary"
+														icon={!gremlinDocumentationCommitUrl ? LalaCatShrugIcon : LalaCatSmugIcon}
+														disabled={
+															!gremlinDocumentationCommitUrl
+														}
+														onClick={() =>
+															gremlinDocumentationCommitUrl &&
+															void openActivityLink(gremlinDocumentationCommitUrl)
+														}
+													/>
+													<IconButton
+														aria-label="Open documentation pull request"
+														title="Open documentation pull request"
+														variant="secondary"
+														icon={GitHubIcon}
+														disabled={
+															!documentationPullRequestUrl
+														}
+														onClick={() =>
+															documentationPullRequestUrl &&
+															void openActivityLink(documentationPullRequestUrl)
+														}
+													/>
+													<IconButton
+														aria-label="Open Discord announcement"
+														 title="Open Discord announcement"
+														variant="secondary"
+														icon={DiscordAnnouncementIcon}
+														disabled={
+															!canViewDiscordAnnouncement ||
+															!announcementUrl
+														}
+														onClick={() =>
+															announcementUrl &&
+															void openActivityLink(announcementUrl)
+														}
+													/>
+													<IconButton
+														aria-label="Open public tracker page"
+														title="Open public tracker page"
+														variant="secondary"
+														icon={currentTracker.publicPageUrl ? PublicFeatureIcon : PrivateFeatureIcon}
+														disabled={
+															!currentTracker.publicPageUrl
+														}
+														onClick={() =>
+															currentTracker.publicPageUrl &&
+															void openActivityLink(
+																currentTracker.publicPageUrl,
+															)
+														}
+													/>
+													<IconButton
+														aria-label="Invite to Discord Activity"
+														title="Invite to Discord Activity"
+														variant="secondary"
+														icon={InviteIcon}
+														loading={shareBusy}
+														disabled={
+															!currentTracker.customId
+														}
+														onClick={() =>
+															void shareCurrentActivity()
+														}
+													/>
+												</ButtonGroup>
+											</div>
 										</header>
-										<div className="chart-canvas">
-											<StatusChart
-												kind="bar"
-												tracker={currentTracker}
-												onReady={(chart) => {
-													languageChart.current =
-														chart;
-												}}
-											/>
-										</div>
-									</article>
-								</section>
-								<LibrariesTable
-									key={viewer.id}
-									tracker={currentTracker}
-									canEditLibrary={canEditLibrary}
-									onEditLibrary={openLibraryEditor}
-									onOpenLibraryAudit={(library) =>
-										void openLibraryAudit(library)
-									}
-									canFilterOwn={!!viewer.libraries?.length}
-									ownLibraryNames={viewer.libraries ?? []}
-									viewerId={viewer.id}
-								/>
-							</>
+										{currentTracker.media.length > 0 && (
+											<details className="tracker-media-details">
+												<summary className="tracker-media-summary">
+													<span className="tracker-media-summary-copy">
+														<Text variant="text-md/semibold" tag="span">Attachments</Text>
+														<Text variant="text-sm/normal" color="text-subtle" tag="span">{currentTracker.media.length} items</Text>
+													</span>
+													<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+												</summary>
+												<div className="tracker-feature-media-groups">
+													{currentTracker.media.some((media) => !media.contentType.startsWith("video/")) && (
+														<section className="tracker-feature-media-group" aria-label="Images">
+															<Text variant="text-md/semibold" tag="h3">Images</Text>
+															<div className="tracker-feature-media">
+																{currentTracker.media.filter((media) => !media.contentType.startsWith("video/")).map((media) => (
+																	<figure className="tracker-feature-media-item" key={media.id}>
+																		<button
+																			className="tracker-feature-media-preview"
+																			type="button"
+																			aria-label={`View image: ${media.description}`}
+																			title={media.description}
+																			onClick={() =>
+																				void openTrackedMediaInViewer(currentTracker.id, media.id, {
+																					url: new URL(media.url, window.location.origin).href,
+																					type: "image",
+																					alt: media.description,
+																				}).catch((cause) => showError(cause, "Couldn't open media"))
+																			}
+																		>
+																			<img src={media.url} alt="" loading="lazy" />
+																		</button>
+																		<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
+																	</figure>
+																))}
+															</div>
+														</section>
+													)}
+													{currentTracker.media.some((media) => media.contentType.startsWith("video/")) && (
+														<section className="tracker-feature-media-group" aria-label="Videos">
+															<Text variant="text-md/semibold" tag="h3">Videos</Text>
+															<div className="tracker-feature-media-videos">
+																{currentTracker.media.filter((media) => media.contentType.startsWith("video/")).map((media) => (
+																	<figure className="tracker-feature-media-video-item" key={media.id}>
+																		<video
+																			className="tracker-feature-media-video"
+																			src={media.url}
+																			controls
+																			playsInline
+																			preload="metadata"
+																			aria-label={media.description}
+																		/>
+																		<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
+																</figure>
+																))}
+															</div>
+														</section>
+													)}
+												</div>
+											</details>
+										)}
+										</Card>
+										<section
+											className="metrics-grid"
+											aria-label="Implementation status"
+										>
+											{statuses.map((status) => (
+												<article
+													className="metric-card"
+													key={status}
+												>
+													<span>{status}</span>
+													<Text
+														variant="text-sm/bold"
+														color="text-default"
+														tag="strong"
+													>
+														{counts.get(status) ?? 0}
+													</Text>
+													<Text
+														variant="text-sm/semibold"
+														color="text-subtle"
+														tag="em"
+													>
+														{total
+															? `${Math.round(((counts.get(status) ?? 0) / total) * 100)}%`
+															: "0%"}
+													</Text>
+													<i
+														style={{
+															background:
+																statusColors[status],
+														}}
+													/>
+												</article>
+											))}
+										</section>
+										<section className="chart-grid">
+											<article className="surface chart-panel">
+												<header className="surface-heading">
+													<div>
+														<Heading level={2}>
+															Language support
+														</Heading>
+														<Text
+															variant="text-sm/normal"
+															color="text-subtle"
+															tag="p"
+														>
+															Implementation status
+															grouped by language
+														</Text>
+													</div>
+													<IconButton
+														aria-label="Share"
+														title="Share chart"
+														variant="secondary"
+														size="sm"
+														icon={ShareImageIcon}
+														loading={
+															shareChartBusy ===
+															"language"
+														}
+														onClick={() =>
+															openShareChartDialog(
+																"language",
+															)
+														}
+													/>
+												</header>
+												<div className="chart-canvas">
+													<StatusChart
+														kind="bar"
+														tracker={currentTracker}
+														onReady={(chart) => {
+															languageChart.current =
+																chart;
+														}}
+													/>
+												</div>
+											</article>
+										</section>
+										<LibrariesTable
+											key={viewer.id}
+											tracker={currentTracker}
+											canEditLibrary={canEditLibrary}
+											onEditLibrary={openLibraryEditor}
+											onOpenLibraryAudit={(library) =>
+												void openLibraryAudit(library)
+											}
+											canFilterOwn={!!viewer.libraries?.length}
+											ownLibraryNames={viewer.libraries ?? []}
+											viewerId={viewer.id}
+										/>
+									</>
+								)}
+							</TrackerPanel>
 						)}
 					</main>
 				</>
@@ -1203,12 +1231,6 @@ function App() {
 			<LibraryEditorModal
 				controller={libraryEditor}
 				statuses={statuses}
-			/>
-
-			<TrackerAdminModal
-				open={manageOpen}
-				onClose={() => setManageOpen(false)}
-				controller={featureAdmin}
 			/>
 		</div>
 	);
