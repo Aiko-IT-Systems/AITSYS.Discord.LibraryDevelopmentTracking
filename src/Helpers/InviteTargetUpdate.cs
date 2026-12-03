@@ -5,8 +5,6 @@
 using DisCatSharp;
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
-using DisCatSharp.EventArgs;
-using DisCatSharp.Interactivity.Extensions;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
@@ -27,50 +25,25 @@ internal static class InviteTargetUpdate
 	}
 
 	// The caller must acknowledge interaction ephemerally and validate invite scope and permissions.
-	internal static async Task ApplyAsync(DiscordClient client, DiscordInteraction interaction, ulong guildId,
+	internal static async Task ApplyAsync(DiscordClient client, DiscordInteraction interaction,
 		DiscordInvite invite, HashSet<ulong> current, HashSet<ulong> desired, string details)
 	{
-		if (desired.Count == 0)
+		if (desired.Count is 0)
 			throw new ArgumentException("The desired allowlist must not be empty.", nameof(desired));
 
 		var toAdd = desired.Except(current).Order().ToArray();
 		var toRemove = current.Except(desired).Order().ToArray();
-		if (toAdd.Length == 0 && toRemove.Length == 0)
+		if (toAdd.Length is 0 && toRemove.Length is 0)
 		{
 			await interaction.EditOriginalResponseAsync(Response($"{details}\n\nNo changes needed. The invite already allows **{desired.Count}** matching users.", DiscordColor.Green));
 			return;
 		}
 
-		var confirmId = $"invite-update-confirm:{interaction.Id}";
-		var cancelId = $"invite-update-cancel:{interaction.Id}";
-		var controls = new DiscordActionRowComponent([
-			new DiscordButtonComponent(ButtonStyle.Danger, confirmId, "Apply changes"),
-			new DiscordButtonComponent(ButtonStyle.Secondary, cancelId, "Cancel")
-		]);
-		var confirmation = client.GetInteractivity().WaitForEventArgsAsync<ComponentInteractionCreateEventArgs>(
-			e => e.Interaction.User.Id == interaction.User.Id && e.Interaction.GuildId == guildId &&
-				e.Interaction.Data.ComponentType == ComponentType.Button &&
-				(e.Interaction.Data.CustomId == confirmId || e.Interaction.Data.CustomId == cancelId),
-			TimeSpan.FromMinutes(2));
-		var preview = await interaction.EditOriginalResponseAsync(Response(
+		if (!await CommandConfirmation.WaitAsync(client, interaction,
 			$"## Review invite update\n{details}\n\nAdd **{toAdd.Length}**, remove **{toRemove.Length}**, allow **{desired.Count}** total.\nNo changes have been made.",
-			DiscordColor.Yellow, controls));
-
-		var decision = await confirmation;
-		if (decision.TimedOut || decision.Result.Message.Id != preview.Id)
-		{
-			await interaction.EditOriginalResponseAsync(Response($"{details}\n\nPreview expired. No changes were made.", DiscordColor.Yellow));
+			"Apply changes", $"{details}\n\nChecking that the invite still matches the preview...", destructive: toRemove.Length is not 0))
 			return;
-		}
 
-		await decision.Result.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
-		if (decision.Result.Interaction.Data.CustomId == cancelId)
-		{
-			await interaction.EditOriginalResponseAsync(Response($"{details}\n\nUpdate cancelled. No changes were made.", DiscordColor.Yellow));
-			return;
-		}
-
-		await interaction.EditOriginalResponseAsync(Response($"{details}\n\nChecking that the invite still matches the preview...", DiscordColor.Blue));
 		if (!current.SetEquals(await invite.GetTargetUsersAsync()))
 		{
 			await interaction.EditOriginalResponseAsync(Response($"{details}\n\nThe allowed users changed after the preview. Run the command again. No changes were made.", DiscordColor.Yellow));
@@ -99,14 +72,6 @@ internal static class InviteTargetUpdate
 			DiscordColor.Green));
 	}
 
-	internal static DiscordWebhookBuilder Response(string text, DiscordColor color, DiscordActionRowComponent? controls = null)
-	{
-		List<DiscordComponent> components = [new DiscordTextDisplayComponent(text)];
-		if (controls is not null)
-			components.Add(controls);
-
-		return new DiscordWebhookBuilder().WithV2Components()
-			.AddComponents(new DiscordContainerComponent(components, accentColor: color))
-			.WithAllowedMentions(Mentions.None);
-	}
+	internal static DiscordWebhookBuilder Response(string text, DiscordColor color)
+		=> CommandConfirmation.BuildResponse(text, color);
 }

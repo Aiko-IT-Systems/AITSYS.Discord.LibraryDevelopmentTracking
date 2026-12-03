@@ -33,6 +33,11 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		[Option("repository", "The GitHub repository URL")] string repositoryUrl)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (!await CommandConfirmation.WaitAsync(ctx.Client, ctx.Interaction,
+			$"## Add library\n**{name.Sanitize()}**\nRepository: {repositoryUrl.Sanitize()}\n\nThis creates a Not Started implementation for every tracked feature.",
+			"Add library", "Adding the library..."))
+			return;
+
 		try
 		{
 			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
@@ -48,15 +53,15 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		}
 		catch (ArgumentException ex)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse(ex.Message, DiscordColor.Red));
 		}
 		catch (InvalidOperationException ex)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse(ex.Message, DiscordColor.Red));
 		}
 		catch (Exception)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Could not add that library. Check that the GitHub URL points to a repository the tracker can access, then try again."));
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("Could not add that library. Check that the GitHub URL points to a repository the tracker can access, then try again.", DiscordColor.Red));
 		}
 	}
 
@@ -66,6 +71,11 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		[Autocomplete(typeof(TrackedLibraryListProvider)), Option("library", "The tracked library to remove", true)] string libraryKey)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (!await CommandConfirmation.WaitAsync(ctx.Client, ctx.Interaction,
+			$"## Remove library\nRemove **{libraryKey.Sanitize()}** from active tracking? Its implementation and audit history will be kept.",
+			"Remove library", "Removing the library from active tracking...", destructive: true))
+			return;
+
 		try
 		{
 			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
@@ -76,78 +86,119 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		}
 		catch (KeyNotFoundException ex)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse(ex.Message, DiscordColor.Red));
 		}
 		catch (InvalidOperationException ex)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent(ex.Message));
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse(ex.Message, DiscordColor.Red));
 		}
 	}
 
 	[SlashCommand("invite_user", "Invite a specific user")]
 	public async Task InviteUserAsync(InteractionContext ctx, [Option("user", "The user to invite")] DiscordUser user)
 	{
-		var interactivity = ctx.Client.GetInteractivity();
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
-		var roleSelect = new DiscordRoleSelectComponent("Select the roles to assign to the user", customId: "role_select", minOptions: 0, maxOptions: 25);
-		var actionRow = new DiscordActionRowComponent([roleSelect]);
-		var actionRow2 = new DiscordActionRowComponent([new DiscordButtonComponent(ButtonStyle.Secondary, "skip_roles", "Skip role selection")]);
-		var container = new DiscordContainerComponent([new DiscordTextDisplayComponent($"Please select the roles to assign to {user.Mention()}."), actionRow, actionRow2], accentColor: DiscordColor.Blue);
-		var msg = await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents([container]));
-		var result = await interactivity.WaitForEventArgsAsync<ComponentInteractionCreateEventArgs>(pred => pred.Message.Id == msg.Id && pred.Interaction.Data.ComponentType is ComponentType.RoleSelect or ComponentType.Button && pred.Interaction.User.Id == ctx.UserId && pred.Interaction.Data.CustomId is "skip_roles" or "role_select", TimeSpan.FromSeconds(30));
-		if (result.TimedOut)
+		if (ctx.Guild?.GetDefaultChannel() is not { } channel)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Interaction timed out.")], accentColor: DiscordColor.Yellow)).WithAllowedMentions(Mentions.None));
-		}
-		else
-		{
-			var interaction = result.Result.Interaction;
-			await interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
-			if (interaction.Data.CustomId is "skip_roles")
-			{
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents([container.AddComponent(new DiscordTextDisplayComponent("Creating invite.."))]).DisableAllComponents());
-				var invite = await ctx.Guild!.GetDefaultChannel()!.CreateInviteAsync(maxAge: 0, reason: $"Invited created by {ctx.User.Username}", unique: true, targetUserIds: [user.Id]);
-				var res = await ctx.Client.GetInviteTargetUsersAsync(invite.Code);
-				if (res.Count is not 0)
-					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Here is their invite link: {invite.Url}")], accentColor: DiscordColor.Green)).WithAllowedMentions(Mentions.None));
-				else
-					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to create an invite for {user.Mention()}.")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
-			}
-			else
-			{
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents([container.AddComponent(new DiscordTextDisplayComponent("Creating invite.."))]).DisableAllComponents());
-				var selectedRoleIds = result.Result.Values.Select(x => Convert.ToUInt64(x));
-				var invite = await ctx.Guild!.GetDefaultChannel()!.CreateInviteAsync(unique: true, roleIds: [.. selectedRoleIds], targetUserIds: [user.Id]);
-				var res = await ctx.Client.GetInviteTargetUsersAsync(invite.Code);
-				if (res.Count is not 0)
-					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"You have selected the roles <@&{string.Join(">, <@&", selectedRoleIds)}>\nHere is their invite link: {invite.Url}")], accentColor: DiscordColor.Green)).WithAllowedMentions(Mentions.None));
-				else
-					await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to create an invite for {user.Mention()}.")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
-			}
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("No default invite channel is available in this server.", DiscordColor.Red));
+			return;
 		}
 
+		var roleSelectId = $"invite-roles:{ctx.Interaction.Id}";
+		var noRolesId = $"invite-no-roles:{ctx.Interaction.Id}";
+		var roleSelect = new DiscordRoleSelectComponent("Select optional invite roles", customId: roleSelectId, minOptions: 1, maxOptions: 25);
+		var rolesRow = new DiscordActionRowComponent([roleSelect]);
+		var skipRow = new DiscordActionRowComponent([new DiscordButtonComponent(ButtonStyle.Secondary, noRolesId, "Continue without roles")]);
+		var container = new DiscordContainerComponent([
+			new DiscordTextDisplayComponent($"Choose optional roles for {user.Mention()}'s invite. You can review it before creating it."),
+			rolesRow, skipRow
+		], accentColor: DiscordColor.Blue);
+		var roleWait = ctx.Client.GetInteractivity().WaitForEventArgsAsync<ComponentInteractionCreateEventArgs>(
+			e => e.Interaction.User.Id == ctx.UserId && e.Interaction.GuildId == ctx.Interaction.GuildId &&
+				((e.Interaction.Data.ComponentType is ComponentType.RoleSelect && e.Interaction.Data.CustomId == roleSelectId) ||
+				 (e.Interaction.Data.ComponentType is ComponentType.Button && e.Interaction.Data.CustomId == noRolesId)),
+			TimeSpan.FromSeconds(30));
+		var message = await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(container).WithAllowedMentions(Mentions.None));
+		var result = await roleWait;
+		if (result.TimedOut || result.Result.Message.Id != message.Id)
+		{
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("Role selection expired. No invite was created.", DiscordColor.Yellow));
+			return;
+		}
+
+		await result.Result.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
+		var selectedRoleIds = result.Result.Interaction.Data.CustomId == noRolesId
+			? []
+			: result.Result.Values.Select(x => Convert.ToUInt64(x)).ToArray();
+		var roles = FormatInviteRoles(selectedRoleIds);
+		if (!await CommandConfirmation.WaitAsync(ctx.Client, ctx.Interaction,
+			$"## Create locked invite\n**User:** {user.Mention()}\n**Channel:** {channel.Mention}\n**Roles on join:** {roles}",
+			"Create invite", "Creating the invite..."))
+			return;
+
+		var invite = selectedRoleIds.Length is 0
+			? await channel.CreateInviteAsync(maxAge: 0, reason: $"Invited created by {ctx.User.Username}", unique: true, targetUserIds: [user.Id])
+			: await channel.CreateInviteAsync(unique: true, roleIds: selectedRoleIds, targetUserIds: [user.Id]);
+		var targets = await ctx.Client.GetInviteTargetUsersAsync(invite.Code);
+		if (!targets.Contains(user.Id))
+		{
+			await ctx.EditResponseAsync(CommandConfirmation.BuildResponse($"Could not verify an invite locked to {user.Mention()}.", DiscordColor.Red));
+			return;
+		}
+
+		await ctx.EditResponseAsync(CommandConfirmation.BuildResponse(
+			$"## Invite created\n**User:** {user.Mention()}\n**Roles on join:** {roles}\n**Invite:** {invite.Url}", DiscordColor.Green));
+	}
+
+	private static string FormatInviteRoles(IEnumerable<ulong> ids)
+	{
+		var roles = string.Join(", ", ids.Select(id => $"<@&{id}>"));
+		return roles.Length is 0 ? "None" : roles;
 	}
 
 	[SlashCommand("invite_users_bulk", "Invite multiple users")]
 	public async Task InviteUsersAsync(InteractionContext ctx)
 	{
 		var interactivity = ctx.Client.GetInteractivity();
+		if (ctx.Guild?.GetDefaultChannel() is not { } channel)
+		{
+			await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
+				new DiscordInteractionResponseBuilder().AsEphemeral().WithV2Components()
+					.AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("No default invite channel is available in this server.")], accentColor: DiscordColor.Red))
+					.WithAllowedMentions(Mentions.None));
+			return;
+		}
+
 		var modalBuilder = new DiscordInteractionModalBuilder("Locked invite creation");
 		modalBuilder.AddTextDisplayComponent(new($"You can create an invite bound to a bunch of people here."));
 		modalBuilder.AddLabelComponent(new("User IDs", "The user IDs to invite. One ID per line.", new DiscordTextInputComponent(TextComponentStyle.Paragraph, customId: "user_ids", minLength: 12, maxLength: 4000)));
 		modalBuilder.AddLabelComponent(new("Roles", "Optional roles to assign", new DiscordRoleSelectComponent("No roles selected", "roles", 0, 5, required: false)));
-		await ctx.CreateModalResponseAsync(modalBuilder);
-
-		var modalResult = await interactivity.WaitForModalAsync(modalBuilder.CustomId);
-		if (modalResult.TimedOut)
+		using var timeout = new CancellationTokenSource(DiscordBot.InteractivityTimeout);
+		var submission = interactivity.WaitForModalAsync(modalBuilder.CustomId, timeout.Token);
+		try
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You took too long to respond. Please try again.")], accentColor: DiscordColor.Red)));
+			await ctx.CreateModalResponseAsync(modalBuilder);
+		}
+		catch
+		{
+			await timeout.CancelAsync();
+			await submission;
+			throw;
+		}
+
+		var modalResult = await submission;
+		if (modalResult.TimedOut)
+			return;
+
+		var interaction = modalResult.Result.Interaction;
+		await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (interaction.User.Id != ctx.UserId || interaction.GuildId != ctx.Interaction.GuildId)
+		{
+			await interaction.EditOriginalResponseAsync(CommandConfirmation.BuildResponse("Submit this form using the same account and server that opened it.", DiscordColor.Red));
 			return;
 		}
 
-		await modalResult.Result.Interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Creating invite..")], accentColor: DiscordColor.Yellow)).WithAllowedMentions(Mentions.None));
-
-		var modalComponents = modalResult.Result.Interaction.Data.ModalComponents;
+		var modalComponents = interaction.Data.ModalComponents;
 		var userIdsInput = (modalComponents
 			.OfType<DiscordLabelComponent>()
 			.FirstOrDefault(x => x.Component is DiscordTextInputComponent y && y.CustomId is "user_ids")?.Component as DiscordTextInputComponent)?.Value;
@@ -155,32 +206,43 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 			.OfType<DiscordLabelComponent>()
 			.FirstOrDefault(x => x.Component is DiscordRoleSelectComponent y && y.CustomId is "roles")?.Component as DiscordRoleSelectComponent)?.SelectedValues;
 
-		List<ulong> userIds = [];
+		HashSet<ulong> userIds = [];
 
 		var userIdLines = userIdsInput?.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 		foreach (var line in userIdLines ?? [])
 		{
-			if (ulong.TryParse(line.Trim(), out var userId))
+			if (ulong.TryParse(line.Trim(), out var userId) && userId is not 0)
 				userIds.Add(userId);
 			else
 			{
-				await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Invalid user ID: {line}")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
+				await interaction.EditOriginalResponseAsync(CommandConfirmation.BuildResponse("At least one line was not a valid user ID. No invite was created.", DiscordColor.Red));
 				return;
 			}
 		}
 
+		var selectedRoleIds = roleSelectInput?.Select(x => Convert.ToUInt64(x)).ToArray() ?? [];
+		if (userIds.Count is 0)
+		{
+			await interaction.EditOriginalResponseAsync(CommandConfirmation.BuildResponse("Enter at least one valid user ID. No invite was created.", DiscordColor.Red));
+			return;
+		}
+
+		if (!await CommandConfirmation.WaitAsync(ctx.Client, interaction,
+			$"## Create locked invite\n**Allowed users:** {userIds.Count}\n**Channel:** {channel.Mention}\n**Roles on join:** {FormatInviteRoles(selectedRoleIds)}",
+			"Create invite", "Creating the invite..."))
+			return;
+
 		DiscordInvite invite;
-		var selectedRoleIds = roleSelectInput?.Select(x => Convert.ToUInt64(x));
 		try
 		{
-			invite = await ctx.Guild!.GetDefaultChannel()!.CreateInviteAsync(maxAge: 0, reason: $"Invited created by {ctx.User.Username}", unique: true, roleIds: selectedRoleIds);
-			await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Locking invite to users..")], accentColor: DiscordColor.Blue)).WithAllowedMentions(Mentions.None));
+			invite = await channel.CreateInviteAsync(maxAge: 0, reason: $"Invited created by {ctx.User.Username}", unique: true, roleIds: selectedRoleIds.Length is 0 ? null : selectedRoleIds);
+			await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Locking invite to users..")], accentColor: DiscordColor.Blue)).WithAllowedMentions(Mentions.None));
 
 			await invite.AddTargetUsersAsync(userIds);
 		}
 		catch (BadRequestException ex)
 		{
-			await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to lock invite to users ({ex.Code}): {ex.JsonMessage?.BlockCode("json") ?? "Server did not respond with an error"}")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
+			await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to lock invite to users ({ex.Code}): {ex.JsonMessage?.BlockCode("json") ?? "Server did not respond with an error"}")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
 			return;
 		}
 
@@ -188,10 +250,10 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		var userTitleRow = new DiscordTextDisplayComponent("This invite is locked to the following user IDs".Header3());
 		var userRow = new DiscordTextDisplayComponent(string.Join("\n", userIds.Select(x => x.ToString())).BlockCode());
 		var roleTitleRow = new DiscordTextDisplayComponent("The following roles are assigned to the invite".Header3());
-		var roleRow = new DiscordTextDisplayComponent(selectedRoleIds is not null && selectedRoleIds.Any() ? string.Join("\n", selectedRoleIds.Select(x => $"<@&{x}>")) : "No roles assigned");
+		var roleRow = new DiscordTextDisplayComponent(selectedRoleIds.Length is not 0 ? string.Join("\n", selectedRoleIds.Select(x => $"<@&{x}>")) : "No roles assigned");
 		var inviteRow = new DiscordTextDisplayComponent($"Here is the invite link: {invite.Url}");
 		var container = new DiscordContainerComponent([titleRow, new DiscordSeparatorComponent(false, SeparatorSpacingSize.Small), userTitleRow, userRow, new DiscordSeparatorComponent(false, SeparatorSpacingSize.Small), roleTitleRow, roleRow, new DiscordSeparatorComponent(true, SeparatorSpacingSize.Large), inviteRow], accentColor: DiscordColor.Green);
-		await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(container).WithAllowedMentions(Mentions.None));
+		await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(container).WithAllowedMentions(Mentions.None));
 	}
 
 	[SlashCommand("update_invite_users_bulk", "Replace the allowed users on an existing invite in this server")]
@@ -287,7 +349,7 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		}
 
 		var details = $"**Invite:** `{code}` in this server.\nThe pasted list will replace the allowed users. The invite link and roles will stay the same.";
-		await InviteTargetUpdate.ApplyAsync(ctx.Client, interaction, guild.Id, invite, current, ids, details);
+		await InviteTargetUpdate.ApplyAsync(ctx.Client, interaction, invite, current, ids, details);
 	}
 
 	[SlashCommand("sync_invite_users", "Sync an existing locked invite with non-bot members of this guild")]
@@ -350,7 +412,7 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		var destination = invite.Guild;
 		var route = $"**Source:** {GuildLabel(guild.Name, guild.Id)}\n" +
 			$"**Destination:** {GuildLabel(destination.Name, destination.Id)} (invite `{code}`)";
-		await InviteTargetUpdate.ApplyAsync(ctx.Client, ctx.Interaction, guild.Id, invite, current, desired, route);
+		await InviteTargetUpdate.ApplyAsync(ctx.Client, ctx.Interaction, invite, current, desired, route);
 	}
 
 	private static string GuildLabel(string name, ulong id) => $"{name.Replace('\r', ' ').Replace('\n', ' ').Sanitize()} (`{id}`)";
@@ -518,22 +580,45 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 			return;
 		}
 
+		if (ctx.Guild?.GetDefaultChannel() is not { } channel)
+		{
+			await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
+				new DiscordInteractionResponseBuilder().AsEphemeral().WithV2Components()
+					.AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("No default invite channel is available in this server.")], accentColor: DiscordColor.Red))
+					.WithAllowedMentions(Mentions.None));
+			return;
+		}
+
 		var modalBuilder = new DiscordInteractionModalBuilder("Locked invite creation");
 		modalBuilder.AddTextDisplayComponent(new($"You can create an invite bound to a bunch of members of a source guild."));
 		modalBuilder.AddTextDisplayComponent(new($"The selected source guild is **{guild.Name}** ({guild.Id})"));
 		modalBuilder.AddLabelComponent(new("Roles", "Optional roles to assign", new DiscordRoleSelectComponent("No roles selected", "roles", 0, 5, required: false)));
-		await ctx.CreateModalResponseAsync(modalBuilder);
-
-		var modalResult = await interactivity.WaitForModalAsync(modalBuilder.CustomId);
-		if (modalResult.TimedOut)
+		using var timeout = new CancellationTokenSource(DiscordBot.InteractivityTimeout);
+		var submission = interactivity.WaitForModalAsync(modalBuilder.CustomId, timeout.Token);
+		try
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You took too long to respond. Please try again.")], accentColor: DiscordColor.Red)));
+			await ctx.CreateModalResponseAsync(modalBuilder);
+		}
+		catch
+		{
+			await timeout.CancelAsync();
+			await submission;
+			throw;
+		}
+
+		var modalResult = await submission;
+		if (modalResult.TimedOut)
+			return;
+
+		var interaction = modalResult.Result.Interaction;
+		await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (interaction.User.Id != ctx.UserId || interaction.GuildId != ctx.Interaction.GuildId)
+		{
+			await interaction.EditOriginalResponseAsync(CommandConfirmation.BuildResponse("Submit this form using the same account and server that opened it.", DiscordColor.Red));
 			return;
 		}
 
-		await modalResult.Result.Interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Creating invite..")], accentColor: DiscordColor.Yellow)).WithAllowedMentions(Mentions.None));
-
-		var modalComponents = modalResult.Result.Interaction.Data.ModalComponents;
+		var modalComponents = interaction.Data.ModalComponents;
 		var roleSelectInput = (modalComponents
 			.OfType<DiscordLabelComponent>()
 			.FirstOrDefault(x => x.Component is DiscordRoleSelectComponent y && y.CustomId is "roles")?.Component as DiscordRoleSelectComponent)?.SelectedValues;
@@ -541,17 +626,28 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		var members = await guild.GetAllMembersAsync();
 		List<ulong> userIds = [.. members.Select(x => x.Id)];
 
+		if (userIds.Count is 0)
+		{
+			await interaction.EditOriginalResponseAsync(CommandConfirmation.BuildResponse("The source server returned no members. No invite was created.", DiscordColor.Yellow));
+			return;
+		}
+
+		var selectedRoleIds = roleSelectInput?.Select(x => Convert.ToUInt64(x)).ToArray() ?? [];
+		if (!await CommandConfirmation.WaitAsync(ctx.Client, interaction,
+			$"## Create locked invite\n**Source:** {GuildLabel(guild.Name, guild.Id)}\n**Destination:** {channel.Mention}\n**Allowed users:** {userIds.Count}\n**Roles on join:** {FormatInviteRoles(selectedRoleIds)}",
+			"Create invite", "Creating the invite..."))
+			return;
+
 		DiscordInvite invite;
-		var selectedRoleIds = roleSelectInput?.Select(x => Convert.ToUInt64(x));
 		try
 		{
-			invite = await ctx.Guild!.GetDefaultChannel()!.CreateInviteAsync(maxAge: 0, reason: $"Invited created by {ctx.User.Username}", unique: true, roleIds: selectedRoleIds);
-			await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Locking invite to users..")], accentColor: DiscordColor.Blue)).WithAllowedMentions(Mentions.None));
+			invite = await channel.CreateInviteAsync(maxAge: 0, reason: $"Invited created by {ctx.User.Username}", unique: true, roleIds: selectedRoleIds.Length is 0 ? null : selectedRoleIds);
+			await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Locking invite to users..")], accentColor: DiscordColor.Blue)).WithAllowedMentions(Mentions.None));
 			await invite.AddTargetUsersAsync(userIds);
 		}
 		catch (BadRequestException ex)
 		{
-			await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to lock invite to users ({ex.Code}): {ex.JsonMessage?.BlockCode("json") ?? "Server did not respond with an error"}")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
+			await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Failed to lock invite to users ({ex.Code}): {ex.JsonMessage?.BlockCode("json") ?? "Server did not respond with an error"}")], accentColor: DiscordColor.Red)).WithAllowedMentions(Mentions.None));
 			return;
 		}
 
@@ -559,9 +655,9 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		var userTitleRow = new DiscordTextDisplayComponent("This invite is locked to the following guild".Header3());
 		var userRow = new DiscordTextDisplayComponent($"**{guild.Name}** ({guild.Id})".BlockCode());
 		var roleTitleRow = new DiscordTextDisplayComponent("The following roles are assigned to the invite".Header3());
-		var roleRow = new DiscordTextDisplayComponent(selectedRoleIds is not null && selectedRoleIds.Any() ? string.Join("\n", selectedRoleIds.Select(x => $"<@&{x}>")) : "No roles assigned");
+		var roleRow = new DiscordTextDisplayComponent(selectedRoleIds.Length is not 0 ? string.Join("\n", selectedRoleIds.Select(x => $"<@&{x}>")) : "No roles assigned");
 		var inviteRow = new DiscordTextDisplayComponent($"Here is the invite link: {invite.Url}");
 		var container = new DiscordContainerComponent([titleRow, new DiscordSeparatorComponent(false, SeparatorSpacingSize.Small), userTitleRow, userRow, new DiscordSeparatorComponent(false, SeparatorSpacingSize.Small), roleTitleRow, roleRow, new DiscordSeparatorComponent(true, SeparatorSpacingSize.Large), inviteRow], accentColor: DiscordColor.Green);
-		await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(container).WithAllowedMentions(Mentions.None));
+		await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(container).WithAllowedMentions(Mentions.None));
 	}
 }

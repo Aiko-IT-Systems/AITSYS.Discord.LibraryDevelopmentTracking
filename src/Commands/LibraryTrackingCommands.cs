@@ -15,6 +15,7 @@ using DisCatSharp.Enums.Core;
 using DisCatSharp.Exceptions;
 using DisCatSharp.Interactivity.Extensions;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Commands;
@@ -96,6 +97,12 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You took too long to respond. Please try again.")], accentColor: DiscordColor.Red)));
 				return;
 			}
+			if (modalResult.Result.Interaction.User.Id != ctx.UserId || modalResult.Result.Interaction.GuildId != ctx.Interaction.GuildId)
+			{
+				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("This form needs to be submitted from the same account and context that opened it.", DiscordColor.Red));
+				return;
+			}
+
 			await modalResult.Result.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
 
 			string? ReadInput(string customId) => modalResult.Result.Interaction.Data.ModalComponents
@@ -112,22 +119,97 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			if (!string.IsNullOrWhiteSpace(pullRequestUrl) && (!string.IsNullOrWhiteSpace(version) || hasManualUpdate))
 				throw new ArgumentException("Submit either a pull request, a release version, or a manual update at a time.");
 
-			await using (var scope = scopeFactory.CreateAsyncScope())
+			var hasRelease = !string.IsNullOrWhiteSpace(version);
+			var hasPullRequest = !string.IsNullOrWhiteSpace(pullRequestUrl);
+			var originalNotes = string.IsNullOrWhiteSpace(implementation.Notes) ? null : implementation.Notes.Trim();
+			var proposedNotes = string.IsNullOrWhiteSpace(notes) ? null : notes;
+			var changesNotes = !string.Equals(proposedNotes, originalNotes, StringComparison.Ordinal);
+
+			var stateBeforePreview = await ReadImplementationStateAsync(scopeFactory, implementationId);
+			if (stateBeforePreview is null || stateBeforePreview.Status != ParseStatus(implementation.Status)
+				|| !string.Equals(stateBeforePreview.Notes, implementation.Notes, StringComparison.Ordinal))
 			{
+				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("This implementation changed while the form was open. Run the command again to review the latest version.", DiscordColor.Yellow));
+				return;
+			}
+
+			var manualStatus = hasManualUpdate
+				? string.IsNullOrWhiteSpace(manualStatusInput) ? stateBeforePreview.Status : ParseStatus(manualStatusInput)
+				: (ImplementationStatus?)null;
+			if (hasRelease && manualStatus is not null and not ImplementationStatus.Released)
+				throw new ArgumentException("A release version can only be entered with the Released status in manual mode.");
+			if (manualStatus is ImplementationStatus.Released && !hasRelease)
+				throw new ArgumentException("Enter a release version when setting the status to Released.");
+
+			List<string> changes = [];
+			if (hasPullRequest)
+				changes.Add("Track the submitted GitHub pull request.");
+			if (manualStatus is not null)
+				changes.Add($"Set manual status to **{manualStatus}** and turn off PR polling.");
+			if (!string.IsNullOrWhiteSpace(commitUrl))
+				changes.Add("Set the submitted commit reference.");
+			else if (manualStatus is not null && stateBeforePreview.ReferenceUrl is not null)
+				changes.Add("Clear the existing commit reference.");
+			if (hasRelease)
+				changes.Add($"Record release **{version!.Sanitize()}**.");
+			if (changesNotes)
+				changes.Add(proposedNotes is null ? "Clear the private implementation note." : "Save the submitted private note.");
+
+			if (changes.Count is 0)
+			{
+				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("No changes to save.", DiscordColor.Green));
+				return;
+			}
+
+			if (!await CommandConfirmation.WaitAsync(ctx.Client, ctx.Interaction,
+				$"## Review implementation update\n**{implementation.Name.Sanitize()}** in **{feature.Title.Sanitize()}**\n\n- {string.Join("\n- ", changes)}",
+				"Save update", "Saving the implementation update..."))
+				return;
+
+			// Compare against the DB, not the cached feature view used to build the menu.
+			var stateAtConfirmation = await ReadImplementationStateAsync(scopeFactory, implementationId);
+			if (stateAtConfirmation != stateBeforePreview)
+			{
+				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("Someone updated this implementation after the preview. No changes were made. Run the command again.", DiscordColor.Yellow));
+				return;
+			}
+
+			var actorId = checked((long)ctx.UserId);
+			var completedWrite = false;
+			try
+			{
+				await using var scope = scopeFactory.CreateAsyncScope();
 				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-				if (!string.IsNullOrWhiteSpace(pullRequestUrl))
-					await tracker.AddPullRequestAsync(implementationId, pullRequestUrl, checked((long)ctx.UserId), actorName: ctx.User.Username, source: "discord-command");
-				if (hasManualUpdate)
+				if (hasPullRequest)
 				{
-					var manualStatus = string.IsNullOrWhiteSpace(manualStatusInput) ? ParseStatus(implementation.Status) : ParseStatus(manualStatusInput);
-					if (!string.IsNullOrWhiteSpace(version) && manualStatus != ImplementationStatus.Released)
-						throw new ArgumentException("A release version can only be entered with the Released status in manual mode.");
-					await tracker.SetManualImplementationAsync(implementationId, manualStatus, version, commitUrl, checked((long)ctx.UserId), ctx.User.Username, source: "discord-command");
+					await tracker.AddPullRequestAsync(implementationId, pullRequestUrl!, actorId, actorName: ctx.User.Username, source: "discord-command");
+					completedWrite = true;
 				}
-				else if (!string.IsNullOrWhiteSpace(version))
-					await tracker.RecordReleaseAsync(implementationId, version, null, checked((long)ctx.UserId), actorName: ctx.User.Username, source: "discord-command");
-				if (!string.Equals(notes, implementation.Notes, StringComparison.Ordinal))
-					await tracker.UpdateNotesAsync(implementationId, notes, checked((long)ctx.UserId), actorName: ctx.User.Username, source: "discord-command");
+				else if (manualStatus is { } status)
+				{
+					await tracker.SetManualImplementationAsync(implementationId, status, version, commitUrl, actorId, ctx.User.Username, source: "discord-command");
+					completedWrite = true;
+				}
+				else if (hasRelease)
+				{
+					await tracker.RecordReleaseAsync(implementationId, version!, null, actorId, actorName: ctx.User.Username, source: "discord-command");
+					completedWrite = true;
+				}
+				if (changesNotes)
+					await tracker.UpdateNotesAsync(implementationId, proposedNotes, actorId, actorName: ctx.User.Username, source: "discord-command");
+			}
+			catch (DbUpdateConcurrencyException)
+			{
+				var warning = completedWrite
+					? "The status change was saved, but the note changed while this command was running. Refresh and retry the note separately."
+					: "This implementation changed while you were saving. Refresh and try again.";
+				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse(warning, DiscordColor.Yellow));
+				return;
+			}
+			catch (Exception) when (completedWrite)
+			{
+				await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("The implementation update was saved, but the note could not be saved. Check the latest state before trying again.", DiscordColor.Yellow));
+				return;
 			}
 
 			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Updated **{implementation.Name}** in **{feature.Title}**.")], accentColor: DiscordColor.Green)));
@@ -140,6 +222,18 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 		{
 			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Could not update the tracker: {ex.Message}")], accentColor: DiscordColor.DarkRed)));
 		}
+	}
+
+	private sealed record ImplementationState(ImplementationStatus Status, string? Notes, string? ReferenceUrl, DateTimeOffset UpdatedAt);
+
+	private static async Task<ImplementationState?> ReadImplementationStateAsync(IServiceScopeFactory scopeFactory, Guid implementationId)
+	{
+		await using var scope = scopeFactory.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		return await db.Implementations.AsNoTracking()
+			.Where(item => item.Id == implementationId && item.Feature.IsActive && item.Library.IsActive)
+			.Select(item => new ImplementationState(item.Status, item.Notes, item.ReferenceUrl, item.UpdatedAt))
+			.SingleOrDefaultAsync();
 	}
 
 	private static ImplementationStatus ParseStatus(string status)
