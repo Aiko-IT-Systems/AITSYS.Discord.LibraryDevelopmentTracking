@@ -14,6 +14,8 @@ using DisCatSharp.Entities;
 using DisCatSharp.Enums;
 using DisCatSharp.EventArgs;
 using DisCatSharp.Exceptions;
+using DisCatSharp.Experimental.Entities;
+using DisCatSharp.Experimental.Enums;
 using DisCatSharp.Interactivity.Extensions;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -202,6 +204,251 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		var inviteRow = new DiscordTextDisplayComponent($"Here is the invite link: {invite.Url}");
 		var container = new DiscordContainerComponent([titleRow, new DiscordSeparatorComponent(false, SeparatorSpacingSize.Small), userTitleRow, userRow, new DiscordSeparatorComponent(false, SeparatorSpacingSize.Small), roleTitleRow, roleRow, new DiscordSeparatorComponent(true, SeparatorSpacingSize.Large), inviteRow], accentColor: DiscordColor.Green);
 		await modalResult.Result.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(container).WithAllowedMentions(Mentions.None));
+	}
+
+	[SlashCommand("update_invite_users_bulk", "Replace the allowed users on an existing invite in this server")]
+	[ApplicationCommandRequireUserPermissions(Permissions.Administrator, ignoreDms: false)]
+	public async Task UpdateInviteUsersBulkAsync(
+		InteractionContext ctx,
+		[Option("invite", "An invite code or Discord invite link in this server")] string inviteInput)
+	{
+		var code = InviteTargetUpdate.ParseCode(inviteInput);
+		if (ctx.Guild is not { } guild || code is null)
+		{
+			var message = code is null ? "Supply a valid invite code or link." : "Run this command in the invite's server.";
+			await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
+				new DiscordInteractionResponseBuilder().AsEphemeral().WithV2Components()
+					.AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent(message)], accentColor: DiscordColor.Red))
+					.WithAllowedMentions(Mentions.None));
+			return;
+		}
+
+		const string userIdsField = "user_ids";
+		var modal = new DiscordInteractionModalBuilder("Update invite users");
+		modal.AddLabelComponent(new("User IDs", "Paste the full list of users to allow, one ID per line.",
+			new DiscordTextInputComponent(TextComponentStyle.Paragraph, customId: userIdsField, minLength: 12, maxLength: 4000)));
+
+		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+		var submission = ctx.Client.GetInteractivity().WaitForModalAsync(modal.CustomId, timeout.Token);
+		try
+		{
+			await ctx.CreateModalResponseAsync(modal);
+		}
+		catch
+		{
+			timeout.Cancel();
+			throw;
+		}
+
+		var result = await submission;
+		if (result.TimedOut)
+			return;
+
+		var interaction = result.Result.Interaction;
+		await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (interaction.User.Id != ctx.UserId || interaction.GuildId != guild.Id)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Submit this form from the same server and account that opened it.", DiscordColor.Red));
+			return;
+		}
+
+		var input = interaction.Data.ModalComponents.OfType<DiscordLabelComponent>()
+			.Select(label => label.Component).OfType<DiscordTextInputComponent>()
+			.FirstOrDefault(component => component.CustomId == userIdsField)?.Value;
+		HashSet<ulong> ids = [];
+		var lines = input?.Split('\n') ?? [];
+		for (var i = 0; i < lines.Length; i++)
+		{
+			var line = lines[i].Trim();
+			if (line.Length is 0)
+				continue;
+			if (!ulong.TryParse(line, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) || id is 0)
+			{
+				await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response($"Line **{i + 1}** is not a valid user ID. No changes were made.", DiscordColor.Red));
+				return;
+			}
+			ids.Add(id);
+		}
+
+		if (ids.Count is 0)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Supply at least one user ID. An empty list cannot be applied.", DiscordColor.Red));
+			return;
+		}
+
+		DiscordInvite invite;
+		HashSet<ulong> current;
+		try
+		{
+			invite = await ctx.Client.GetInviteByCodeAsync(code);
+			if (invite.Guild?.Id != guild.Id)
+			{
+				await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("That invite does not belong to this server. No changes were made.", DiscordColor.Red));
+				return;
+			}
+			current = (await invite.GetTargetUsersAsync()).ToHashSet();
+		}
+		catch (NotFoundException)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Discord could not find the invite or its target-user list. No changes were made.", DiscordColor.Red));
+			return;
+		}
+		catch (UnauthorizedException)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("The bot could not access the invite's target-user list. Check its permissions. No changes were made.", DiscordColor.Red));
+			return;
+		}
+
+		var details = $"**Invite:** `{code}` in this server.\nThe pasted list will replace the allowed users. The invite link and roles will stay the same.";
+		await InviteTargetUpdate.ApplyAsync(ctx.Client, interaction, guild.Id, invite, current, ids, details);
+	}
+
+	[SlashCommand("get_role_user_ids", "Export user IDs for members with any of the selected roles")]
+	[ApplicationCommandRequireUserPermissions(Permissions.Administrator, ignoreDms: false)]
+	public async Task GetRoleUserIdsAsync(InteractionContext ctx)
+	{
+		if (ctx.Guild is not { } guild)
+		{
+			await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
+				new DiscordInteractionResponseBuilder().AsEphemeral().WithV2Components()
+					.AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent(
+						"Run this command as an administrator in the guild whose roles you want to look up.")], accentColor: DiscordColor.Red))
+					.WithAllowedMentions(Mentions.None));
+			return;
+		}
+
+		const string roleSelectId = "roles";
+		var modal = new DiscordInteractionModalBuilder("Get role user IDs");
+		modal.AddLabelComponent(new("Roles", "Export members who have any selected role.",
+			new DiscordRoleSelectComponent("Select roles", roleSelectId, minOptions: 1, maxOptions: 25, required: true)));
+
+		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+		var submission = ctx.Client.GetInteractivity().WaitForModalAsync(modal.CustomId, timeout.Token);
+		try
+		{
+			await ctx.CreateModalResponseAsync(modal);
+		}
+		catch
+		{
+			timeout.Cancel();
+			throw;
+		}
+
+		var result = await submission;
+		if (result.TimedOut)
+			return;
+
+		var interaction = result.Result.Interaction;
+		await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (interaction.User.Id != ctx.UserId || interaction.GuildId != guild.Id)
+		{
+			await interaction.EditOriginalResponseAsync(RoleExportResponse("This role export must be submitted by the administrator who opened it.", DiscordColor.Red));
+			return;
+		}
+
+		var selection = interaction.Data.ModalComponents.OfType<DiscordLabelComponent>()
+			.Select(label => label.Component).OfType<DiscordRoleSelectComponent>()
+			.FirstOrDefault(component => component.CustomId is roleSelectId)?.SelectedValues;
+		HashSet<ulong> roles = [];
+		if (selection is not null)
+			foreach (var value in selection)
+				if (ulong.TryParse(value, out var id) && guild.GetRole(id) is not null)
+					roles.Add(id);
+
+		if (selection is null || roles.Count is 0 || roles.Count != selection.Length)
+		{
+			await interaction.EditOriginalResponseAsync(RoleExportResponse("Select one or more valid roles from this guild.", DiscordColor.Red));
+			return;
+		}
+
+		if (roles.Contains(guild.Id))
+		{
+			await interaction.EditOriginalResponseAsync(RoleExportResponse("Select specific roles. @everyone would require listing the entire guild.", DiscordColor.Red));
+			return;
+		}
+
+		try
+		{
+			var ids = await SearchRoleMemberIdsAsync(guild, roles);
+			if (ids.Length is 0)
+			{
+				await interaction.EditOriginalResponseAsync(RoleExportResponse("No members have any of those roles.", DiscordColor.Yellow));
+				return;
+			}
+
+			const string fileName = "user-ids.txt";
+			await using var file = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", ids) + "\n"));
+			await interaction.EditOriginalResponseAsync(RoleExportResponse($"## Role export\nFound **{ids.Length}** matching members.", DiscordColor.Green,
+				new DiscordFileDisplayComponent($"attachment://{fileName}", spoiler: false)).AddFile(fileName, file));
+		}
+		catch (NotIndexedException)
+		{
+			await interaction.EditOriginalResponseAsync(RoleExportResponse("Discord is still indexing this guild for member search. Try again shortly.", DiscordColor.Yellow));
+		}
+		catch (UnauthorizedException)
+		{
+			await interaction.EditOriginalResponseAsync(RoleExportResponse("The bot needs the Manage Server permission to search guild members.", DiscordColor.Red));
+		}
+		catch (Exception)
+		{
+			await interaction.EditOriginalResponseAsync(RoleExportResponse("Could not complete the member search. No partial list was exported. Try again shortly.", DiscordColor.Red));
+		}
+	}
+
+	private static DiscordWebhookBuilder RoleExportResponse(string text, DiscordColor color, DiscordFileDisplayComponent? file = null)
+	{
+		List<DiscordComponent> components = [new DiscordTextDisplayComponent(text)];
+		if (file is not null)
+			components.Add(file);
+
+		return new DiscordWebhookBuilder().WithV2Components()
+			.AddComponents(new DiscordContainerComponent(components, accentColor: color))
+			.WithAllowedMentions(Mentions.None);
+	}
+
+
+	private static async Task<ulong[]> SearchRoleMemberIdsAsync(DiscordGuild guild, HashSet<ulong> roleIds)
+	{
+		const int pageSize = 1000;
+		const int maxRolesPerFilter = 10;
+		HashSet<ulong> ids = [];
+
+		foreach (var roles in roleIds.Order().Chunk(maxRolesPerFilter))
+		{
+			var search = new DiscordGuildMemberSearchParams
+			{
+				Limit = pageSize,
+				Sort = MemberSortType.UserIdAsc,
+				OrQuery = new DiscordMemberFilter
+				{
+					RoleIds = new DiscordQuery { OrQuery = [.. roles.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))] }
+				}
+			};
+			var found = 0;
+			var expected = 0;
+			ulong previous = 0;
+			while (true)
+			{
+				var page = await guild.SearchMembersAsync(search);
+				expected = Math.Max(expected, page.TotalResultCount);
+				foreach (var entry in page.Members)
+				{
+					if (entry.Member is not { } member || member.Id <= previous)
+						throw new InvalidOperationException("The member search did not return an advancing user ID cursor.");
+					previous = member.Id;
+					ids.Add(member.Id);
+					found++;
+				}
+
+				if (page.Members.Count < pageSize && found >= expected)
+					break;
+				if (page.Members.Count is 0)
+					throw new InvalidOperationException("The member search ended before returning the reported total.");
+				search.After = new DiscordMemberPaginationFilter { UserId = previous };
+			}
+		}
+
+		return [.. ids.Order()];
 	}
 
 	[SlashCommand("invite_from_guild", "Invite users of another guild to this one")]

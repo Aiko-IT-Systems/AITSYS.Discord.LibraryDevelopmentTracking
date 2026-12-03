@@ -16,6 +16,7 @@
 		<PackageReference Include="DisCatSharp" Version="10.7.1-nightly-041" />
 		<PackageReference Include="DisCatSharp.ApplicationCommands" Version="10.7.1-nightly-041" />
 		<PackageReference Include="DisCatSharp.Common" Version="10.7.1-nightly-041" />
+		<PackageReference Include="DisCatSharp.Experimental" Version="10.7.1-nightly-041" />
 		<PackageReference Include="DisCatSharp.Interactivity" Version="10.7.1-nightly-041" />
 		<PackageReference Include="System.Net.Security" Version="4.3.2" />
 

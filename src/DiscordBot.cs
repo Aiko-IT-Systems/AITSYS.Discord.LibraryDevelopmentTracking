@@ -167,6 +167,7 @@ public sealed class DiscordBot
 				await member.GrantRoleAsync(args.Guild.GetRole(appRoleId)!, "Automatically granting app role to bot member.");
 		};
 		this.ApplicationCommandsExtension.RegisterGlobalCommands<LibraryTrackingCommands>();
+		this.ApplicationCommandsExtension.RegisterGlobalCommands<ExternalLibraryHousekeepingCommands>();
 		this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(1317206872763404478);
 		foreach (var guild in config.DiscordConfig.DiscordGuilds)
 			this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(guild);
