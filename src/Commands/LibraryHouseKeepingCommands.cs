@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 
 [SlashCommandGroup("housekeeping", "Housekeeping commands for library tracking", integrationTypes: [ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall], allowedContexts: [InteractionContextType.Guild, InteractionContextType.PrivateChannel, InteractionContextType.BotDm], defaultMemberPermissions: (long)Permissions.Administrator)]
+[ApplicationCommandRequireUserPermissions(Permissions.Administrator, ignoreDms: false)]
 public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 {
 	[SlashCommand("add_library", "Add a library and create its implementation row for every tracked feature")]
@@ -32,12 +33,6 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		[Option("repository", "The GitHub repository URL")] string repositoryUrl)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
-		if (!ctx.User.IsStaff && ctx.UserId is not 856780995629154305)
-		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Adding libraries is limited to Discord staff."));
-			return;
-		}
-
 		try
 		{
 			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
@@ -71,12 +66,6 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 		[Autocomplete(typeof(TrackedLibraryListProvider)), Option("library", "The tracked library to remove", true)] string libraryKey)
 	{
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
-		if (!ctx.User.IsStaff && ctx.UserId is not 856780995629154305)
-		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Removing libraries is limited to Discord staff."));
-			return;
-		}
-
 		try
 		{
 			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
@@ -143,7 +132,6 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 	public async Task InviteUsersAsync(InteractionContext ctx)
 	{
 		var interactivity = ctx.Client.GetInteractivity();
-
 		var modalBuilder = new DiscordInteractionModalBuilder("Locked invite creation");
 		modalBuilder.AddTextDisplayComponent(new($"You can create an invite bound to a bunch of people here."));
 		modalBuilder.AddLabelComponent(new("User IDs", "The user IDs to invite. One ID per line.", new DiscordTextInputComponent(TextComponentStyle.Paragraph, customId: "user_ids", minLength: 12, maxLength: 4000)));
@@ -207,7 +195,6 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 	}
 
 	[SlashCommand("update_invite_users_bulk", "Replace the allowed users on an existing invite in this server")]
-	[ApplicationCommandRequireUserPermissions(Permissions.Administrator, ignoreDms: false)]
 	public async Task UpdateInviteUsersBulkAsync(
 		InteractionContext ctx,
 		[Option("invite", "An invite code or Discord invite link in this server")] string inviteInput)
@@ -304,7 +291,6 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 	}
 
 	[SlashCommand("sync_invite_users", "Sync an existing locked invite with non-bot members of this guild")]
-	[ApplicationCommandRequireUserPermissions(Permissions.Administrator, ignoreDms: false)]
 	public async Task SyncInviteUsersAsync(
 		InteractionContext ctx,
 		[Option("invite", "The destination invite code or Discord invite link")] string inviteInput)
@@ -371,7 +357,6 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 
 
 	[SlashCommand("get_role_user_ids", "Export user IDs for members with any of the selected roles")]
-	[ApplicationCommandRequireUserPermissions(Permissions.Administrator, ignoreDms: false)]
 	public async Task GetRoleUserIdsAsync(InteractionContext ctx)
 	{
 		if (ctx.Guild is not { } guild)
