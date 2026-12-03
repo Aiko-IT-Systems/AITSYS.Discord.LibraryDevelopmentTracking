@@ -124,3 +124,4 @@ src/wwwroot/public/site.js.map
 /src/artifacts
 /docs
 /.vscode
+/TRACKER-CONCURRENCY.md

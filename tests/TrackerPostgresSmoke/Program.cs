@@ -1,0 +1,137 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Globalization;
+using System.Reflection;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+using Npgsql;
+
+if (args is not [var portArgument] || !int.TryParse(portArgument, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+	throw new ArgumentException("Pass the loopback port of a disposable PostgreSQL instance; see README.md.");
+
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+var cancellationToken = timeout.Token;
+var databaseName = $"tracker_smoke_{Guid.NewGuid():N}";
+var connection = new NpgsqlConnectionStringBuilder
+{
+	Host = "127.0.0.1",
+	Port = port,
+	Database = databaseName,
+	Username = "postgres",
+	Password = "tracker-smoke",
+	Pooling = false,
+	Timeout = 5,
+	CommandTimeout = 5
+};
+var options = new DbContextOptionsBuilder<TrackerDbContext>().UseNpgsql(connection.ConnectionString).Options;
+
+await using var setup = new TrackerDbContext(options);
+try
+{
+	await setup.Database.MigrateAsync(cancellationToken);
+	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
+	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
+
+	var feature = new TrackedFeature { Key = "one-feature", Title = "One feature" };
+	var library = new TrackedLibrary { Key = "one-library", Name = "One library", Language = "C#", RepositoryUrl = "https://github.com/TestOrg/TrackerLib" };
+	var otherLibrary = new TrackedLibrary { Key = "other-library", Name = "Other library", Language = "C#" };
+	var implementation = new FeatureImplementation { Feature = feature, Library = library };
+	var otherImplementation = new FeatureImplementation { Feature = feature, Library = otherLibrary };
+	setup.Implementations.AddRange(implementation, otherImplementation);
+	await setup.SaveChangesAsync(cancellationToken);
+
+	await VerifyImplementationConflictAsync(options, implementation.Id, otherImplementation.Id, cancellationToken);
+	await VerifyCatalogueLockAsync(options, connection.ConnectionString, cancellationToken);
+	await VerifyRepositoryConstraintAsync(options, cancellationToken);
+	Console.WriteLine("Passed: clean migrations, competing writes, atomic audit rollback, catalogue advisory lock, and case-insensitive repository uniqueness.");
+}
+finally
+{
+	await setup.Database.EnsureDeletedAsync(CancellationToken.None);
+}
+
+static async Task VerifyImplementationConflictAsync(DbContextOptions<TrackerDbContext> options, Guid implementationId, Guid otherId, CancellationToken cancellationToken)
+{
+	await using var first = new TrackerDbContext(options);
+	await using var second = new TrackerDbContext(options);
+	var winner = await first.Implementations.FindAsync([implementationId], cancellationToken) ?? throw new InvalidOperationException("Missing implementation.");
+	var stale = await second.Implementations.FindAsync([implementationId], cancellationToken) ?? throw new InvalidOperationException("Missing stale implementation.");
+	var other = await second.Implementations.FindAsync([otherId], cancellationToken) ?? throw new InvalidOperationException("Missing independent implementation.");
+	var originalVersion = stale.Version;
+	Expect(originalVersion is not 0 && winner.Version == originalVersion, "both readers see the same nonzero xmin");
+
+	winner.Status = ImplementationStatus.InProgress;
+	winner.AuditEntries.Add(new() { EventType = "smoke", Summary = "accepted edit", Source = "smoke" });
+	await first.SaveChangesAsync(cancellationToken);
+	Expect(winner.Version != originalVersion, "a successful update returns a new xmin");
+
+	stale.Status = ImplementationStatus.Released;
+	stale.AuditEntries.Add(new() { EventType = "smoke", Summary = "stale edit", Source = "smoke" });
+	stale.StatusEvents.Add(new() { PreviousStatus = ImplementationStatus.NotStarted, NewStatus = ImplementationStatus.Released, Source = "smoke" });
+	other.Notes = "must roll back with batch";
+	await ExpectThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync(cancellationToken), "stale version rejects a parallel edit");
+
+	await using var verification = new TrackerDbContext(options);
+	Expect(await verification.Implementations.Where(item => item.Id == implementationId).Select(item => item.Status).SingleAsync(cancellationToken) == ImplementationStatus.InProgress, "the winning status survives");
+	Expect(await verification.AuditEntries.Select(item => item.Summary).SingleAsync(cancellationToken) == "accepted edit", "stale audit entry rolls back");
+	Expect(!await verification.StatusEvents.AnyAsync(cancellationToken), "stale status event rolls back");
+	var independent = await verification.Implementations.FindAsync([otherId], cancellationToken) ?? throw new InvalidOperationException("Missing independent implementation.");
+	Expect(independent.Notes is null, "other changes in the failed save also roll back");
+	independent.Notes = "independent edit";
+	await verification.SaveChangesAsync(cancellationToken);
+}
+
+static async Task VerifyCatalogueLockAsync(DbContextOptions<TrackerDbContext> options, string connectionString, CancellationToken cancellationToken)
+{
+	// Exercise the exact application helper while the independent PostgreSQL session
+	// uses pg_try_advisory_xact_lock so no timing threshold is needed.
+	var acquire = typeof(TrackerDbContext).GetMethod("BeginCatalogWriteAsync", BindingFlags.Instance | BindingFlags.NonPublic)
+		?.CreateDelegate<Func<TrackerDbContext, CancellationToken, Task<IDbContextTransaction>>>()
+		?? throw new InvalidOperationException("The catalogue lock helper was not found.");
+	await using var first = new TrackerDbContext(options);
+	await using var contender = new NpgsqlConnection(connectionString);
+	await contender.OpenAsync(cancellationToken);
+	await using var owner = await acquire(first, cancellationToken);
+	await using var contenderTransaction = await contender.BeginTransactionAsync(cancellationToken);
+	await using var tryLock = new NpgsqlCommand("SELECT pg_try_advisory_xact_lock(1948352171, 1)", contender, contenderTransaction);
+	Expect(await tryLock.ExecuteScalarAsync(cancellationToken) is false, "another database session cannot take the held catalogue lock");
+	await owner.RollbackAsync(cancellationToken);
+	Expect(await tryLock.ExecuteScalarAsync(cancellationToken) is true, "rollback releases the catalogue lock");
+	await contenderTransaction.CommitAsync(cancellationToken);
+	await using var next = await acquire(first, cancellationToken);
+	await next.CommitAsync(cancellationToken);
+}
+
+static async Task VerifyRepositoryConstraintAsync(DbContextOptions<TrackerDbContext> options, CancellationToken cancellationToken)
+{
+	await using var db = new TrackerDbContext(options);
+	db.Libraries.Add(new() { Key = "duplicate-repo", Name = "Duplicate repo", Language = "C#", RepositoryUrl = "https://github.com/testorg/trackerlib" });
+	var conflict = await ExpectThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(cancellationToken), "the database rejects a case-only repository duplicate");
+	Expect(conflict.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Libraries_NormalizedRepositoryUrl" }, "the normalized repository index enforces uniqueness");
+}
+
+static async Task<T> ExpectThrowsAsync<T>(Func<Task> action, string message) where T : Exception
+{
+	try
+	{
+		await action();
+	}
+	catch (T exception)
+	{
+		return exception;
+	}
+
+	throw new InvalidOperationException($"Failed: {message}.");
+}
+
+static void Expect(bool condition, string message)
+{
+	if (!condition)
+		throw new InvalidOperationException($"Failed: {message}.");
+}
