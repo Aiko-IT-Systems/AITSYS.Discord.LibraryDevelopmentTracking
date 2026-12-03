@@ -11,13 +11,12 @@ using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-internal sealed partial class NotionImportService(TrackerDbContext db, ActivityTrackingService notion, Config config, TrackerService tracker, TrackerWriteCoordinator writes, ILogger<NotionImportService> logger)
+internal sealed partial class NotionImportService(TrackerDbContext db, ActivityTrackingService notion, Config config, TrackerService tracker, ILogger<NotionImportService> logger)
 {
 	private readonly TrackerDbContext _db = db;
 	private readonly ActivityTrackingService _notion = notion;
 	private readonly Config _config = config;
 	private readonly TrackerService _tracker = tracker;
-	private readonly TrackerWriteCoordinator _writes = writes;
 	private readonly ILogger<NotionImportService> _logger = logger;
 
 	public async Task<NotionImportResult> ImportOnceAsync(CancellationToken cancellationToken = default)
@@ -158,14 +157,10 @@ internal sealed partial class NotionImportService(TrackerDbContext db, ActivityT
 			}
 		}
 
-		await this._writes.CommitAsync(async () =>
-		{
-			var saved = await this._db.SaveChangesAsync(cancellationToken);
-			await transaction.CommitAsync(cancellationToken);
-			return saved;
-		}, cancellationToken);
+		await this._db.SaveChangesAsync(cancellationToken);
+		await transaction.CommitAsync(cancellationToken);
 		if (importedFeatures.Count is not 0)
-			await this._tracker.InvalidateAllFeaturesAsync(cancellationToken);
+			await this._tracker.InvalidateTrackerAsync();
 		this._logger.LogInformation("Imported {FeatureCount} features, {LibraryCount} libraries, and {ImplementationCount} implementation records from Notion.", details.Count, librariesByKey.Count, implementationCount);
 		return new(details.Count, librariesByKey.Count, implementationCount);
 	}

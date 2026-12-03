@@ -109,6 +109,7 @@ public sealed class FeatureImplementation
 
 public sealed class TrackedPullRequest
 {
+	public uint Version { get; set; }
 	public Guid Id { get; set; } = Guid.NewGuid();
 	public Guid ImplementationId { get; set; }
 	public FeatureImplementation Implementation { get; set; } = null!;

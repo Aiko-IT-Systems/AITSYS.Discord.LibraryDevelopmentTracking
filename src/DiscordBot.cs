@@ -270,7 +270,6 @@ public sealed class DiscordBot
 			return githubClient;
 		});
 		builder.Services.AddSingleton<GitHubPullRequestClient>();
-		builder.Services.AddSingleton<TrackerWriteCoordinator>();
 		builder.Services.AddSingleton<TrackerReadCache>();
 		builder.Services.AddSingleton<TrackerUpdates>();
 		builder.Services.AddHostedService(services => services.GetRequiredService<TrackerUpdates>());
@@ -1650,7 +1649,7 @@ public sealed class DiscordBot
 
 	private static bool IsTrackerWriteConflict(DbUpdateException exception)
 		=> exception is DbUpdateConcurrencyException
-			|| exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Libraries_NormalizedRepositoryUrl" };
+			|| exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Libraries_NormalizedRepositoryUrl" or "IX_PullRequests_ImplementationId" or "IX_FeatureReferences_FeatureId_Kind" };
 
 	private sealed record UpdateLibraryRequest(string LibraryName, string Status, string? PrCommit, string? Version, string? Notes);
 	private sealed record CreateNotionRequest(string Title, string Description, bool AutoEnable = true);

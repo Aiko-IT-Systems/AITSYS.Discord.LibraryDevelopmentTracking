@@ -8,6 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
+using Npgsql;
+
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public sealed class GitHubPullRequestPollingService(IServiceScopeFactory scopeFactory, GitHubPullRequestClient gitHub, Config config, ILogger<GitHubPullRequestPollingService> logger) : BackgroundService
@@ -16,6 +18,7 @@ public sealed class GitHubPullRequestPollingService(IServiceScopeFactory scopeFa
 	private readonly GitHubPullRequestClient _gitHub = gitHub;
 	private readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(Math.Clamp(config.TrackerConfig?.GitHubPollIntervalSeconds ?? TrackerConfig.DefaultGitHubPollIntervalSeconds, 60, 86_400));
 	private readonly ILogger<GitHubPullRequestPollingService> _logger = logger;
+	private readonly string? _connectionString = config.TrackerConfig?.DatabaseConnectionString;
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
@@ -30,6 +33,15 @@ public sealed class GitHubPullRequestPollingService(IServiceScopeFactory scopeFa
 		{
 			try
 			{
+				// Use a dedicated, unpooled session so disposing it releases the advisory
+				// lock even after cancellation. No database transaction spans GitHub I/O.
+				var connectionString = new NpgsqlConnectionStringBuilder(this._connectionString) { Pooling = false };
+				await using var leadership = new NpgsqlConnection(connectionString.ConnectionString);
+				await leadership.OpenAsync(stoppingToken);
+				await using var claim = new NpgsqlCommand("SELECT pg_try_advisory_lock(1948352171, 2)", leadership);
+				if (await claim.ExecuteScalarAsync(stoppingToken) is not true)
+					continue;
+
 				await using var scope = this._scopeFactory.CreateAsyncScope();
 				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
 				var changed = await tracker.PollOpenPullRequestsAsync(this._pollInterval, stoppingToken);
