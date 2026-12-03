@@ -92,6 +92,36 @@ Chart.register(
 	ChartTooltip,
 );
 
+function ActivityNotice({
+	type,
+	title,
+	message,
+	onDismiss,
+}: {
+	type: "danger" | "success";
+	title: string;
+	message?: string;
+	onDismiss: () => void;
+}) {
+	const dismissLabel = type === "danger" ? "Dismiss error" : "Dismiss notification";
+
+	return (
+		<Card type="custom" padding={16} className="activity-notice" data-notice-type={type}>
+			<div role={type === "danger" ? "alert" : "status"}>
+				<Text variant="heading-lg/bold" tag="strong">{title}</Text>
+				{message && <Text variant="text-sm/normal" tag="span">{message}</Text>}
+			</div>
+			<IconButton
+				variant="icon-only"
+				aria-label={dismissLabel}
+				title={dismissLabel}
+				onClick={onDismiss}
+				icon={XIcon}
+			/>
+		</Card>
+	);
+}
+
 function App() {
 	const [authMessage, setAuthMessage] = useState("Connecting to Discord…");
 	const [authProgress, setAuthProgress] = useState(8);
@@ -380,7 +410,13 @@ function App() {
 		fetchActivityJson,
 		loadTrackers,
 		showError,
+		clearError,
 	});
+
+	useEffect(() => {
+		if (adminView && (error || featureAdmin.adminStatus))
+			activityShellRef.current?.scrollTo(0, 0);
+	}, [adminView, error, featureAdmin.adminStatus]);
 
 	async function openLibraryAudit(library: Library) {
 		setAuditLibrary(library);
@@ -745,31 +781,22 @@ function App() {
 							</div>
 						</div>
 					</aside>
-					<main className="main-content" ref={mainContentRef}>
-						{error && (
-							<Card type="danger" padding={16} className="error-banner">
-								<div className="error-div">
-									<Text
-										variant="heading-lg/bold"
-										tag="strong"
-									>
-										{error.title}
-									</Text>
-									<Text variant="text-sm/normal" tag="span">
-										{error.message}
-									</Text>
-								</div>
-								<IconButton
-									variant="icon-only"
-									aria-label="Dismiss error"
-									title="Dismiss error"
-									onClick={clearError}
-									icon={XIcon}
+					{adminView && (error || featureAdmin.adminStatus) && (
+						<div className="admin-notices">
+							{error && <ActivityNotice type="danger" {...error} onDismiss={clearError} />}
+							{featureAdmin.adminStatus && (
+								<ActivityNotice
+									type="success"
+									title={featureAdmin.adminStatus}
+									onDismiss={featureAdmin.clearAdminStatus}
 								/>
-							</Card>
-						)}
+							)}
+						</div>
+					)}
+					<main className="main-content" ref={mainContentRef}>
+						{!adminView && error && <ActivityNotice type="danger" {...error} onDismiss={clearError} />}
 						{adminView ? (
-							<TabBar.Panel id="admin" aria-label="Tracker administration">
+							<TabBar.Panel id="admin" aria-label="Administration">
 								<TrackerAdminPanel controller={featureAdmin} />
 							</TabBar.Panel>
 						) : (

@@ -25,12 +25,14 @@ type FeatureAdminOptions = {
 	fetchActivityJson: ActivityJsonFetcher;
 	loadTrackers: TrackerLoader;
 	showError: (cause: unknown, title?: string) => void;
+	clearError: () => void;
 };
 
 export function useFeatureAdmin({
 	fetchActivityJson,
 	loadTrackers,
 	showError,
+	clearError,
 }: FeatureAdminOptions) {
 	const [adminStatus, setAdminStatus] = useState("");
 	const [featureVisibility, setFeatureVisibility] = useState<
@@ -121,6 +123,8 @@ export function useFeatureAdmin({
 	async function saveFeatureMetadata(event: SubmitEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (featureSaveInFlight.current || (!featureEditIsNew && !featureEditId)) return;
+		setAdminStatus("");
+		clearError();
 		featureSaveInFlight.current = true;
 		setFeatureEditBusy(true);
 		let metadataSaved = false;
@@ -279,6 +283,7 @@ export function useFeatureAdmin({
 
 	return {
 		adminStatus,
+		clearAdminStatus: () => setAdminStatus(""),
 		featureVisibility,
 		adminFeatureSearch,
 		setAdminFeatureSearch,

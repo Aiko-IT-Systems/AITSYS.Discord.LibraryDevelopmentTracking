@@ -361,7 +361,6 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 	const [trackerFilter, setTrackerFilter] = useState<AdminTrackerFilter>("all");
 	const featureMediaInputRef = useRef<HTMLInputElement>(null);
 	const {
-		adminStatus,
 		featureVisibility,
 		adminFeatureSearch,
 		setAdminFeatureSearch,
@@ -647,31 +646,35 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 
 	return (
 		<section className="admin-page" aria-labelledby="admin-page-heading">
-			<header className="admin-page-header" id="admin-page-heading">
-				<Heading level={1}>Tracker administration</Heading>
+			<header className="admin-page-header">
+				<Heading level={1} id="admin-page-heading">Administration</Heading>
 				<Text variant="text-md/normal" color="text-subtle" tag="p">
-					Manage trackers, access and attachments.
+					Manage settings and access for this Activity.
 				</Text>
 			</header>
-			<section>
-				<div className="admin-list-heading">
-					<div>
-						<Heading level={2}>Tracker access</Heading>
-						<p aria-live="polite">
+			<details className="tracker-media-details admin-access-section">
+				<summary className="tracker-media-summary">
+					<span className="tracker-media-summary-copy">
+						<Text variant="text-md/semibold" tag="span">Tracker access</Text>
+						<Text variant="text-sm/normal" color="text-subtle" tag="span" aria-live="polite">
 							{publicationLoading ? "Refreshing trackers…" : `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
-						</p>
-					</div>
+						</Text>
+					</span>
+					<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+				</summary>
+				<div className="admin-access-content">
 					<div className="admin-list-tools">
-						<SearchBar
-							query={adminFeatureSearch}
-							placeholder="Search features"
-							aria-label="Search feature access settings"
-							size="sm"
-							className="admin-feature-search"
-							onChange={(query) =>
-								setAdminFeatureSearch(query)
-							}
-						/>
+						<div className="admin-feature-search">
+							<SearchBar
+								query={adminFeatureSearch}
+								placeholder="Search features"
+								aria-label="Search feature access settings"
+								size="sm"
+								onChange={(query) =>
+									setAdminFeatureSearch(query)
+								}
+							/>
+						</div>
 						<Select<AdminTrackerFilter>
 							label="Filter trackers"
 							options={[...adminTrackerFilters]}
@@ -697,124 +700,112 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 							onClick={beginFeatureCreate}
 						/>
 					</div>
-				</div>
-				<div className="publication-list" aria-busy={publicationLoading}>
-					{featureEditIsNew && (
-						<div
-							id="new-tracker-draft"
-							className="publication-row"
-							data-active={featureEditIsActive}
-							data-draft="true"
-						>
-							<div className="publication-title">
-								<strong>
-									{featureEditTitle || "New tracker"}
-								</strong>
-								<span>
-									{featureEditDescription ||
-										(featureEditTitle
-											? "No description provided."
-											: "Unsaved draft")}
-								</span>
-							</div>
-							<div className="feature-access-summary">
-								{featureEditIsPublic && (
-									<Chip
-										text="Public"
-										icon={PublicFeatureIcon}
-										variant="grayDark"
-									/>
-								)}
-							</div>
-							{renderFeatureEditForm()}
-						</div>
-					)}
-					{displayedFeatures.map((feature) => {
-						const isEditing = featureEditId === feature.id;
-						const isActive = isEditing
-							? featureEditIsActive
-							: feature.isActive;
-						const isPublic = isEditing
-							? featureEditIsPublic
-							: feature.isPublic;
-						const title = isEditing
-							? featureEditTitle || feature.title
-							: feature.title;
-						const description = isEditing
-							? featureEditDescription
-							: (feature.description ?? "");
-						return (
+					<div className="publication-list" role="region" aria-label="Tracker list" aria-busy={publicationLoading} tabIndex={0}>
+						{featureEditIsNew && (
 							<div
+								id="new-tracker-draft"
 								className="publication-row"
-								data-active={isActive}
-								data-editing={isEditing}
-								key={feature.id}
+								data-active={featureEditIsActive}
+								data-draft="true"
 							>
 								<div className="publication-title">
-									<strong>{title}</strong>
-									{isEditing && editingOutsideFilter && <span>Editing a tracker outside the current filter.</span>}
+									<strong>
+										{featureEditTitle || "New tracker"}
+									</strong>
 									<span>
-										{description ||
-											"No description provided."}
+										{featureEditDescription ||
+											(featureEditTitle
+												? "No description provided."
+												: "Unsaved draft")}
 									</span>
 								</div>
 								<div className="feature-access-summary">
-									<Chip text={isActive ? "Active" : "Inactive"} variant={isActive ? "greenDark" : "grayDark"} />
-									<Chip
-										text={isPublic ? "Public" : "Private"}
-										icon={isPublic ? PublicFeatureIcon : undefined}
-										variant="grayDark"
-									/>
-									<IconButton
-										aria-label={`Edit ${feature.title}`}
-										aria-expanded={isEditing}
-										aria-controls={isEditing ? "tracker-edit-form" : undefined}
-										title={`Edit ${feature.title}`}
-										size="sm"
-										variant="secondary"
-										icon={EditIcon}
-										disabled={
-											featureEditBusy ||
-											editing
-										}
-										onClick={() =>
-											beginFeatureEdit(feature)
-										}
-									/>
+									{featureEditIsPublic && (
+										<Chip
+											text="Public"
+											icon={PublicFeatureIcon}
+											variant="grayDark"
+										/>
+									)}
 								</div>
-								{isEditing && renderFeatureEditForm()}
+								{renderFeatureEditForm()}
 							</div>
-						);
-					})}
-					{displayedFeatures.length === 0 &&
-						!featureEditIsNew && (
-							<Text
-								variant="text-sm/normal"
-								color="text-subtle"
-								tag="p"
-								className="muted"
-							>
-								{publicationLoading
-									? "Loading features…"
-									: featureVisibility.length
-										? "No trackers match your search or filter."
-										: "No trackers yet."}
-							</Text>
 						)}
+						{displayedFeatures.map((feature) => {
+							const isEditing = featureEditId === feature.id;
+							const isActive = isEditing
+								? featureEditIsActive
+								: feature.isActive;
+							const isPublic = isEditing
+								? featureEditIsPublic
+								: feature.isPublic;
+							const title = isEditing
+								? featureEditTitle || feature.title
+								: feature.title;
+							const description = isEditing
+								? featureEditDescription
+								: (feature.description ?? "");
+							return (
+								<div
+									className="publication-row"
+									data-active={isActive}
+									data-editing={isEditing}
+									key={feature.id}
+								>
+									<div className="publication-title">
+										<strong>{title}</strong>
+										{isEditing && editingOutsideFilter && <span>Editing a tracker outside the current filter.</span>}
+										<span>
+											{description ||
+												"No description provided."}
+										</span>
+									</div>
+									<div className="feature-access-summary">
+										<Chip text={isActive ? "Active" : "Inactive"} variant={isActive ? "greenDark" : "grayDark"} />
+										<Chip
+											text={isPublic ? "Public" : "Private"}
+											icon={isPublic ? PublicFeatureIcon : undefined}
+											variant="grayDark"
+										/>
+										<IconButton
+											aria-label={`Edit ${feature.title}`}
+											aria-expanded={isEditing}
+											aria-controls={isEditing ? "tracker-edit-form" : undefined}
+											title={`Edit ${feature.title}`}
+											size="sm"
+											variant="secondary"
+											icon={EditIcon}
+											disabled={
+												featureEditBusy ||
+												editing
+											}
+											onClick={() =>
+												beginFeatureEdit(feature)
+											}
+										/>
+									</div>
+									{isEditing && renderFeatureEditForm()}
+								</div>
+							);
+						})}
+						{displayedFeatures.length === 0 &&
+							!featureEditIsNew && (
+								<Text
+									variant="text-sm/normal"
+									color="text-subtle"
+									tag="p"
+									className="muted"
+								>
+									{publicationLoading
+										? "Loading features…"
+										: featureVisibility.length
+											? "No trackers match your search or filter."
+											: "No trackers yet."}
+								</Text>
+							)}
+					</div>
 				</div>
-			</section>
-			{adminStatus && (
-				<Text
-					variant="text-sm/normal"
-					color="text-subtle"
-					tag="p"
-					className="admin-status"
-					role="status"
-					aria-live="polite"
-				>
-					{adminStatus}
-				</Text>
-			)}
+			</details>
 		</section>
 	);
 }
