@@ -86,7 +86,18 @@ internal static class LibraryCreationHttpSmoke
 			|| guilds[0].GetProperty("id").GetString() != "123456789012345678"
 			|| guilds[1].GetProperty("name").GetString() != "Server 2")
 			throw new InvalidOperationException("The design registry must preserve guild IDs but label servers by name.");
-		Console.WriteLine("Passed: configured guild labels and neutral fallback in the offline test-bot registry.");
+		var directory = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots/members?guildId=123456789012345678", cancellationToken);
+		if (directory.GetProperty("available").GetBoolean() || directory.GetProperty("members").GetArrayLength() is not 0 || directory.GetProperty("botGuilds").EnumerateObject().Any()
+			|| registry.GetProperty("people").GetArrayLength() is not 0 || registry.GetProperty("botGuilds").EnumerateObject().Any())
+			throw new InvalidOperationException("The design registry must not expose any members or live bot locations.");
+		using var forbidden = new HttpRequestMessage(HttpMethod.Get, "/api/admin/tracker/test-bots/members?guildId=123456789012345678");
+		forbidden.Headers.Host = "tracker-smoke.invalid";
+		using var forbiddenReply = await client.SendAsync(forbidden, cancellationToken);
+		using var unknownGuild = await client.GetAsync("/api/admin/tracker/test-bots/members?guildId=123456789012345680", cancellationToken);
+		if (forbiddenReply.StatusCode is not HttpStatusCode.Forbidden || unknownGuild.StatusCode is not HttpStatusCode.NotFound)
+			throw new InvalidOperationException("The directory must require registry admin access and an allowlisted server.");
+		Console.WriteLine("Passed: offline guild labels, admin-only member directory, and allowlisted servers.");
+		RegistryMemberCacheSmoke.Verify(discord, routesType);
 		var replies = await Task.WhenAll(
 			AddAsync(client, "Concurrent A", "SmokeConcurrent", cancellationToken),
 			AddAsync(client, "Concurrent B", "smokeconcurrent", cancellationToken));

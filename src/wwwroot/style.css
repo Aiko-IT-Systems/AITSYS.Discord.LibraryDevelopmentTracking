@@ -1385,7 +1385,6 @@ button {
 .library-management-row,
 .library-management-form > form,
 .library-management-detail,
-.test-bot-form,
 .test-bot-list,
 .test-bot-row {
 	display: grid;
@@ -1396,7 +1395,7 @@ button {
 .library-management-row p,
 .library-management-form p,
 .library-management-detail p,
-.test-bot-form h3 {
+.test-bot-row p {
 	margin: 0;
 	overflow-wrap: anywhere;
 }
@@ -1431,6 +1430,46 @@ button {
 
 .library-management-usage {
 	padding-inline-start: 22px;
+}
+
+.test-bot-identity,
+.test-bot-maintainers {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.test-bot-avatar {
+	display: grid;
+	place-items: center;
+	flex: 0 0 28px;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	cursor: pointer;
+}
+
+.test-bot-avatar .avatar {
+	width: 28px;
+	height: 28px;
+	font-size: 13px;
+}
+
+.test-bot-avatar:focus-visible {
+	outline: 2px solid var(--border-focused, #5865f2);
+	outline-offset: 2px;
+}
+
+.test-bot-picker {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
 }
 
 .test-bot-filters {

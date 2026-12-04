@@ -221,7 +221,8 @@ internal static class ActivityAdminCatalogRoutes
 			if (!await authorize(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
-			if (guildId is not null && !TryGetAllowedGuild(guildId, guildIds, out _))
+			ulong selectedGuildId = 0;
+			if (guildId is not null && !TryGetAllowedGuild(guildId, guildIds, out selectedGuildId))
 				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -233,7 +234,29 @@ internal static class ActivityAdminCatalogRoutes
 			var libraries = await db.Libraries.AsNoTracking().Where(item => item.IsActive).OrderBy(item => item.Name)
 				.Select(item => new { item.Id, item.Name }).ToArrayAsync(token);
 			var bots = guildId is not null ? await registry.ListAsync(guildId, token) : [];
-			return Results.Json(new { guilds, libraries, bots });
+			var directory = designPreview || guildId is null
+				? new RegistryPeople([], [])
+				: ReadRegisteredPeople(discord, guildIds, selectedGuildId, bots);
+			return Results.Json(new { guilds, libraries, bots, directory.People, directory.BotGuilds });
+		});
+
+		app.MapGet("/api/admin/tracker/test-bots/members", async (HttpContext context, ActivityAuthService auth, string? guildId) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			if (!TryGetAllowedGuild(guildId, guildIds, out var selectedGuildId))
+				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
+
+			var cache = designPreview ? null : GetAvailableMembers(discord, selectedGuildId);
+			var cachedMembers = cache?.Values.ToArray() ?? [];
+			var members = cachedMembers.Select(ToRegistryMember)
+				.OrderBy(member => member.DisplayName, StringComparer.OrdinalIgnoreCase)
+				.ThenBy(member => member.Username, StringComparer.OrdinalIgnoreCase)
+				.ThenBy(member => member.Id, StringComparer.Ordinal).ToArray();
+			var botGuilds = ReadSuggestedBotLocations(discord, guildIds, selectedGuildId, cachedMembers);
+			return Results.Json(new { members, available = cachedMembers.Length is not 0, botGuilds });
 		});
 
 		app.MapPost("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth,
@@ -272,6 +295,83 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 	}
+
+	private static IReadOnlyDictionary<ulong, DiscordMember>? GetAvailableMembers(DiscordClient discord, ulong guildId)
+		=> discord.Guilds.TryGetValue(guildId, out var guild) && !guild.IsUnavailable ? guild.Members : null;
+
+	private static RegistryMember ToRegistryMember(DiscordMember member)
+		=> new(member.Id.ToString(CultureInfo.InvariantCulture), member.Username, member.DisplayName, member.AvatarHash, member.IsBot);
+
+	private static Dictionary<string, List<string>> ReadSuggestedBotLocations(DiscordClient discord, IReadOnlySet<ulong> allowedGuilds,
+		ulong selectedGuildId, IReadOnlyList<DiscordMember> selectedMembers)
+	{
+		var selectedBots = selectedMembers.Where(member => member.IsBot)
+			.Select(member => (Value: member.Id, Id: member.Id.ToString(CultureInfo.InvariantCulture))).ToArray();
+		var locations = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+		if (selectedBots.Length is 0)
+			return locations;
+
+		var selected = selectedGuildId.ToString(CultureInfo.InvariantCulture);
+		foreach (var bot in selectedBots)
+			locations.Add(bot.Id, [selected]);
+
+		foreach (var guildId in allowedGuilds.Where(id => id != selectedGuildId).Order())
+		{
+			if (GetAvailableMembers(discord, guildId) is not { } members)
+				continue;
+
+			var guild = guildId.ToString(CultureInfo.InvariantCulture);
+			foreach (var bot in selectedBots)
+				if (members.TryGetValue(bot.Value, out var member) && member.IsBot)
+					locations[bot.Id].Add(guild);
+		}
+
+		return locations;
+	}
+
+	private static RegistryPeople ReadRegisteredPeople(DiscordClient discord, IReadOnlySet<ulong> allowedGuilds,
+		ulong selectedGuildId, IReadOnlyList<TestBotRegistryRow> bots)
+	{
+		var people = new Dictionary<string, RegistryMember>(StringComparer.Ordinal);
+		var botGuilds = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+		if (bots.Count is 0)
+			return new([], botGuilds);
+
+		var botIds = bots.Select(bot => bot.BotId).ToHashSet(StringComparer.Ordinal);
+		var relevantIds = botIds.Concat(bots.SelectMany(bot => bot.MaintainerIds)).Distinct(StringComparer.Ordinal)
+			.Select(id => (Id: id, NumericId: ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : 0))
+			.Where(account => account.NumericId is not 0).ToArray();
+
+		// Prefer the nickname in the selected guild. A positive hit elsewhere is useful;
+		// a miss is not proof of absence because guild caches can be incomplete.
+		foreach (var guildId in allowedGuilds.OrderByDescending(id => id == selectedGuildId).ThenBy(id => id))
+		{
+			if (GetAvailableMembers(discord, guildId) is not { } members)
+				continue;
+
+			var guild = guildId.ToString(CultureInfo.InvariantCulture);
+			foreach (var (id, numericId) in relevantIds)
+			{
+				if (!members.TryGetValue(numericId, out var member))
+					continue;
+
+				if (!people.ContainsKey(id))
+					people.Add(id, ToRegistryMember(member));
+
+				if (!member.IsBot || !botIds.Contains(id))
+					continue;
+
+				if (!botGuilds.TryGetValue(id, out var locations))
+					botGuilds.Add(id, locations = []);
+				locations.Add(guild);
+			}
+		}
+
+		return new([.. people.Values], botGuilds);
+	}
+
+	private sealed record RegistryMember(string Id, string Username, string? DisplayName, string? AvatarHash, bool IsBot);
+	private sealed record RegistryPeople(RegistryMember[] People, Dictionary<string, List<string>> BotGuilds);
 
 	internal static async Task RecordCachedBotsAsync(DiscordGuild guild, IServiceScopeFactory? scopeFactory, DiscordConfig config, ILogger logger, CancellationToken token)
 	{
