@@ -154,14 +154,30 @@ internal static class BotJoinDiscoverySmoke
 		await write([new() { GuildId = "401", BotId = "407", InstallerId = "404", JoinedAt = rejoinedAt }]);
 		Expect(await Assign("401", "407", rejoinedAt, 404, 404) == 200, "a newer join notice can assign an owner again");
 
-		try
+		var registered = await registry.MutateAsync(new("401", "414", [], "Assign later", null, null, "save"), "405", token);
+		var omitted = await registry.MutateAsync(new("401", "415", null, null, null, null, "save"), "405", token);
+		var manualRegistrations = (await registry.ListAsync("401", token)).Where(row => row.BotId is "414" or "415").ToArray();
+		Expect(registered.MaintainerIds.Length is 0 && omitted.MaintainerIds.Length is 0 && manualRegistrations.Length is 2
+			&& manualRegistrations.All(row => row.MaintainerIds.Length is 0), "manual registration accepts empty and omitted maintainers");
+		Expect(await verify.Set<TestBotRegistryAuditEntry>().AsNoTracking()
+			.CountAsync(row => row.GuildId == "401" && (row.BotId == "414" || row.BotId == "415") && row.Action == "register", token) is 2,
+			"unassigned registrations are audited normally");
+
+		async Task ExpectInvalidMaintainersAsync(TestBotRegistryMutation mutation)
 		{
-			await registry.MutateAsync(new("401", "414", [], null, null, null, "save"), "405", token);
-			throw new InvalidOperationException("Manual registration still requires a maintainer.");
+			try
+			{
+				await registry.MutateAsync(mutation, "405", token);
+				throw new InvalidOperationException("Invalid maintainer input was accepted.");
+			}
+			catch (TestBotRegistryException ex) when (ex.StatusCode is 400)
+			{
+			}
 		}
-		catch (TestBotRegistryException ex) when (ex.StatusCode is 400)
-		{
-		}
+		await ExpectInvalidMaintainersAsync(new("401", "416", ["bad-id"], null, null, null, "save"));
+		await ExpectInvalidMaintainersAsync(new("401", "416", [.. Enumerable.Repeat("405", 11)], null, null, null, "save"));
+		await ExpectInvalidMaintainersAsync(new("401", "414", null, registered.Purpose, null, registered.Revision, "save"));
+		Console.WriteLine("Passed: manual registration without maintainers, with ID and update validation intact.");
 		Console.WriteLine("Passed: Discord join card, owner permission checks, stale joins, race safety, durable assignments and clearing maintainers.");
 	}
 

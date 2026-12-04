@@ -269,7 +269,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 
 	const draftSuggestion = draft ? installerHints.get(draft.botId) ?? snapshot?.suggestions?.find((hint) => hint.botId === draft.botId) : undefined;
 	const canReview = draft && validId(draft.botId.trim())
-		&& (draft.revision !== null || draft.maintainers.length > 0) && draft.maintainers.length <= 10 && draft.maintainers.every(validId);
+		&& draft.maintainers.length <= 10 && draft.maintainers.every(validId);
 	const modalTitle = confirmation
 		? confirmation.action === "retire" ? "Retire test bot?" : confirmation.action === "restore" ? "Restore test bot?" : "Confirm test bot details"
 		: draft?.revision === null ? "Register a test bot" : "Edit test bot";
@@ -511,14 +511,14 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 											</div>
 										)}
 										{manualIds ? (
-											<TextInput label="Maintainer user IDs" value={manualMaintainers} placeholder="Separate IDs with commas or spaces"
+											<TextInput label="Maintainer user IDs (optional)" value={manualMaintainers} placeholder="Separate IDs with commas or spaces"
 												onChange={(value) => {
 													setManualMaintainers(value);
 													setDraft({ ...draft, maintainers: parseIds(value) });
-												}} required={draft.revision === null} />
+												}} />
 										) : (
 											<div className="test-bot-picker">
-												<Text variant="text-sm/medium" tag="span">Maintainers</Text>
+												<Text variant="text-sm/medium" tag="span">Maintainers (optional)</Text>
 												{draft.maintainers.length > 0 && <TagGroup label="Selected maintainers" layout="inline" className="test-bot-tags"
 													items={draft.maintainers.map(maintainerTag)} onRemove={(ids) => {
 														const maintainers = draft.maintainers.filter((id) => !ids.includes(id));

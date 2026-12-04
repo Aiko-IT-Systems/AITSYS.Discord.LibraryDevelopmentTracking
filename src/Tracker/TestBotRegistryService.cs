@@ -143,9 +143,10 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			entry.RetiredAt = null;
 		else
 		{
-			if (request.MaintainerIds is not { Length: <= 10 } || (creating && request.MaintainerIds.Length is 0))
-				throw new TestBotRegistryException(400, creating ? "Enter between 1 and 10 maintainer IDs." : "Provide a list of up to 10 maintainer IDs.");
-			var maintainers = request.MaintainerIds.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
+			var requestedMaintainers = creating ? request.MaintainerIds ?? [] : request.MaintainerIds;
+			if (requestedMaintainers is not { Length: <= 10 })
+				throw new TestBotRegistryException(400, "Provide a list of up to 10 maintainer IDs.");
+			var maintainers = requestedMaintainers.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
 			var purpose = request.Purpose?.Trim();
 			if (purpose?.Length > 500 || purpose?.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')) == true)
 				throw new TestBotRegistryException(400, "Keep the purpose to 500 characters, without control characters.");
