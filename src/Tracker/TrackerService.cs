@@ -170,13 +170,22 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			&& (includeUnpublished || implementation.Feature.IsPublic), cancellationToken);
 	}
 
-	public async Task<LibraryCreationResult> CreateLibraryAsync(string name, string repositoryUrl, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default)
+	public async Task<LibraryCreationResult> CreateLibraryAsync(string name, string repositoryUrl, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default, string source = "discord-command", bool designPreview = false)
 	{
 		var cleanName = name.Trim();
 		if (string.IsNullOrWhiteSpace(cleanName) || cleanName.Length > 160)
 			throw new ArgumentException("A library name of 1–160 characters is required.", nameof(name));
 
-		var repository = await this._gitHub.GetRepositoryInfoAsync(repositoryUrl, cancellationToken);
+		GitHubRepositoryInfo repository;
+		if (designPreview)
+		{
+			if (!GitHubPullRequestClient.TryParseRepositoryUrl(repositoryUrl, out var parsed) || parsed is null)
+				throw new ArgumentException("Enter a valid GitHub repository URL.", nameof(repositoryUrl));
+
+			repository = new(parsed.Url, "Unknown");
+		}
+		else
+			repository = await this._gitHub.GetRepositoryInfoAsync(repositoryUrl, cancellationToken);
 		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var normalizedName = cleanName.ToLowerInvariant();
 		if (await this._db.Libraries.AnyAsync(library => library.Name.ToLower() == normalizedName, cancellationToken))
@@ -225,7 +234,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				EventType = "library-added",
 				Summary = "Added library to feature tracking",
 				NewValue = $"{cleanName} — Not Started",
-				Source = "discord-command",
+				Source = source,
 				ActorDiscordUserId = actorDiscordUserId,
 				ActorName = actorName
 			});
@@ -247,7 +256,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.ToListAsync(cancellationToken);
 	}
 
-	public async Task<LibraryRemovalResult> DeactivateLibraryAsync(string libraryKey, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default)
+	public async Task<LibraryRemovalResult> DeactivateLibraryAsync(string libraryKey, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default, string source = "discord-command", Guid? expectedId = null, uint? expectedVersion = null, int? expectedTrackedFeatureCount = null, int? expectedActiveFeatureCount = null)
 	{
 		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var library = await this._db.Libraries
@@ -255,13 +264,20 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.FirstOrDefaultAsync(item => item.Key == libraryKey, cancellationToken)
 			?? throw new KeyNotFoundException("The library was not found.");
 
+		if ((expectedId is { } id && library.Id != id)
+			|| (expectedVersion is { } version && library.Version != version)
+			|| (expectedTrackedFeatureCount is { } tracked && library.Implementations.Count != tracked)
+			|| (expectedActiveFeatureCount is { } active
+				&& await this._db.Implementations.CountAsync(item => item.LibraryId == library.Id && item.Feature.IsActive, cancellationToken) != active))
+			throw new DbUpdateConcurrencyException("Library archive preview is stale.");
+
 		if (!library.IsActive)
 			throw new InvalidOperationException("That library is already inactive.");
 
 		library.IsActive = false;
 		library.UpdatedAt = DateTimeOffset.UtcNow;
 		foreach (var implementation in library.Implementations)
-			AddAudit(implementation, "library-deactivated", "Removed library from active tracking", "Active", "Inactive", "discord-command", actorDiscordUserId, actorName);
+			AddAudit(implementation, "library-deactivated", "Removed library from active tracking", "Active", "Inactive", source, actorDiscordUserId, actorName);
 
 		await this.CommitWriteAsync(transaction, cancellationToken);
 		await this.InvalidateTrackerAsync();

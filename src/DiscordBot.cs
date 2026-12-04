@@ -710,6 +710,8 @@ public sealed class DiscordBot
 			}
 		});
 
+		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageNotionsAsync);
+
 		this.WebApplication.MapGet("/api/admin/tracker/github-sync", async (
 			HttpContext context,
 			ActivityAuthService auth,

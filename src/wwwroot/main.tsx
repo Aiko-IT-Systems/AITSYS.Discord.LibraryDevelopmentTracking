@@ -82,6 +82,7 @@ import {
 import { useFeatureAdmin, useLibraryEditor } from "./hooks";
 import { SystemHealthPanel } from "./system-health";
 import { GitHubSyncPanel } from "./github-sync";
+import { LibraryManagementPanel } from "./library-management";
 
 Chart.register(
 	ArcElement,
@@ -807,6 +808,26 @@ function App() {
 									<GitHubSyncPanel
 										load={(search) => fetchActivityJson("/api/admin/tracker/github-sync?" + new URLSearchParams({ search }))}
 										onError={showError}
+									/>
+									<LibraryManagementPanel
+										load={(search) => fetchActivityJson("/api/admin/tracker/libraries?" + new URLSearchParams({ search }))}
+										loadUsage={(id) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/usage`)}
+										createLibrary={(request) => fetchActivityJson("/api/admin/tracker/libraries", {
+											method: "POST",
+											headers: { "Content-Type": "application/json" },
+											body: JSON.stringify(request),
+										})}
+										archiveLibrary={(id, request) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/archive`, {
+											method: "POST",
+											headers: { "Content-Type": "application/json" },
+											body: JSON.stringify(request),
+										})}
+										onError={showError}
+										onSuccess={(message) => {
+											clearError();
+											featureAdmin.setAdminStatus(message);
+											void loadTrackers(true);
+										}}
 									/>
 								</TrackerAdminPanel>
 							</TabBar.Panel>

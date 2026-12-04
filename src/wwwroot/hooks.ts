@@ -284,6 +284,7 @@ export function useFeatureAdmin({
 	return {
 		adminStatus,
 		clearAdminStatus: () => setAdminStatus(""),
+		setAdminStatus,
 		featureVisibility,
 		adminFeatureSearch,
 		setAdminFeatureSearch,

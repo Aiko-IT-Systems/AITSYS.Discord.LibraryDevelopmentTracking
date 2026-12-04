@@ -1294,6 +1294,25 @@ button {
 	font-variant-numeric: tabular-nums;
 }
 
+.library-management-form,
+.library-management-detail {
+	display: grid;
+	min-width: 0;
+	gap: 8px;
+}
+
+.library-management-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.library-management-usage {
+	padding-inline-start: 22px;
+}
+
 .admin-access-content {
 	min-width: 0;
 	padding: 0 16px 10px;
