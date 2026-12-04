@@ -6,6 +6,8 @@ services:
       dockerfile: Dockerfile
       args:
         BUILD_CONFIGURATION: Release
+      secrets:
+        - tracker_npmrc
     container_name: discord-libdev-tracking
     init: true
     restart: unless-stopped
@@ -120,6 +122,10 @@ networks:
   tracker-data:
     driver: bridge
     internal: true
+
+secrets:
+  tracker_npmrc:
+    file: ${TRACKER_NPMRC:-./.npmrc.private}
 
 volumes:
   tracker-database:

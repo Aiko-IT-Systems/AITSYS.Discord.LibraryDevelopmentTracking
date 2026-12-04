@@ -109,6 +109,7 @@ $RECYCLE.BIN/
 
 config.json
 .env
+.npmrc.private
 .local-preview/
 *.lscache
 **/node_modules/**

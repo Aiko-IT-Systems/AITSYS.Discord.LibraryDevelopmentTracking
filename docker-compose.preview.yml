@@ -58,6 +58,8 @@ services:
       dockerfile: Dockerfile
       args:
         BUILD_CONFIGURATION: Debug
+      secrets:
+        - tracker_npmrc
     image: library-tracker-design-preview:local
     container_name: library-tracker-design-preview
     init: true
@@ -100,6 +102,10 @@ networks:
   tracker-preview-data:
     name: tracker-design-preview-data
     driver: bridge
+
+secrets:
+  tracker_npmrc:
+    file: ${TRACKER_NPMRC:-./.npmrc.private}
 
 volumes:
   tracker-preview-database:
