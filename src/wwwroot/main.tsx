@@ -83,6 +83,7 @@ import { useFeatureAdmin, useLibraryEditor } from "./hooks";
 import { SystemHealthPanel } from "./system-health";
 import { GitHubSyncPanel } from "./github-sync";
 import { LibraryManagementPanel } from "./library-management";
+import { TestBotRegistryPanel } from "./test-bot-registry";
 
 Chart.register(
 	ArcElement,
@@ -827,6 +828,14 @@ function App() {
 											clearError();
 											featureAdmin.setAdminStatus(message);
 											void loadTrackers(true);
+										}}
+									/>
+									<TestBotRegistryPanel
+										fetchActivityJson={fetchActivityJson}
+										onError={showError}
+										onSuccess={(message) => {
+											clearError();
+											featureAdmin.setAdminStatus(message);
 										}}
 									/>
 								</TrackerAdminPanel>

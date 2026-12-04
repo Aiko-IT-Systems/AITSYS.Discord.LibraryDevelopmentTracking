@@ -1,0 +1,205 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+public sealed class TestBotRegistryEntry
+{
+	public required string GuildId { get; set; }
+	public required string BotId { get; set; }
+	public required string BotName { get; set; }
+	public required string[] MaintainerIds { get; set; }
+	public string? Purpose { get; set; }
+	public Guid? LibraryId { get; set; }
+	public DateTimeOffset UpdatedAt { get; set; }
+	public DateTimeOffset? RetiredAt { get; set; }
+	public uint Revision { get; set; }
+	public TestBotRegistryObservation? Observation { get; set; }
+}
+
+public sealed class TestBotRegistryObservation
+{
+	public required string GuildId { get; set; }
+	public required string BotId { get; set; }
+	public DateTimeOffset LastSeenAt { get; set; }
+}
+
+public sealed class TestBotRegistryAuditEntry
+{
+	public Guid Id { get; set; } = Guid.NewGuid();
+	public required string GuildId { get; set; }
+	public required string BotId { get; set; }
+	public required string ActorId { get; set; }
+	public required string Action { get; set; }
+	public DateTimeOffset OccurredAt { get; set; }
+}
+
+public static class TestBotRegistryModel
+{
+	public static void ConfigureTestBotRegistry(this ModelBuilder modelBuilder)
+	{
+		var bots = modelBuilder.Entity<TestBotRegistryEntry>();
+		bots.ToTable("TestBotRegistry");
+		bots.HasKey(entity => new { entity.GuildId, entity.BotId });
+		bots.Property(entity => entity.GuildId).HasMaxLength(20);
+		bots.Property(entity => entity.BotId).HasMaxLength(20);
+		bots.Property(entity => entity.BotName).HasMaxLength(100);
+		bots.Property(entity => entity.MaintainerIds).HasColumnType("text[]").IsRequired();
+		bots.Property(entity => entity.Purpose).HasMaxLength(500);
+		bots.Property(entity => entity.Revision).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
+		bots.HasOne<TrackedLibrary>().WithMany().HasForeignKey(entity => entity.LibraryId).OnDelete(DeleteBehavior.SetNull);
+
+		var observations = modelBuilder.Entity<TestBotRegistryObservation>();
+		observations.ToTable("TestBotRegistryObservations");
+		observations.HasKey(entity => new { entity.GuildId, entity.BotId });
+		observations.Property(entity => entity.GuildId).HasMaxLength(20);
+		observations.Property(entity => entity.BotId).HasMaxLength(20);
+		bots.HasOne(entity => entity.Observation).WithOne()
+			.HasForeignKey<TestBotRegistryObservation>(entity => new { entity.GuildId, entity.BotId });
+
+		var audits = modelBuilder.Entity<TestBotRegistryAuditEntry>();
+		audits.ToTable("TestBotRegistryAudit");
+		audits.HasKey(entity => entity.Id);
+		audits.HasIndex(entity => new { entity.GuildId, entity.BotId, entity.OccurredAt });
+		audits.Property(entity => entity.GuildId).HasMaxLength(20);
+		audits.Property(entity => entity.BotId).HasMaxLength(20);
+		audits.Property(entity => entity.ActorId).HasMaxLength(20);
+		audits.Property(entity => entity.Action).HasMaxLength(12);
+	}
+}
+
+public sealed record TestBotRegistryRow(string BotId, string BotName, string[] MaintainerIds, string? Purpose,
+	Guid? LibraryId, DateTimeOffset UpdatedAt, DateTimeOffset? RetiredAt, DateTimeOffset? LastSeenAt, uint Revision);
+
+public sealed record TestBotRegistryMutation(string? GuildId, string? BotId, string? BotName, string?[]? MaintainerIds,
+	string? Purpose, Guid? LibraryId, uint? ExpectedRevision, string? Action);
+
+public sealed class TestBotRegistryException(int statusCode, string message) : Exception(message)
+{
+	public int StatusCode { get; } = statusCode;
+}
+
+public sealed class TestBotRegistryService(TrackerDbContext database)
+{
+	public async Task<IReadOnlyList<TestBotRegistryRow>> ListAsync(string guildId, CancellationToken cancellationToken)
+		=> await database.Set<TestBotRegistryEntry>().AsNoTracking()
+			.Where(entity => entity.GuildId == guildId)
+			.OrderBy(entity => entity.RetiredAt != null)
+			.ThenBy(entity => entity.BotName).ThenBy(entity => entity.BotId)
+			.Select(entity => new TestBotRegistryRow(entity.BotId, entity.BotName, entity.MaintainerIds, entity.Purpose,
+				entity.LibraryId, entity.UpdatedAt, entity.RetiredAt, entity.Observation == null ? null : entity.Observation.LastSeenAt, entity.Revision))
+			.ToListAsync(cancellationToken);
+
+	public async Task<TestBotRegistryRow> MutateAsync(TestBotRegistryMutation request, string actorId, CancellationToken cancellationToken)
+	{
+		var guildId = ValidateSnowflake(request.GuildId, "Server ID");
+		var botId = ValidateSnowflake(request.BotId, "Bot ID");
+		actorId = ValidateSnowflake(actorId, "Actor ID");
+		var action = request.Action;
+		if (action is not ("save" or "retire"))
+			throw new TestBotRegistryException(400, "Choose whether to save or retire the bot.");
+
+		var entry = await database.Set<TestBotRegistryEntry>().Include(entity => entity.Observation)
+			.SingleOrDefaultAsync(entity => entity.GuildId == guildId && entity.BotId == botId, cancellationToken);
+		var creating = request.ExpectedRevision is null && action is "save";
+		var now = DateTimeOffset.UtcNow;
+		if (creating)
+		{
+			if (entry is not null)
+				throw new TestBotRegistryException(409, "That bot is already registered in this server.");
+			entry = new() { GuildId = guildId, BotId = botId, BotName = string.Empty, MaintainerIds = [] };
+		}
+		else
+		{
+			if (request.ExpectedRevision is null)
+				throw new TestBotRegistryException(400, "Reload the bot before retiring it.");
+			if (entry is null)
+				throw new TestBotRegistryException(404, "That bot isn't registered in this server.");
+			if (entry.Revision != request.ExpectedRevision || entry.RetiredAt is not null)
+				throw new TestBotRegistryException(409, "This bot has changed or was retired. Reload the registry before trying again.");
+		}
+
+		if (action is "retire")
+			entry.RetiredAt = now;
+		else
+		{
+			var name = request.BotName?.Trim();
+			if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl))
+				throw new TestBotRegistryException(400, "Enter a bot label between 1 and 100 characters, without control characters.");
+			if (request.MaintainerIds is not { Length: >= 1 and <= 10 })
+				throw new TestBotRegistryException(400, "Enter between 1 and 10 maintainer IDs.");
+			var maintainers = request.MaintainerIds.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
+			var purpose = request.Purpose?.Trim();
+			if (purpose?.Length > 500 || purpose?.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')) == true)
+				throw new TestBotRegistryException(400, "Keep the purpose to 500 characters, without control characters.");
+			if (request.LibraryId is Guid libraryId && request.LibraryId != entry.LibraryId
+				&& !await database.Libraries.AnyAsync(entity => entity.Id == libraryId && entity.IsActive, cancellationToken))
+				throw new TestBotRegistryException(400, "Choose an active library.");
+
+			entry.BotName = name;
+			entry.MaintainerIds = maintainers;
+			entry.Purpose = string.IsNullOrEmpty(purpose) ? null : purpose;
+			entry.LibraryId = request.LibraryId;
+		}
+
+		entry.UpdatedAt = now;
+		if (creating)
+			database.Add(entry);
+		database.Add(new TestBotRegistryAuditEntry
+		{
+			GuildId = guildId,
+			BotId = botId,
+			ActorId = actorId,
+			Action = creating ? "register" : action is "retire" ? "retire" : "update",
+			OccurredAt = now
+		});
+
+		try
+		{
+			await database.SaveChangesAsync(cancellationToken);
+		}
+		catch (DbUpdateConcurrencyException)
+		{
+			throw new TestBotRegistryException(409, "This bot changed during your edit. Reload the registry before trying again.");
+		}
+		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation })
+		{
+			throw new TestBotRegistryException(409, "The bot or linked library changed. Reload the registry before trying again.");
+		}
+
+		return new(entry.BotId, entry.BotName, entry.MaintainerIds, entry.Purpose, entry.LibraryId,
+			entry.UpdatedAt, entry.RetiredAt, entry.Observation?.LastSeenAt, entry.Revision);
+	}
+
+	public Task<int> RecordObservedAsync(string guildId, IReadOnlyCollection<string> seenBotIds, CancellationToken cancellationToken)
+	{
+		if (seenBotIds.Count is 0)
+			return Task.FromResult(0);
+
+		var ids = seenBotIds.Distinct(StringComparer.Ordinal).ToArray();
+		var now = DateTimeOffset.UtcNow;
+		return database.Database.ExecuteSqlAsync($"""
+			INSERT INTO "TestBotRegistryObservations" ("GuildId", "BotId", "LastSeenAt")
+			SELECT "GuildId", "BotId", {now} FROM "TestBotRegistry"
+			WHERE "GuildId" = {guildId} AND "BotId" = ANY({ids}) AND "RetiredAt" IS NULL
+			ON CONFLICT ("GuildId", "BotId") DO UPDATE SET "LastSeenAt" = EXCLUDED."LastSeenAt"
+			WHERE "TestBotRegistryObservations"."LastSeenAt" < EXCLUDED."LastSeenAt"
+			""", cancellationToken);
+	}
+
+	private static string ValidateSnowflake(string? value, string label)
+	{
+		value = value?.Trim();
+		if (value is not { Length: >= 1 and <= 20 } || value[0] is '0'
+			|| value.Any(character => !char.IsAsciiDigit(character))
+			|| !ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var snowflake) || snowflake is 0)
+			throw new TestBotRegistryException(400, $"{label} must be a non-zero Discord snowflake.");
+
+		return value;
+	}
+}

@@ -134,6 +134,11 @@ public sealed class DiscordBot
 
 	public void Setup(Config config)
 	{
+		if (!this._designPreview)
+		{
+			this.DiscordClient.GuildAvailable += (client, args) => ActivityAdminCatalogRoutes.RecordCachedBotsAsync(args.Guild, TrackerScopeFactory,
+				config.DiscordConfig, client.Logger, Shutdown.Token);
+		}
 		this.DiscordClient.Ready += async (client, args) =>
 		{
 			try
@@ -274,6 +279,7 @@ public sealed class DiscordBot
 		builder.Services.AddSingleton<TrackerUpdates>();
 		builder.Services.AddHostedService(services => services.GetRequiredService<TrackerUpdates>());
 		builder.Services.AddScoped<TrackerService>();
+		builder.Services.AddScoped<TestBotRegistryService>();
 		builder.Services.AddScoped<NotionImportService>();
 		if (!this._designPreview)
 			builder.Services.AddHostedService<GitHubPullRequestPollingService>();

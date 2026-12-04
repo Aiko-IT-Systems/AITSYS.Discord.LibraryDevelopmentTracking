@@ -1295,22 +1295,40 @@ button {
 }
 
 .library-management-form,
-.library-management-detail {
+.library-management-detail,
+.test-bot-form,
+.test-bot-list,
+.test-bot-row {
 	display: grid;
 	min-width: 0;
 	gap: 8px;
 }
 
-.library-management-actions {
+.library-management-actions,
+.test-bot-actions,
+.test-bot-title {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	justify-content: flex-end;
 	gap: 8px;
+}
+
+.library-management-actions,
+.test-bot-actions {
+	justify-content: flex-end;
+}
+
+.test-bot-title {
+	justify-content: space-between;
 }
 
 .library-management-usage {
 	padding-inline-start: 22px;
+}
+
+.test-bot-list {
+	margin-top: 8px;
+	overflow-wrap: anywhere;
 }
 
 .admin-access-content {

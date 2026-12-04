@@ -19,9 +19,14 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class ActivityAdminCatalogRoutes
 {
+	internal static IReadOnlySet<ulong> GetRegistryGuilds(DiscordConfig config)
+		=> (config.DiscordGuilds ?? []).Prepend(config.DiscordGuild).Where(id => id is not 0).ToHashSet();
+
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
 	{
+		var guildIds = GetRegistryGuilds(config);
+
 		app.MapGet("/api/admin/tracker/libraries", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string? search, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
@@ -103,5 +108,87 @@ internal static class ActivityAdminCatalogRoutes
 				return Results.Conflict(new { message = ex.Message });
 			}
 		});
+
+		app.MapGet("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+			TestBotRegistryService registry, string? guildId, CancellationToken token) =>
+		{
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			if (guildId is not null && !TryGetAllowedGuild(guildId, guildIds, out _))
+				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
+
+			context.Response.Headers.CacheControl = "no-store";
+			var guilds = guildIds.Order().Select(id => new
+			{
+				id = id.ToString(CultureInfo.InvariantCulture),
+				name = !designPreview && discord.Guilds.TryGetValue(id, out var guild) ? guild.Name : $"Guild {id}"
+			}).ToArray();
+			var libraries = await db.Libraries.AsNoTracking().Where(item => item.IsActive).OrderBy(item => item.Name)
+				.Select(item => new { item.Id, item.Name }).ToArrayAsync(token);
+			var bots = guildId is not null ? await registry.ListAsync(guildId, token) : [];
+			return Results.Json(new { guilds, libraries, bots });
+		});
+
+		app.MapPost("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth,
+			TestBotRegistryService registry, TestBotRegistryMutation request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
+		{
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+				return Results.Json(new { message = "Sign into Discord to change the bot registry." }, statusCode: StatusCodes.Status401Unauthorized);
+
+			if (!TryGetAllowedGuild(request.GuildId, guildIds, out var guildId))
+				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
+
+			try
+			{
+				var row = await registry.MutateAsync(request, session.UserId.ToString(CultureInfo.InvariantCulture), token);
+				if (!designPreview && row.RetiredAt is null && discord.Guilds.TryGetValue(guildId, out var guild)
+					&& ulong.TryParse(row.BotId, NumberStyles.None, CultureInfo.InvariantCulture, out var botId)
+					&& guild.Members.TryGetValue(botId, out var member) && member.IsBot)
+				{
+					try
+					{
+						_ = await registry.RecordObservedAsync(request.GuildId!, [row.BotId], token);
+					}
+					catch (Exception ex) when (ex is not OperationCanceledException)
+					{
+						logger.LogWarning(ex, "Could not record a cached test-bot observation after a registry update.");
+					}
+				}
+				return Results.Json(row);
+			}
+			catch (TestBotRegistryException ex)
+			{
+				return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
+			}
+		});
 	}
+
+	internal static async Task RecordCachedBotsAsync(DiscordGuild guild, IServiceScopeFactory? scopeFactory, DiscordConfig config, ILogger logger, CancellationToken token)
+	{
+		if (scopeFactory is null || !GetRegistryGuilds(config).Contains(guild.Id))
+			return;
+
+		var botIds = guild.Members.Values.Where(member => member.IsBot).Select(member => member.Id.ToString(CultureInfo.InvariantCulture)).ToArray();
+		if (botIds.Length is 0)
+			return;
+
+		try
+		{
+			await using var scope = scopeFactory.CreateAsyncScope();
+			var registry = scope.ServiceProvider.GetRequiredService<TestBotRegistryService>();
+			await registry.RecordObservedAsync(guild.Id.ToString(CultureInfo.InvariantCulture), botIds, token);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			logger.LogWarning(ex, "Could not record cached test-bot observations.");
+		}
+	}
+
+	private static bool TryGetAllowedGuild(string? value, IReadOnlySet<ulong> allowed, out ulong guildId)
+		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out guildId)
+			&& value == guildId.ToString(CultureInfo.InvariantCulture) && allowed.Contains(guildId);
 }

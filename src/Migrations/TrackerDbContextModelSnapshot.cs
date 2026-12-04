@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204001151_RecordGitHubSyncOutcomes";
+    public override string LastMigrationId => "20261204001857_AddTestBotRegistry";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -166,6 +166,105 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ImplementationId", "OccurredAt");
 
                 b.ToTable("StatusEvents");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryAuditEntry", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)");
+
+                b.Property<string>("ActorId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("BotId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("GuildId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("GuildId", "BotId", "OccurredAt");
+
+                b.ToTable("TestBotRegistryAudit");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", b =>
+            {
+                b.Property<string>("GuildId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("BotId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("BotName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<Guid?>("LibraryId")
+                    .HasColumnType("uuid");
+
+                b.Property<string[]>("MaintainerIds")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
+                b.Property<string>("Purpose")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<DateTimeOffset?>("RetiredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<uint>("Revision")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("GuildId", "BotId");
+
+                b.HasIndex("LibraryId");
+
+                b.ToTable("TestBotRegistry");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryObservation", b =>
+            {
+                b.Property<string>("GuildId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("BotId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset>("LastSeenAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("GuildId", "BotId");
+
+                b.ToTable("TestBotRegistryObservations");
             });
 
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeature", b =>
@@ -526,6 +625,23 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Implementation");
             });
 
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", b =>
+            {
+                b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedLibrary", null)
+                    .WithMany()
+                    .HasForeignKey("LibraryId")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryObservation", b =>
+            {
+                b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", null)
+                    .WithOne("Observation")
+                    .HasForeignKey("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryObservation", "GuildId", "BotId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeatureMedia", b =>
             {
                 b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeature", "Feature")
@@ -579,6 +695,11 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Releases");
 
                 b.Navigation("StatusEvents");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", b =>
+            {
+                b.Navigation("Observation");
             });
 
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedFeature", b =>

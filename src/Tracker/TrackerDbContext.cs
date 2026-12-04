@@ -44,6 +44,8 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
+		modelBuilder.ConfigureTestBotRegistry();
+
 		var features = modelBuilder.Entity<TrackedFeature>();
 		features.HasKey(entity => entity.Id);
 		features.Property<uint>("Version").HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
