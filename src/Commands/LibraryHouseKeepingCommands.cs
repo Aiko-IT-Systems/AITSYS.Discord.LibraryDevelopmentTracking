@@ -259,7 +259,8 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 	[SlashCommand("update_invite_users_bulk", "Replace the allowed users on an existing invite in this server")]
 	public async Task UpdateInviteUsersBulkAsync(
 		InteractionContext ctx,
-		[Option("invite", "An invite code or Discord invite link in this server")] string inviteInput)
+		[Option("invite", "An invite code or Discord invite link in this server")] string inviteInput,
+		[Option("file", "Optional .txt file with one user ID per line")] DiscordAttachment? file = null)
 	{
 		var code = InviteTargetUpdate.ParseCode(inviteInput);
 		if (ctx.Guild is not { } guild || code is null)
@@ -272,56 +273,32 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 			return;
 		}
 
-		const string userIdsField = "user_ids";
-		var modal = new DiscordInteractionModalBuilder("Update invite users");
-		modal.AddLabelComponent(new("User IDs", "Paste the full list of users to allow, one ID per line.",
-			new DiscordTextInputComponent(TextComponentStyle.Paragraph, customId: userIdsField, minLength: 12, maxLength: 4000)));
-
-		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-		var submission = ctx.Client.GetInteractivity().WaitForModalAsync(modal.CustomId, timeout.Token);
-		try
+		DiscordInteraction? interaction;
+		string? input;
+		if (file is null)
 		{
-			await ctx.CreateModalResponseAsync(modal);
+			(interaction, input) = await ReadInviteUpdateModalAsync(ctx, guild.Id);
+			if (interaction is null)
+				return;
 		}
-		catch
+		else
 		{
-			timeout.Cancel();
-			throw;
-		}
+			interaction = ctx.Interaction;
+			await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
 
-		var result = await submission;
-		if (result.TimedOut)
-			return;
-
-		var interaction = result.Result.Interaction;
-		await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
-		if (interaction.User.Id != ctx.UserId || interaction.GuildId != guild.Id)
-		{
-			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Submit this form from the same server and account that opened it.", DiscordColor.Red));
-			return;
-		}
-
-		var input = interaction.Data.ModalComponents.OfType<DiscordLabelComponent>()
-			.Select(label => label.Component).OfType<DiscordTextInputComponent>()
-			.FirstOrDefault(component => component.CustomId == userIdsField)?.Value;
-		HashSet<ulong> ids = [];
-		var lines = input?.Split('\n') ?? [];
-		for (var i = 0; i < lines.Length; i++)
-		{
-			var line = lines[i].Trim();
-			if (line.Length is 0)
-				continue;
-			if (!ulong.TryParse(line, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) || id is 0)
+			string? readError;
+			(input, readError) = await InviteUserList.ReadAttachmentAsync(file);
+			if (readError is not null)
 			{
-				await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response($"Line **{i + 1}** is not a valid user ID. No changes were made.", DiscordColor.Red));
+				await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response(readError, DiscordColor.Red));
 				return;
 			}
-			ids.Add(id);
 		}
 
-		if (ids.Count is 0)
+		var (ids, parseError) = InviteUserList.Parse(input);
+		if (parseError is not null)
 		{
-			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Supply at least one user ID. An empty list cannot be applied.", DiscordColor.Red));
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response(parseError, DiscordColor.Red));
 			return;
 		}
 
@@ -348,8 +325,45 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 			return;
 		}
 
-		var details = $"**Invite:** `{code}` in this server.\nThe pasted list will replace the allowed users. The invite link and roles will stay the same.";
+		var details = $"**Invite:** `{code}` in this server.\nThe supplied list will replace the allowed users. The invite link and roles will stay the same.";
 		await InviteTargetUpdate.ApplyAsync(ctx.Client, interaction, invite, current, ids, details);
+	}
+
+	private static async Task<(DiscordInteraction? Interaction, string? Input)> ReadInviteUpdateModalAsync(InteractionContext ctx, ulong guildId)
+	{
+		const string userIdsField = "user_ids";
+		var modal = new DiscordInteractionModalBuilder("Update invite users");
+		modal.AddLabelComponent(new("User IDs", "Paste the full list of users to allow, one ID per line.",
+			new DiscordTextInputComponent(TextComponentStyle.Paragraph, customId: userIdsField, minLength: 12, maxLength: 4000)));
+
+		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+		var submission = ctx.Client.GetInteractivity().WaitForModalAsync(modal.CustomId, timeout.Token);
+		try
+		{
+			await ctx.CreateModalResponseAsync(modal);
+		}
+		catch
+		{
+			timeout.Cancel();
+			throw;
+		}
+
+		var result = await submission;
+		if (result.TimedOut)
+			return (null, null);
+
+		var interaction = result.Result.Interaction;
+		await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
+		if (interaction.User.Id != ctx.UserId || interaction.GuildId != guildId)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Submit this form from the same server and account that opened it.", DiscordColor.Red));
+			return (null, null);
+		}
+
+		var input = interaction.Data.ModalComponents.OfType<DiscordLabelComponent>()
+			.Select(label => label.Component).OfType<DiscordTextInputComponent>()
+			.FirstOrDefault(component => component.CustomId == userIdsField)?.Value;
+		return (interaction, input);
 	}
 
 	[SlashCommand("sync_invite_users", "Sync an existing locked invite with non-bot members of this guild")]
