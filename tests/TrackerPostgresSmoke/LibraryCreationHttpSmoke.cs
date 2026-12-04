@@ -97,7 +97,8 @@ internal static class LibraryCreationHttpSmoke
 		if (forbiddenReply.StatusCode is not HttpStatusCode.Forbidden || unknownGuild.StatusCode is not HttpStatusCode.NotFound)
 			throw new InvalidOperationException("The directory must require registry admin access and an allowlisted server.");
 		Console.WriteLine("Passed: offline guild labels, admin-only member directory, and allowlisted servers.");
-		RegistryMemberCacheSmoke.Verify(discord, routesType);
+		var registryRoutesType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryRoutes", throwOnError: true)!;
+		RegistryMemberCacheSmoke.Verify(discord, registryRoutesType);
 		var replies = await Task.WhenAll(
 			AddAsync(client, "Concurrent A", "SmokeConcurrent", cancellationToken),
 			AddAsync(client, "Concurrent B", "smokeconcurrent", cancellationToken));

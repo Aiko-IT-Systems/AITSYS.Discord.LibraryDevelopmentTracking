@@ -1,0 +1,265 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Globalization;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using DisCatSharp.Exceptions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking;
+
+public sealed partial class DiscordBot
+{
+	private void MapActivityAuthRoutes(Config config)
+	{
+		this.WebApplication.MapGet("/api/auth/config", async (HttpContext context, ActivityAuthService auth) =>
+			Results.Json(await auth.GetAuthConfigAsync(context.Request)));
+
+		this.WebApplication.MapGet("/api/auth/session", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, CancellationToken cancellationToken) =>
+		{
+			context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
+			context.Response.Headers.Pragma = "no-cache";
+			context.Response.Headers.Expires = "0";
+
+			if (auth.IsLocalDevAllowed(context.Request))
+				return Results.Json(BuildLocalDevSession());
+
+			var requestedChannelId = context.Request.Query["channel_id"].ToString();
+			var sessionCookie = context.Request.Cookies[ActivityAuthService.SessionCookieName];
+			var session = sessions.GetSession(sessionCookie);
+			if (session is null)
+				ExpireSessionCookieIfPresent(context, sessionCookie);
+
+			if (session is not null)
+			{
+				var instanceId = context.Request.Query["instance_id"].ToString();
+				if (!auth.IsDesignModeActive
+					&& (instanceId is ActivityAuthService.ApplicationChannelInstanceId
+						|| !string.Equals(session.LaunchContext?.InstanceId ?? string.Empty, instanceId, StringComparison.Ordinal)))
+				{
+					try
+					{
+						var refreshedLaunchContext = await auth.ResolveLaunchContextAsync(requestedChannelId, instanceId, session.UserId);
+						session = sessions.UpdateLaunchContext(session.SessionId, refreshedLaunchContext) ?? session;
+					}
+					catch (UnauthorizedAccessException ex)
+					{
+						sessions.UpdateLaunchContext(session.SessionId, null);
+						this.WebApplication.Logger.LogWarning("Failed to rebind activity session {SessionId} for user {UserId} to instance {InstanceId}: {Exception}", session.SessionId.Replace("\r", string.Empty).Replace("\n", string.Empty), session.UserId, instanceId.Replace("\r", string.Empty).Replace("\n", string.Empty), ex.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty));
+						return Results.Json(new { message = ex.Message }, statusCode: StatusCodes.Status403Forbidden);
+					}
+				}
+
+				var refreshedAuthorization = await auth.ReauthorizeAsync(session);
+				if (!refreshedAuthorization.IsAuthorized)
+				{
+					sessions.RemoveSession(session.SessionId);
+					ExpireSessionCookieIfPresent(context, sessionCookie);
+					return Results.Json(new { message = "Your activity access has been revoked." }, statusCode: StatusCodes.Status403Forbidden);
+				}
+
+				var refreshedRoles = await auth.RefreshLibraryRolesAsync(session, cancellationToken);
+				var updatedSession = sessions.UpdateLibraryRoles(session.SessionId, refreshedRoles.Type, refreshedRoles.Libraries) ?? session;
+				var libraryNames = await auth.ResolveLibraryNamesAsync(refreshedRoles.Libraries, cancellationToken);
+				return Results.Json(updatedSession.ToResponse(refreshedAuthorization, refreshedRoles.Type, libraryNames));
+			}
+
+			return session is null
+				? Results.Json(new { message = "No active session." }, statusCode: StatusCodes.Status401Unauthorized)
+				: Results.Json(session.ToResponse());
+		});
+
+		this.WebApplication.MapPost("/api/auth/access-token", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions) =>
+		{
+			if (auth.IsLocalDevAllowed(context.Request))
+				return Results.BadRequest(new { message = "Discord access tokens are unavailable in local development mode." });
+
+			var sessionCookie = context.Request.Cookies[ActivityAuthService.SessionCookieName];
+			var session = sessions.GetSession(sessionCookie);
+			if (session is null)
+			{
+				ExpireSessionCookieIfPresent(context, sessionCookie);
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			}
+
+			var forceRefresh = string.Equals(
+				context.Request.Query["forceRefresh"],
+				bool.TrueString,
+				StringComparison.OrdinalIgnoreCase);
+
+			try
+			{
+				var token = await auth.GetValidAccessTokenAsync(sessions, session, forceRefresh);
+				return Results.Json(new AccessTokenResponse(token.AccessToken, token.ExpiresAt));
+			}
+			catch (Exception ex)
+			{
+				this.WebApplication.Logger.LogWarning(ex, "Failed to obtain Discord access token for activity user {UserId}.", session.UserId);
+				sessions.RemoveSession(session.SessionId);
+				ExpireSessionCookieIfPresent(context, sessionCookie);
+				return Results.Json(new { message = "Discord authentication expired. Please authenticate again." }, statusCode: StatusCodes.Status401Unauthorized);
+			}
+		});
+
+		this.WebApplication.MapPost("/api/auth/exchange", async (HttpContext context, AuthExchangeRequest payload, ActivityAuthService auth, ActivitySessionStore sessions) =>
+		{
+			if (auth.IsLocalDevAllowed(context.Request))
+				return Results.Json(new AuthExchangeResponse(BuildLocalDevSession()));
+
+			if (payload is null || string.IsNullOrWhiteSpace(payload.Code))
+				return Results.BadRequest(new { message = "OAuth code is required." });
+			if (string.IsNullOrWhiteSpace(config.DiscordConfig.DiscordClientSecret))
+				return Results.Problem("activity.discord_client_secret is not configured.", statusCode: StatusCodes.Status500InternalServerError);
+
+			try
+			{
+				var exchange = await auth.ExchangeCodeAsync(payload.Code, payload.InstanceId, payload.ChannelId);
+				var ttl = TimeSpan.FromMinutes(Math.Max(5, config.DiscordConfig.SessionTtlMinutes));
+				var session = sessions.CreateSession(exchange.User, exchange.Authorization, exchange.Guilds.Select(g => g.Id), exchange.Token, ttl, exchange.LaunchContext, exchange.Type, exchange.Libraries);
+				var libraryNames = await auth.ResolveLibraryNamesAsync(session.Libraries, context.RequestAborted);
+				var sessionResponse = session.ToResponse(session.Authorization, session.Type, libraryNames);
+				context.Response.Cookies.Append(
+					ActivityAuthService.SessionCookieName,
+					session.SessionId,
+					CreateSessionCookieOptions(ttl, ShouldPartitionCookies(context.Request)));
+				return Results.Json(new AuthExchangeResponse(sessionResponse));
+			}
+			catch (UnauthorizedAccessException ex)
+			{
+				return Results.Json(new { message = ex.Message }, statusCode: StatusCodes.Status403Forbidden);
+			}
+			catch (BadRequestException ex)
+			{
+				this.WebApplication.Logger.LogWarning("Failed to exchange Discord OAuth code for instance {InstanceId}: {response}. Exception: {Exception}", payload.InstanceId?.Replace("\r", string.Empty).Replace("\n", string.Empty), ex.JsonMessage?.Replace("\r", string.Empty).Replace("\n", string.Empty), ex.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty));
+				return Results.Json(new { message = "Discord authentication failed." }, statusCode: StatusCodes.Status400BadRequest);
+			}
+			catch (Exception ex)
+			{
+				this.WebApplication.Logger.LogError(ex, "Failed to exchange Discord activity auth code.");
+				return Results.Json(new { message = "Discord authentication failed." }, statusCode: StatusCodes.Status401Unauthorized);
+			}
+		});
+	}
+
+	private void MapActivityLogoutRoute()
+	{
+		this.WebApplication.MapPost("/api/auth/logout", (HttpContext context, ActivitySessionStore sessions) =>
+		{
+			sessions.RemoveSession(context.Request.Cookies[ActivityAuthService.SessionCookieName]);
+			context.Response.Cookies.Delete(
+				ActivityAuthService.SessionCookieName,
+				CreateSessionCookieOptions(TimeSpan.Zero, ShouldPartitionCookies(context.Request)));
+			return Results.Ok();
+		});
+	}
+
+	private static bool IsAnonymousApiPath(HttpRequest request)
+		=> request.Path.StartsWithSegments("/api/auth/config", StringComparison.OrdinalIgnoreCase)
+			|| request.Path.StartsWithSegments("/api/auth/exchange", StringComparison.OrdinalIgnoreCase)
+			|| request.Path.StartsWithSegments("/api/auth/session", StringComparison.OrdinalIgnoreCase)
+			|| request.Path.StartsWithSegments("/api/auth/logout", StringComparison.OrdinalIgnoreCase)
+			|| (request.Path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase)
+				&& HttpMethods.IsGet(request.Method));
+
+	private static async Task<bool> CanManageNotionsAsync(HttpContext context, ActivityAuthService auth)
+		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageNotionsAsync(session));
+
+	private static Task<bool> CanViewDisabledTrackersAsync(HttpContext context, ActivityAuthService auth)
+		=> auth.IsLocalDevAllowed(context.Request)
+			|| auth.IsDesignModeAdmin
+			|| context.Items[typeof(ActivitySession)] is ActivitySession { Type: "Admin" or "Employee" }
+			? CanManageNotionsAsync(context, auth)
+			: Task.FromResult(false);
+
+	private static bool CanViewUnpublishedActivityFeatures(HttpContext context, ActivityAuthService auth)
+	{
+		return auth.IsLocalDevAllowed(context.Request) || auth.IsDesignModeAdmin || context.Items[typeof(ActivitySession)] is ActivitySession { Type: "Bot Developer" } || (context.Items[typeof(ActivitySession)] is ActivitySession
+		{ LaunchContext.GuildId: { } guildId }
+			&& Configuration.DiscordConfig.AllowedGuildIds.Contains(guildId));
+	}
+
+	private static bool ShouldPartitionCookies(HttpRequest request)
+		=> HostAllowlist.IsDiscordWorkerRequest(request)
+			|| HostAllowlist.IsLocalHost(request.Host.Host);
+
+	private static CookieOptions CreateSessionCookieOptions(TimeSpan ttl, bool partitioned = false)
+	{
+		var options = new CookieOptions
+		{
+			HttpOnly = true,
+			Secure = true,
+			SameSite = SameSiteMode.None,
+			Path = "/",
+			Expires = ttl <= TimeSpan.Zero ? DateTimeOffset.UtcNow.AddDays(-1) : DateTimeOffset.UtcNow.Add(ttl)
+		};
+
+		if (partitioned)
+			options.Extensions.Add("Partitioned");
+
+		return options;
+	}
+
+	private static SessionResponse BuildLocalDevSession()
+		=> new(
+			new ViewerIdentity("856780995629154305", "Lulalaby", "Lala", null, "Admin", [.. Configuration.DiscordConfig.LibraryRoleMapping.Values]),
+			new AuthorizationSnapshot(true, false, true, false, false),
+			true,
+			null,
+			null);
+
+	private static void ExpireSessionCookieIfPresent(HttpContext context, string? sessionCookie, bool? partitioned = null)
+	{
+		if (string.IsNullOrWhiteSpace(sessionCookie))
+			return;
+
+		if (partitioned.HasValue)
+		{
+			context.Response.Cookies.Delete(
+				ActivityAuthService.SessionCookieName,
+				CreateSessionCookieOptions(TimeSpan.Zero, partitioned.Value));
+			return;
+		}
+
+		ExpireCookieVariants(context, ActivityAuthService.SessionCookieName);
+	}
+
+	private static void EnsureBootMarker(HttpContext context, ActivityBootState bootState, bool partitioned)
+	{
+		var cookiePrefix = $"{ActivityBootState.CookieName}=";
+		var markers = context.Request.Headers.Cookie
+			.SelectMany(header => (header ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			.Where(cookie => cookie.StartsWith(cookiePrefix, StringComparison.Ordinal))
+			.Select(cookie => cookie[cookiePrefix.Length..])
+			.ToArray();
+		var hasCurrentMarker = markers.Any(marker => string.Equals(marker, bootState.BootId, StringComparison.Ordinal));
+		var hasStaleMarker = markers.Any(marker => !string.Equals(marker, bootState.BootId, StringComparison.Ordinal));
+		var hasDuplicateMarkers = markers.Length > 1;
+
+		if (!hasCurrentMarker || hasStaleMarker)
+		{
+			ExpireSessionCookieIfPresent(
+				context,
+				context.Request.Cookies[ActivityAuthService.SessionCookieName],
+				partitioned: null);
+		}
+
+		if (hasDuplicateMarkers || !hasCurrentMarker)
+		{
+			ExpireCookieVariants(context, ActivityBootState.CookieName);
+			context.Response.Cookies.Append(
+				ActivityBootState.CookieName,
+				bootState.BootId,
+				CreateSessionCookieOptions(TimeSpan.FromDays(30), partitioned));
+		}
+	}
+
+	private static void ExpireCookieVariants(HttpContext context, string cookieName)
+	{
+		var expired = $"{cookieName}=; Expires={DateTimeOffset.UnixEpoch.ToString("R", CultureInfo.InvariantCulture)}; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=None";
+		context.Response.Headers.Append("Set-Cookie", expired);
+		context.Response.Headers.Append("Set-Cookie", $"{expired}; Partitioned");
+	}
+}
