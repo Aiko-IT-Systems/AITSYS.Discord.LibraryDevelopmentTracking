@@ -15,6 +15,9 @@ const OAUTH_SCOPES = ["identify", "guilds"] as const;
 
 let cachedDiscordSdk: DiscordSDK | null = null;
 let cachedAuthConfig: Promise<AuthConfigResponse> | null = null;
+type AuthProgress = (message: string, value: number) => void;
+const activityAuthProgressListeners = new Set<AuthProgress>();
+let pendingActivitySession: ReturnType<typeof establishActivitySession> | null = null;
 
 let cachedAccessToken: {
 	accessToken: string;
@@ -88,6 +91,28 @@ type AccessTokenResponse = {
 type ActivityMediaViewerUploadResponse = {
 	url: string;
 };
+
+export function describeActivityError(cause: unknown, fallback = "The Activity did not provide an error message."): string {
+	if (typeof cause === "string")
+		return cause.trim() === "[object Object]" ? fallback : cause.trim().slice(0, 400) || fallback;
+
+	if (typeof cause === "object" && cause !== null) {
+		const value = cause as { message?: unknown; code?: unknown; data?: unknown };
+		const nested = typeof value.data === "object" && value.data !== null
+			? value.data as { message?: unknown; code?: unknown }
+			: null;
+		const message = [value.message, nested?.message].find((item): item is string =>
+			typeof item === "string" && item.trim() !== "" && item.trim() !== "[object Object]");
+		const code = [value.code, nested?.code].find((item) =>
+			(typeof item === "number" && Number.isFinite(item)) || (typeof item === "string" && /^[A-Z0-9_-]{1,32}$/i.test(item)));
+		if (message)
+			return message.trim().slice(0, 400);
+		if (code !== undefined)
+			return `${fallback} (Code ${code}.)`;
+	}
+
+	return fallback;
+}
 
 /**
  * Small HTTP error wrapper used so callers can branch on status codes cleanly.
@@ -164,9 +189,24 @@ export async function enforceOrientation() {
  * when embedded. The local mock-session mode skips OAuth; design mode uses the
  * normal Discord OAuth flow.
  */
-export async function ensureActivitySession(
-	onProgress: (message: string, value: number) => void,
-) {
+export function ensureActivitySession(onProgress: AuthProgress) {
+	const updateProgress: AuthProgress = (message, value) => onProgress(message, value);
+	activityAuthProgressListeners.add(updateProgress);
+
+	// Strict Mode remounts and session recovery must not send competing SDK commands.
+	pendingActivitySession ??= establishActivitySession((message, value) => {
+		for (const listener of activityAuthProgressListeners)
+			listener(message, value);
+	}).finally(() => {
+		pendingActivitySession = null;
+	});
+
+	return pendingActivitySession.finally(() => {
+		activityAuthProgressListeners.delete(updateProgress);
+	});
+}
+
+async function establishActivitySession(onProgress: AuthProgress) {
 	const config = await getAuthConfig();
 	if (config.localDevActive) {
 		if (isEmbeddedLocalPreview()) {

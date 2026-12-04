@@ -1294,14 +1294,45 @@ button {
 	font-variant-numeric: tabular-nums;
 }
 
-.library-management-form,
+.admin-access-content.library-management,
+.admin-access-content.test-bot-registry {
+	display: grid;
+	gap: 14px;
+	padding-bottom: 16px;
+}
+
+.library-management .admin-list-tools,
+.test-bot-toolbar {
+	margin-bottom: 0;
+}
+
+.library-management-row,
+.library-management-form > form,
 .library-management-detail,
 .test-bot-form,
 .test-bot-list,
 .test-bot-row {
 	display: grid;
 	min-width: 0;
-	gap: 8px;
+	gap: 12px;
+}
+
+.library-management-row p,
+.library-management-form p,
+.library-management-detail p,
+.test-bot-form h3 {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.library-management-name {
+	gap: 10px;
+	overflow-wrap: anywhere;
+}
+
+.library-management .publication-list,
+.test-bot-list {
+	gap: 12px;
 }
 
 .library-management-actions,
@@ -1326,9 +1357,16 @@ button {
 	padding-inline-start: 22px;
 }
 
+.test-bot-filters {
+	justify-self: start;
+}
+
 .test-bot-list {
-	margin-top: 8px;
 	overflow-wrap: anywhere;
+}
+
+.test-bot-list:empty {
+	display: none;
 }
 
 .admin-access-content {

@@ -129,7 +129,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 				{snapshot && !snapshot.guilds.length && <Text variant="text-sm/normal">No registry servers are configured.</Text>}
 				{snapshot && snapshot.guilds.length > 0 && (
 					<>
-						<div className="admin-list-tools">
+						<div className="admin-list-tools test-bot-toolbar">
 							<Select<string> label="Registry server" value={guildId} disabled={busy || !!draft || !!confirmation}
 								options={snapshot.guilds.map((guild) => ({ label: guild.name, value: guild.id }))}
 								onChange={(value) => { setQuery(""); void load(value); }} />
@@ -142,9 +142,11 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 							<Button text="Register bot" size="sm" variant={draft || confirmation ? "secondary" : "primary"}
 								disabled={busy || !guildId || !!draft || !!confirmation} onClick={() => setDraft(emptyDraft)} />
 						</div>
-						<Checkbox label="Show retired bots" checked={showRetired} onChange={setShowRetired} />
+						<div className="test-bot-filters">
+							<Checkbox label="Show retired bots" checked={showRetired} onChange={setShowRetired} />
+						</div>
 						{confirmation ? (
-							<Card className="test-bot-form">
+							<Card padding={16} className="test-bot-form">
 								<Text tag="h3" variant="text-md/semibold">{confirmation.action === "retire" ? "Retire test bot?" : "Confirm test bot details"}</Text>
 								<Text variant="text-sm/normal">{confirmation.draft.botName} ({confirmation.draft.botId}) in {guildName}.</Text>
 								{confirmation.action === "retire" ? (
@@ -165,7 +167,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								</div>
 							</Card>
 						) : draft ? (
-							<Card className="test-bot-form">
+							<Card padding={16} className="test-bot-form">
 								<Text tag="h3" variant="text-md/semibold">{draft.revision === null ? "Register a test bot" : "Edit test bot"}</Text>
 								<TextInput label="Bot user ID" value={draft.botId} maxLength={20} disabled={draft.revision !== null}
 									onChange={(botId) => setDraft({ ...draft, botId })} required />
@@ -191,7 +193,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : "No bots listed here yet."}</Text>}
 						<div className="test-bot-list">
 							{visibleBots.map((bot) => (
-								<Card key={bot.botId} className="test-bot-row">
+								<Card key={bot.botId} padding={16} className="test-bot-row">
 									<div className="test-bot-title">
 										<Text variant="text-md/semibold">{bot.botName}</Text>
 										{bot.retiredAt && <Chip text="Retired" />}

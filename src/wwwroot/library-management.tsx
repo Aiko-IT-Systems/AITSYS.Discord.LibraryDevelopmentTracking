@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { Button, Card, Chip, IconButton, SearchBar, Text, TextInput } from "@discord/mana";
-import { RefreshIcon } from "./icons";
+import { Button, Card, Chip, ExternalLinkIcon, IconButton, SearchBar, Text, TextInput } from "@discord/mana";
+import { openActivityLink } from "./auth";
+import { getLanguageIcon, RefreshIcon } from "./icons";
 
 type Library = {
 	id: string;
@@ -161,17 +162,25 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 								<div className="publication-list" role="region" aria-label="Libraries" tabIndex={0}>
 									{catalog.libraries.map((library) => {
 										const url = repositoryLink(library.repositoryUrl);
+										const LanguageIcon = getLanguageIcon(library.language);
 										return (
-											<Card key={library.id} padding={12} className="library-management-row github-sync-row">
+											<Card key={library.id} padding={16} className="library-management-row">
 												<div className="system-health-card-title">
-													<Text variant="text-md/semibold" tag="strong">{library.name}</Text>
+													<div className="library-cell library-management-name">
+														<span role="img" aria-label={library.language} title={library.language}>
+															<LanguageIcon size={20} className="library-language-icon" />
+														</span>
+														<Text variant="text-md/semibold" tag="strong">{library.name}</Text>
+													</div>
 													<Chip text={library.isActive ? "Active" : "Archived"} variant={library.isActive ? "blurpleDark" : "grayDark"} />
 												</div>
 												<Text variant="text-sm/normal" color="text-subtle" tag="p">
-													{library.language} · <TrackerCount library={library} />
+													<TrackerCount library={library} />
 												</Text>
 												<div className="library-management-actions">
-													{url && <a href={url} target="_blank" rel="noopener noreferrer">Repository</a>}
+													{url && <Button type="button" size="sm" variant="secondary" text="Repository" icon={ExternalLinkIcon} iconPosition="end"
+														aria-label={"Open repository for " + library.name}
+														onClick={() => void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open repository"))} />}
 													<Button type="button" size="sm" variant="secondary" text="View usage" disabled={pending}
 														aria-label={"View usage for " + library.name} onClick={() => void showUsage(library.id)} />
 												</div>
@@ -184,7 +193,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 					</>
 				)}
 				{mode === "create" && (
-					<Card padding={12} className="library-management-form">
+					<Card padding={16} className="library-management-form">
 						<form onSubmit={(event) => { event.preventDefault(); if (name.trim() && repositoryUrl.trim()) void create(); }}>
 							<Text variant="text-md/semibold" tag="p">Add a library</Text>
 							<p className="muted">Use a GitHub repository URL. The new library starts as Not started in each tracker.</p>
@@ -198,7 +207,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 					</Card>
 				)}
 				{selected && usage && mode === "usage" && (
-					<Card padding={12} className="library-management-detail">
+					<Card padding={16} className="library-management-detail">
 						<Text variant="text-md/semibold" tag="p">{selected.name} · Tracker usage</Text>
 						<p className="muted"><TrackerCount library={selected} />{!selected.isActive && " · Archived"}</p>
 						{usage.trackers.length < selected.trackedFeatureCount && <p className="muted">Showing the first 100 trackers.</p>}
@@ -219,7 +228,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 					</Card>
 				)}
 				{selected && mode === "archive" && (
-					<Card padding={12} className="library-management-detail">
+					<Card padding={16} className="library-management-detail">
 						<Text variant="text-md/semibold" tag="p">Archive {selected.name}?</Text>
 						<p className="muted">
 							This removes the library from active tracking in {selected.activeFeatureCount} {selected.activeFeatureCount === 1 ? "tracker" : "trackers"}.

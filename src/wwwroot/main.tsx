@@ -43,6 +43,7 @@ import {
 	openActivityShareMoment,
 	shareActivityLink,
 	setActivityPresence,
+	describeActivityError,
 	HttpError,
 	type SessionResponse,
 } from "./auth";
@@ -191,7 +192,7 @@ function App() {
 		(reference) => reference.kind === "Announcement",
 	)?.url;
 	const showError = (cause: unknown, title = "Something went wrong") => {
-		const message = cause instanceof Error ? cause.message : String(cause);
+		const message = describeActivityError(cause);
 		setError({
 			title,
 			message: /^5\d\d(?:\s|$)/.test(message)
@@ -494,7 +495,7 @@ function App() {
 					setAuth(
 						"Unable to authenticate this Discord Activity.",
 						100,
-						cause instanceof Error ? cause.message : String(cause),
+						describeActivityError(cause, "Discord did not provide more detail. Reopen the Activity and try again."),
 						true,
 					);
 			}
