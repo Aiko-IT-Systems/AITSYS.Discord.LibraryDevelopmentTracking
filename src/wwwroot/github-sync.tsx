@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { Card, Chip, IconButton, SearchBar, Text } from "@discord/mana";
 import { RefreshIcon } from "./icons";
-import "./github-sync.css";
 
 const outcomes = {
 	Checked: "PR checked",
