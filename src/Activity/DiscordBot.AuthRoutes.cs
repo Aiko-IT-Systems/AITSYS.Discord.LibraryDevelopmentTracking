@@ -64,7 +64,8 @@ public sealed partial class DiscordBot
 				var refreshedRoles = await auth.RefreshLibraryRolesAsync(session, cancellationToken);
 				var updatedSession = sessions.UpdateLibraryRoles(session.SessionId, refreshedRoles.Type, refreshedRoles.Libraries) ?? session;
 				var libraryNames = await auth.ResolveLibraryNamesAsync(refreshedRoles.Libraries, cancellationToken);
-				return Results.Json(updatedSession.ToResponse(refreshedAuthorization, refreshedRoles.Type, libraryNames));
+				var response = updatedSession.ToResponse(refreshedAuthorization, refreshedRoles.Type, libraryNames);
+				return Results.Json(response with { CanViewAdmin = await auth.HasAdminViewerRoleAsync(updatedSession, context.RequestAborted) });
 			}
 
 			return session is null
@@ -120,7 +121,8 @@ public sealed partial class DiscordBot
 				var ttl = TimeSpan.FromMinutes(Math.Max(5, config.DiscordConfig.SessionTtlMinutes));
 				var session = sessions.CreateSession(exchange.User, exchange.Authorization, exchange.Guilds.Select(g => g.Id), exchange.Token, ttl, exchange.LaunchContext, exchange.Type, exchange.Libraries);
 				var libraryNames = await auth.ResolveLibraryNamesAsync(session.Libraries, context.RequestAborted);
-				var sessionResponse = session.ToResponse(session.Authorization, session.Type, libraryNames);
+				var sessionResponse = session.ToResponse(session.Authorization, session.Type, libraryNames)
+					with { CanViewAdmin = await auth.HasAdminViewerRoleAsync(session, context.RequestAborted) };
 				context.Response.Cookies.Append(
 					ActivityAuthService.SessionCookieName,
 					session.SessionId,
@@ -166,6 +168,16 @@ public sealed partial class DiscordBot
 
 	private static async Task<bool> CanManageTrackersAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageTrackersAsync(session));
+
+	private static async Task<bool> CanReadTrackerAdminAsync(HttpContext context, ActivityAuthService auth)
+	{
+		if (auth.IsLocalDevAllowed(context.Request))
+			return true;
+		if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+			return false;
+
+		return await auth.HasAdminViewerRoleAsync(session, context.RequestAborted) || await auth.CanManageTrackersAsync(session);
+	}
 
 	private static Task<bool> CanViewDisabledTrackersAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request)

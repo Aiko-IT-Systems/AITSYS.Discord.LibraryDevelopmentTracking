@@ -38,7 +38,8 @@ import { ActionTooltipButton } from "../../action-tooltip-button";
 import { RefreshIcon, BotImportIcon, EditIcon } from "../../icons";
 import { MemberPicker, LibraryPicker } from "./pickers";
 
-export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: {
+export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onSuccess }: {
+	readOnly: boolean;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 	onSuccess?: (message: string) => void;
@@ -308,12 +309,12 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 							<ActionTooltipButton aria-label="Refresh test bots" tooltip="Refresh test bots" variant="secondary" size="md"
 								icon={RefreshIcon} loading={busy} disabled={!!draft || !!confirmation} onClick={() => void load()} />
 							<Button text="Import bots from server" icon={BotImportIcon} size="md" variant="secondary"
-								loading={readingRoster} disabled={!snapshot.importAvailable || busy || !!draft || !!confirmation || !!importPreview}
+								loading={readingRoster} disabled={readOnly || !snapshot.importAvailable || busy || !!draft || !!confirmation || !!importPreview}
 								onClick={() => void previewImport()} />
 							<Button text="Register bot" size="md" variant={draft || confirmation || importPreview ? "secondary" : "primary"}
-								disabled={busy || !guildId || !!draft || !!confirmation || !!importPreview} onClick={() => openEditor(emptyDraft)} />
+								disabled={readOnly || busy || !guildId || !!draft || !!confirmation || !!importPreview} onClick={() => openEditor(emptyDraft)} />
 						</div>
-						{snapshot.importAvailable === false && <Text variant="text-sm/normal" color="text-secondary">Roster import needs a live Discord connection and is unavailable in design preview.</Text>}
+						{!readOnly && snapshot.importAvailable === false && <Text variant="text-sm/normal" color="text-secondary">Roster import needs a live Discord connection and is unavailable in design preview.</Text>}
 						{!showRetired && suggestions.length > 0 && (
 							<details className="tracker-media-details">
 								<summary className="tracker-media-summary">
@@ -331,7 +332,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 													<Text variant="text-sm/normal" color="text-secondary">Added by {personLabel(hint.installerId)}</Text>
 												</div>
 											</div>
-											<Button text="Review bot" size="sm" variant="secondary" disabled={busy || !!draft || !!confirmation}
+											<Button text="Review bot" size="sm" variant="secondary" disabled={readOnly || busy || !!draft || !!confirmation}
 												onClick={() => openEditor({ ...emptyDraft, botId: hint.botId })} />
 										</Card>;
 									})}
@@ -424,8 +425,8 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 											) : (
 												<div className="test-bot-actions">
 													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit test bot" icon={EditIcon}
-														variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
-													<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
+														variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
+													<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation}
 														onClick={() => {
 															setDialogError("");
 															setConfirmation({ draft: toDraft(bot), action: bot.retiredAt ? "restore" : "retire" });

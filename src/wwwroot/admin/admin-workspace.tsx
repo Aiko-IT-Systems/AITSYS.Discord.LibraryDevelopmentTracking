@@ -10,7 +10,8 @@ import { TestBotRegistryPanel } from "./test-bots/registry-panel";
 import { TrackerAdminPanel } from "./tracker-admin-panel";
 import type { FeatureAdminController } from "./use-feature-admin";
 
-export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, clearError, loadTrackers, openRequestsVersion, onRequestsChanged }: {
+export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, showError, clearError, loadTrackers, openRequestsVersion, onRequestsChanged }: {
+	readOnly: boolean;
 	featureAdmin: FeatureAdminController;
 	fetchActivityJson: ActivityJsonFetcher;
 	showError: (cause: unknown, title?: string) => void;
@@ -27,9 +28,9 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 		setVisited((previous) => previous.has("admin-bots") ? previous : new Set([...previous, "admin-bots"]));
 	}, [openRequestsVersion]);
 	const sections = [
-		{ id: "admin-trackers", label: "Trackers", content: <TrackerAdminPanel controller={featureAdmin} /> },
+		{ id: "admin-trackers", label: "Trackers", content: <TrackerAdminPanel readOnly={readOnly} controller={featureAdmin} /> },
 		{ id: "admin-libraries", label: "Libraries", content:
-				<LibraryManagementPanel
+				<LibraryManagementPanel readOnly={readOnly}
 					load={(search, active) => fetchActivityJson("/api/admin/tracker/libraries?" + new URLSearchParams({ search, active: String(active) }))}
 					loadUsage={(id) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/usage`)}
 					createLibrary={(request) => fetchActivityJson("/api/admin/tracker/libraries", {
@@ -59,8 +60,8 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 				/>
 		},
 		{ id: "admin-bots", label: "Test Bots", content: <>
-				<TestBotRequestQueue active={selected === "admin-bots"} onReviewed={onRequestsChanged} fetchActivityJson={fetchActivityJson} onError={showError} />
-				<TestBotRegistryPanel
+				<TestBotRequestQueue readOnly={readOnly} active={selected === "admin-bots"} onReviewed={onRequestsChanged} fetchActivityJson={fetchActivityJson} onError={showError} />
+				<TestBotRegistryPanel readOnly={readOnly}
 					fetchActivityJson={fetchActivityJson}
 					onError={showError}
 					onSuccess={(message) => {
@@ -69,7 +70,7 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 					}}
 				/>
 		</> },
-		{ id: "admin-servers", label: "Servers", content: <ServerSettingsPanel fetchActivityJson={fetchActivityJson} onSaved={() => {
+		{ id: "admin-servers", label: "Servers", content: <ServerSettingsPanel readOnly={readOnly} fetchActivityJson={fetchActivityJson} onSaved={() => {
 			clearError();
 			featureAdmin.setAdminStatus("Server settings saved.");
 		}} /> },
@@ -89,7 +90,7 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 			<section className="admin-page" aria-labelledby="admin-page-heading">
 				<header className="admin-page-header">
 					<Heading level={1} id="admin-page-heading">Administration</Heading>
-					<Text variant="text-md/normal" color="text-subtle" tag="p">Manage settings and access</Text>
+					<Text variant="text-md/normal" color="text-subtle" tag="p">{readOnly ? "Read-only access" : "Manage settings and access"}</Text>
 				</header>
 				<div className="admin-section-surface">
 					<TabBar type="top-pill" selectedItem={selected} onItemSelect={(id) => {

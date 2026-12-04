@@ -371,6 +371,25 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			session.UserId, session.GuildIds, token);
 	}
 
+	internal async Task<bool> HasAdminViewerRoleAsync(ActivitySession session, CancellationToken token)
+	{
+		var config = this._config.DiscordConfig;
+		if (config.AdminViewerRoleId is 0 || config.AdminViewerRoleId == config.DiscordGuild
+			|| !session.GuildIds.Contains(config.DiscordGuild)
+			|| !this._discordClient.Guilds.TryGetValue(config.DiscordGuild, out var guild) || guild.IsUnavailable)
+			return false;
+
+		try
+		{
+			return await guild.TryGetMemberAsync(session.UserId, fetch: true, cancellationToken: token) is { IsBot: false } member
+				&& member.RoleIds.Contains(config.AdminViewerRoleId);
+		}
+		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
+		{
+			return false;
+		}
+	}
+
 	public async Task<bool> CanManageTrackersAsync(ActivitySession session)
 	{
 		if (this.IsDesignModeAdmin)
@@ -469,7 +488,8 @@ internal sealed record SessionResponse(
 	AuthorizationSnapshot Authorization,
 	bool LocalDev,
 	string? ActiveGuildId,
-	string? ActiveChannelId);
+	string? ActiveChannelId,
+	bool CanViewAdmin = false);
 
 
 internal sealed record ViewerIdentity(string Id, string Username, string? DisplayName, string? AvatarHash, string Type, string[]? Libraries);

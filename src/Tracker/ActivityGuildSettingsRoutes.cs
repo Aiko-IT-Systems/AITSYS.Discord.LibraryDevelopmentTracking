@@ -26,13 +26,13 @@ internal static class ActivityGuildSettingsRoutes
 		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
-		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
+		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var guildIds = TestBotRegistryRoutes.GetRegistryGuilds(config);
 		var routes = app.MapGroup("/api/admin/tracker/server-settings");
 		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth) =>
 		{
-			if (!await authorize(context, auth))
+			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -47,7 +47,7 @@ internal static class ActivityGuildSettingsRoutes
 
 		routes.MapGet("/{guildId}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
 		{
-			if (!await authorize(context, auth))
+			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
 			if (!TryGuild(guildId, guildIds, out var id))
 				return Results.NotFound();

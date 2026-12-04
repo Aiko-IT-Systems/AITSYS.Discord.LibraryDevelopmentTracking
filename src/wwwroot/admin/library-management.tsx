@@ -82,7 +82,8 @@ const libraryActionSuccess = {
 	delete: "was permanently deleted from tracking.",
 };
 
-export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeLibrary, editLibrary, onError, onSuccess }: {
+export function LibraryManagementPanel({ readOnly, load, loadUsage, createLibrary, changeLibrary, editLibrary, onError, onSuccess }: {
+	readOnly: boolean;
 	load: (search: string, active: boolean) => Promise<LibraryCatalog>;
 	loadUsage: (id: string) => Promise<LibraryUsage>;
 	createLibrary: (request: LibraryCreateRequest) => Promise<unknown>;
@@ -183,7 +184,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 	}
 
 	function renderEditButton(library: Library) {
-		return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={EditIcon} disabled={pending} tooltip="Edit library"
+		return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={EditIcon} disabled={readOnly || pending} tooltip="Edit library"
 			aria-label={"Edit " + library.name} onClick={() => void openMetadata(library.id)} />;
 	}
 
@@ -277,13 +278,13 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 
 	function renderLifecycleActions(library: Library) {
 		if (library.isActive)
-			return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryArchiveIcon} disabled={pending} tooltip="Archive library"
+			return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryArchiveIcon} disabled={readOnly || pending} tooltip="Archive library"
 				aria-label={"Archive " + library.name} onClick={() => void previewChange(library.id, "archive")} />;
 
 		return <>
-			<ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryRestoreIcon} disabled={pending} tooltip="Restore library"
+			<ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryRestoreIcon} disabled={readOnly || pending} tooltip="Restore library"
 				aria-label={"Restore " + library.name} onClick={() => void previewChange(library.id, "restore")} />
-			<ActionTooltipButton type="button" size="sm" variant="critical-primary" icon={TrashIcon} disabled={pending} tooltip="Permanently delete"
+			<ActionTooltipButton type="button" size="sm" variant="critical-primary" icon={TrashIcon} disabled={readOnly || pending} tooltip="Permanently delete"
 				aria-label={"Permanently delete " + library.name} onClick={() => void previewChange(library.id, "delete")} />
 		</>;
 	}
@@ -308,7 +309,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 							</div>
 							<IconButton aria-label="Apply search or reload libraries" title="Apply search or reload libraries"
 								type="submit" icon={RefreshIcon} variant="secondary" loading={pending} />
-							<Button type="button" variant="primary" text="Add library" disabled={pending} onClick={() => setMode("create")} />
+							<Button type="button" variant="primary" text="Add library" disabled={readOnly || pending} onClick={() => setMode("create")} />
 						</form>
 						<Switch label="Show archived libraries" checked={showArchived} disabled={pending}
 							onChange={(archived) => void changeArchiveFilter(archived)} />

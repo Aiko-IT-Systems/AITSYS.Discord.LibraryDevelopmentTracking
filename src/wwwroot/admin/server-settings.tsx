@@ -101,7 +101,7 @@ function draftOf(value: Snapshot): Draft {
 	};
 }
 
-export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActivityJson: ActivityJsonFetcher; onSaved: () => void }) {
+export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { readOnly: boolean; fetchActivityJson: ActivityJsonFetcher; onSaved: () => void }) {
 	const [guilds, setGuilds] = useState<Guild[] | null>(null);
 	const [guildId, setGuildId] = useState("");
 	const [editors, setEditors] = useState<Record<string, Editor>>({});
@@ -140,7 +140,7 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 	}
 
 	async function save() {
-		if (!editor || busy) return;
+		if (!editor || busy || readOnly) return;
 		setBusy(true);
 		setSaveError("");
 		try {
@@ -176,7 +176,7 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 		if (current && !options.some((role) => role.value === current))
 			options.push({ value: current, label: "Unavailable role " + current, disabled: true });
 		return <SettingRow key={key} label={label} description={description}>
-			<Combobox aria-label={label} value={current ?? none} disabled={busy}
+			<Combobox aria-label={label} value={current ?? none} disabled={busy || readOnly}
 				options={[{ value: none, label: "Off", disabled: false }, ...options]}
 				onChange={(value) => {
 					if (typeof value !== "string") return;
@@ -188,11 +188,11 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 					}));
 				}} />
 				{key === "applicationRoleId" && <div className="server-setting-toggle">
-					<Switch label="Auto-assign to new bots" checked={draft.autoAssignApplicationRole} disabled={!draft.applicationRoleId || busy}
+					<Switch label="Auto-assign to new bots" checked={draft.autoAssignApplicationRole} disabled={!draft.applicationRoleId || busy || readOnly}
 						onChange={(checked) => updateDraft((previous) => ({ ...previous, autoAssignApplicationRole: checked }))} />
 				</div>}
 				{privateGrant && <div className="server-setting-toggle">
-					<Switch label="Can view unpublished trackers" checked={draft[privateGrant]} disabled={!current || busy}
+					<Switch label="Can view unpublished trackers" checked={draft[privateGrant]} disabled={!current || busy || readOnly}
 						onChange={(checked) => updateDraft((previous) => ({ ...previous, [privateGrant]: checked }))} />
 				</div>}
 			</SettingRow>;
@@ -222,7 +222,7 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 				{renderRoleField("libraryDeveloperRoleId")}
 				<SettingRow label="Library role mappings" description="Link server roles to specific libraries. Turning this off keeps the mappings but stops granting editing access through them.">
 					<Switch label="Enable library role mappings" checked={draft.libraryRoleMappingsEnabled}
-						disabled={!draft.libraryDeveloperRoleId || busy}
+						disabled={!draft.libraryDeveloperRoleId || busy || readOnly}
 						onChange={(checked) => updateDraft((previous) => ({ ...previous, libraryRoleMappingsEnabled: checked }))} />
 				</SettingRow>
 				{draft.libraryDeveloperRoleId && draft.libraryRoleMappingsEnabled && <details key={guildId} className="tracker-media-details server-library-mappings">
@@ -231,7 +231,7 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 						<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
 					</summary>
 					<LibraryMappingsEditor libraries={editor.snapshot.libraries} roles={editor.snapshot.roles}
-						mappings={draft.libraryMappings} disabled={busy}
+						mappings={draft.libraryMappings} disabled={busy || readOnly}
 						onChange={(libraryMappings) => updateDraft((previous) => ({ ...previous, libraryMappings }))} />
 				</details>}
 			</section>
@@ -242,7 +242,7 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 				{renderRoleField("userRoleId")}
 				{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-secondary">Test Bots is off for this server.</Text>}
 			</section>
-			<div><Button text="Review changes" variant="primary" disabled={!dirty || busy}
+			<div><Button text="Review changes" variant="primary" disabled={readOnly || !dirty || busy}
 				onClick={() => { setSaveError(""); setConfirm(true); }} /></div>
 			<Modal open={confirm} onClose={() => setConfirm(false)} dismissable={!busy} size="md">
 				<ModalHeader title="Save server settings?" subtitle={guild?.name} />

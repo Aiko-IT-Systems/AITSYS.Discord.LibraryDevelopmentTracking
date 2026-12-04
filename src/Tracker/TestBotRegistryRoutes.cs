@@ -58,14 +58,14 @@ internal static class TestBotRegistryRoutes
 	}
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
-		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
+		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var guildIds = GetRegistryGuilds(config);
 
 		app.MapGet("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			TestBotRegistryService registry, IMemoryCache cache, string? guildId, CancellationToken token) =>
 		{
-			if (!await authorize(context, auth))
+			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			ulong selectedGuildId = 0;

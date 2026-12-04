@@ -87,7 +87,8 @@ function App() {
 		setTestBotsLoadFailed(false);
 	}, [sessionUserId]);
 	const canUseTestBots = canManageTrackers || !!testBots?.guilds.length;
-	const adminView = canManageTrackers && view === "admin";
+	const canViewAdmin = canManageTrackers || session?.canViewAdmin === true;
+	const adminView = canViewAdmin && view === "admin";
 	const testBotView = canUseTestBots && view === "test-bots";
 	useVisibleRefresh(sessionUserId ?? false, async (signal) => {
 		try {
@@ -139,7 +140,7 @@ function App() {
 	function selectActivityView(nextView: string | number) {
 		if (nextView !== "trackers" && nextView !== "admin" && nextView !== "test-bots") return;
 		if (nextView === "test-bots" && !canUseTestBots) return;
-		if (nextView === "admin" && !canManageTrackers) return;
+		if (nextView === "admin" && !canViewAdmin) return;
 		if (nextView === view) return;
 		setInboxOpen(false);
 		setView(nextView);
@@ -250,7 +251,7 @@ function App() {
 			) : (
 				<>
 					<ActivityNavigation
-						adminView={adminView} testBotView={testBotView} canUseTestBots={canUseTestBots} canManageTrackers={canManageTrackers} selectActivityView={selectActivityView}
+						adminView={adminView} testBotView={testBotView} canUseTestBots={canUseTestBots} canViewAdmin={canViewAdmin} selectActivityView={selectActivityView}
 						trackers={trackers} selectedId={selectedId} loadingTrackers={loadingTrackers} selectTracker={selectTracker}
 						inboxOpen={inboxOpen} setInboxOpen={setInboxOpen} localPendingPreview={localPendingPreview}
 						pendingWorkByFeature={pendingWorkByFeature} refreshing={refreshing} loadTrackers={loadTrackers}
@@ -270,7 +271,7 @@ function App() {
 					<main className="main-content" ref={mainContentRef}>
 
 						{adminView ? (
-							<AdminWorkspace featureAdmin={featureAdmin} fetchActivityJson={fetchActivityJson}
+							<AdminWorkspace readOnly={!canManageTrackers} featureAdmin={featureAdmin} fetchActivityJson={fetchActivityJson}
 								showError={showError} clearError={clearError} loadTrackers={loadTrackers}
 								openRequestsVersion={openRequestsVersion} onRequestsChanged={() => void refreshStaffPending().catch(() => {})} />
 						) : (
@@ -278,7 +279,7 @@ function App() {
 								<TestBotSelfServicePanel snapshot={testBots} loadFailed={testBotsLoadFailed}
 									fetchActivityJson={fetchActivityJson} initialGuildId={session.activeGuildId} onError={showError}
 									refresh={refreshTestBots} />
-							) : <TrackerDashboard canManageTrackers={canManageTrackers || canUseTestBots} loadingDetails={loadingDetails} hasTrackers={trackers.length > 0}
+							) : <TrackerDashboard canManageTrackers={canViewAdmin || canUseTestBots} loadingDetails={loadingDetails} hasTrackers={trackers.length > 0}
 								currentTracker={currentTracker} viewer={viewer} shareBusy={shareBusy} shareCurrentActivity={shareCurrentActivity}
 								shareChartBusy={shareChartBusy} openShareChartDialog={openShareChartDialog} languageChart={languageChart}
 								canEditLibrary={canEditLibrary} libraryEditor={libraryEditor} demoEditors={demoEditors}

@@ -20,7 +20,7 @@ internal static class ActivityTestBotSelfService
 	private static readonly TimeSpan s_requestCooldown = TimeSpan.FromMinutes(1);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
-		Func<HttpContext, ActivityAuthService, Task<bool>> authorizeAdmin)
+		Func<HttpContext, ActivityAuthService, Task<bool>> authorizeAdmin, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
 		var ids = configured.Select(Format).ToArray();
@@ -156,7 +156,7 @@ internal static class ActivityTestBotSelfService
 		var admin = app.MapGroup("/api/admin/tracker/test-bot-requests");
 		admin.MapGet("/pending-count", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token) =>
 		{
-			if (!await authorizeAdmin(context, auth))
+			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -166,7 +166,7 @@ internal static class ActivityTestBotSelfService
 		});
 		admin.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token) =>
 		{
-			if (!await authorizeAdmin(context, auth))
+			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
 
 			context.Response.Headers.CacheControl = "no-store";

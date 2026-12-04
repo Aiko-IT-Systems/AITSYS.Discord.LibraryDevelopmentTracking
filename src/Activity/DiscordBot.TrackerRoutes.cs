@@ -70,9 +70,9 @@ public sealed partial class DiscordBot
 			}
 		});
 
-		ActivityGuildSettingsRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
-		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
-		ActivityTestBotSelfService.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
+		ActivityGuildSettingsRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
+		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
+		ActivityTestBotSelfService.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
 
 		this.WebApplication.MapGet("/api/admin/tracker/github-sync", async (
 			HttpContext context,
@@ -82,7 +82,7 @@ public sealed partial class DiscordBot
 			string? search,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageTrackersAsync(context, auth))
+			if (!await CanReadTrackerAdminAsync(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -95,7 +95,7 @@ public sealed partial class DiscordBot
 			ActivitySystemHealth health,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageTrackersAsync(context, auth))
+			if (!await CanReadTrackerAdminAsync(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -106,7 +106,7 @@ public sealed partial class DiscordBot
 			HttpContext context,
 			ActivityAuthService auth,
 			TrackerService tracker,
-			CancellationToken cancellationToken) => !await CanManageTrackersAsync(context, auth)
+			CancellationToken cancellationToken) => !await CanReadTrackerAdminAsync(context, auth)
 				? Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden)
 				: Results.Json(await tracker.GetFeatureVisibilityAsync(cancellationToken)));
 

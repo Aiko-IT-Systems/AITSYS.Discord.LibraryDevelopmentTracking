@@ -19,12 +19,12 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static class ActivityAdminCatalogRoutes
 {
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
-		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
+		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		app.MapGet("/api/admin/tracker/libraries", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			string? search, bool? active, CancellationToken token) =>
 		{
-			if (!await authorize(context, auth))
+			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -33,7 +33,7 @@ internal static class ActivityAdminCatalogRoutes
 
 		app.MapGet("/api/admin/tracker/libraries/{id:guid}/usage", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, Guid id, CancellationToken token) =>
 		{
-			if (!await authorize(context, auth))
+			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -174,6 +174,6 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		}
 
-		TestBotRegistryRoutes.Map(app, discord, config, designPreview, authorize);
+		TestBotRegistryRoutes.Map(app, discord, config, designPreview, authorize, authorizeRead);
 	}
 }

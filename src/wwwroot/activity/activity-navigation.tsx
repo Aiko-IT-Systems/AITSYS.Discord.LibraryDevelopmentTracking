@@ -9,13 +9,13 @@ import { ActivityInbox } from "./activity-inbox";
 import { ViewerAvatar } from "./viewer-avatar";
 
 export function ActivityNavigation({
-	adminView, testBotView, canUseTestBots, canManageTrackers, selectActivityView, trackers, selectedId, loadingTrackers, selectTracker,
+	adminView, testBotView, canUseTestBots, canViewAdmin, selectActivityView, trackers, selectedId, loadingTrackers, selectTracker,
 	inboxOpen, setInboxOpen, localPendingPreview, pendingWorkByFeature, refreshing, loadTrackers, viewer, showError, botSnapshot, staffPending, onOpenStaffRequests,
 }: {
 	adminView: boolean;
 	testBotView: boolean;
 	canUseTestBots: boolean;
-	canManageTrackers: boolean;
+	canViewAdmin: boolean;
 	selectActivityView: (view: string | number) => void;
 	trackers: TrackerListItem[];
 	selectedId: string | null;
@@ -45,7 +45,7 @@ export function ActivityNavigation({
 			<div className="navigation-primary" data-tracker-view={!adminView && !testBotView}>
 				<header className="sidebar-header">
 					<AppBrandingIcon className="small" />
-					{(canManageTrackers || canUseTestBots) && (
+					{(canViewAdmin || canUseTestBots) && (
 						<TabBar
 							type="top-pill"
 							selectedItem={adminView ? "admin" : testBotView ? "test-bots" : "trackers"}
@@ -55,7 +55,7 @@ export function ActivityNavigation({
 						>
 							<TabBar.Item id="trackers">Trackers</TabBar.Item>
 							{canUseTestBots && <TabBar.Item id="test-bots">Test Bots</TabBar.Item>}
-							{canManageTrackers && <TabBar.Item id="admin">Admin</TabBar.Item>}
+							{canViewAdmin && <TabBar.Item id="admin">Admin</TabBar.Item>}
 						</TabBar>
 					)}
 				</header>

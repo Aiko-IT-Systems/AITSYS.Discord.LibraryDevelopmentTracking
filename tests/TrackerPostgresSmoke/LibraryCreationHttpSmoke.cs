@@ -76,18 +76,20 @@ internal static class LibraryCreationHttpSmoke
 			.MakeGenericMethod(authType).Invoke(null, null);
 		var routesType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ActivityAdminCatalogRoutes", throwOnError: true)!;
 		routesType.GetMethod("Map", BindingFlags.Static | BindingFlags.NonPublic)!
-			.Invoke(null, [app, discord, config.DiscordConfig, true, authorize]);
+			.Invoke(null, [app, discord, config.DiscordConfig, true, authorize, AuthorizeReadFixture<ActivityAuthService>()]);
 
 		typeof(DiscordBot).GetMethod("MapTrackerLifecycleRoutes", BindingFlags.Static | BindingFlags.NonPublic)!
 			.Invoke(null, [app]);
 
-		ActivityGuildSettingsRoutes.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>());
+		ActivityGuildSettingsRoutes.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
+		ActivityTestBotSelfService.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
 		await using (var seedScope = app.Services.CreateAsyncScope())
 			await GuildRoleSettings.SeedLegacyAsync(seedScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), config.DiscordConfig, cancellationToken);
 
 		await app.StartAsync(cancellationToken);
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 		await VerifyServerSettingsAsync(client, cancellationToken);
+		await VerifyReadOnlyAdminRoutesAsync(client, cancellationToken);
 		await VerifyUnpublishedVisibilityAsync(app.Services.GetRequiredService<ActivityAuthService>());
 		config.DesignMode.IsActive = false;
 		var registry = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots", cancellationToken);
@@ -205,6 +207,38 @@ internal static class LibraryCreationHttpSmoke
 			throw new InvalidOperationException("Each library can receive only one new mapping per server.");
 		Console.WriteLine("Passed: real Server Settings endpoints enforce server scope, revisions, and one role per library.");
 	}
+
+	private static async Task VerifyReadOnlyAdminRoutesAsync(HttpClient client, CancellationToken token)
+	{
+		async Task<HttpStatusCode> StatusAsync(HttpMethod method, string path)
+		{
+			using var request = new HttpRequestMessage(method, path);
+			request.Headers.Host = "tracker-viewer.invalid";
+			if (method != HttpMethod.Get)
+				request.Content = JsonContent.Create(new { });
+			using var reply = await client.SendAsync(request, token);
+			return reply.StatusCode;
+		}
+
+		const string root = "/api/admin/tracker/";
+		foreach (var path in new[] { "libraries", "server-settings/", "server-settings/123456789012345678", "test-bots", "test-bot-requests/" })
+			if (await StatusAsync(HttpMethod.Get, root + path) is not HttpStatusCode.OK)
+				throw new InvalidOperationException($"Admin viewers must have read access to {path}.");
+
+		foreach (var (method, path) in new (HttpMethod, string)[]
+		{
+			(HttpMethod.Post, "libraries"), (HttpMethod.Put, "server-settings/123456789012345678"),
+			(HttpMethod.Post, "test-bots"), (HttpMethod.Post, "test-bot-requests/00000000-0000-0000-0000-000000000001"),
+			(HttpMethod.Get, "test-bots/members"), (HttpMethod.Get, "test-bots/import")
+		})
+			if (await StatusAsync(method, root + path) is not HttpStatusCode.Forbidden)
+				throw new InvalidOperationException($"Admin viewers must not be able to edit or use write-only tools at {path}.");
+
+		Console.WriteLine("Passed: read-only Admin access cannot change libraries, server settings, bots or requests.");
+	}
+
+	private static Func<HttpContext, T, Task<bool>> AuthorizeReadFixture<T>()
+		=> (context, _) => Task.FromResult(context.Request.Host.Host is "127.0.0.1" or "tracker-viewer.invalid");
 
 	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (context, _) => Task.FromResult(context.Request.Host.Host == "127.0.0.1");
 

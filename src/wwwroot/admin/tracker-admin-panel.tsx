@@ -24,6 +24,7 @@ import { PublicFeatureIcon, PrivateFeatureIcon, RefreshIcon, EditIcon } from "..
 
 type TrackerAdminPanelProps = {
 	controller: FeatureAdminController;
+	readOnly: boolean;
 };
 
 const adminTrackerFilters = [
@@ -36,7 +37,7 @@ const adminTrackerFilters = [
 
 type AdminTrackerFilter = (typeof adminTrackerFilters)[number]["value"];
 
-export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
+export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelProps) {
 	const [trackerFilter, setTrackerFilter] = useState<AdminTrackerFilter>("all");
 	const featureMediaInputRef = useRef<HTMLInputElement>(null);
 	const {
@@ -373,7 +374,7 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 							icon={PlusIcon}
 							size="md"
 							variant={editing ? "secondary" : "primary"}
-							disabled={featureEditBusy || editing}
+							disabled={readOnly || featureEditBusy || editing}
 							onClick={beginFeatureCreate}
 						/>
 					</div>
@@ -453,7 +454,7 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 											variant="secondary"
 											icon={EditIcon}
 											disabled={
-												featureEditBusy ||
+												readOnly || featureEditBusy ||
 												editing
 											}
 											onClick={() =>
@@ -466,7 +467,7 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 											size="sm"
 											variant="critical-primary"
 											icon={TrashIcon}
-											disabled={editing || featureDeleteBusy || !feature.revision}
+											disabled={readOnly || editing || featureDeleteBusy || !feature.revision}
 											onClick={() => openFeatureDelete(feature)}
 										/>
 									</div>

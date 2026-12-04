@@ -76,6 +76,7 @@ export type SessionResponse = {
 	user: ViewerIdentity;
 	authorization: AuthorizationSnapshot;
 	localDev: boolean;
+	canViewAdmin?: boolean;
 	activeGuildId?: string | null;
 	activeChannelId?: string | null;
 };
