@@ -115,7 +115,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 					}}>
 						<Text variant="text-md/semibold" tag="h2">Request a registration</Text>
 						<Text variant="text-sm/normal" color="text-secondary">Staff review requests. This doesn’t install the bot or change Discord.</Text>
-						<Select<string> label="Server" value={selectedGuild} onChange={setGuild}
+						<Select<string> label="Server" fullWidth value={selectedGuild} onChange={setGuild}
 							options={snapshot.guilds.map((entry) => ({ value: entry.id, label: entry.name }))} disabled={busy} />
 						<TextInput label="Application ID" value={botId} onChange={setBotId} required maxLength={20} disabled={busy} />
 						<TextInput label="What are you testing? (optional)" value={purpose} onChange={setPurpose} maxLength={500} disabled={busy} />
