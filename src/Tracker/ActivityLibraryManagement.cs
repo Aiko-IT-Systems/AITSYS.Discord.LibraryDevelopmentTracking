@@ -31,7 +31,7 @@ internal static class ActivityLibraryManagement
 			.Select(item => new Library(item.Id, item.Key, item.Name, item.Language, item.RepositoryUrl, item.IsActive, item.Version,
 				item.Implementations.Count, item.Implementations.Count(implementation => implementation.Feature.IsActive)))
 			.Take(MaxRows + 1).ToArrayAsync(cancellationToken);
-		return new(libraries.Take(MaxRows).Select(item => item with { RepositoryUrl = SafeRepositoryUrl(item.RepositoryUrl) }).ToArray(),
+		return new([.. libraries.Take(MaxRows).Select(item => item with { RepositoryUrl = SafeRepositoryUrl(item.RepositoryUrl) })],
 			libraries.Length > MaxRows);
 	}
 
@@ -57,7 +57,7 @@ internal static class ActivityLibraryManagement
 	{
 		var repositoryUrl = SafeRepositoryUrl(request.RepositoryUrl?.Trim())
 			?? throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository} URL.");
-		return tracker.CreateLibraryAsync(request.Name ?? string.Empty, repositoryUrl, actorId, actorName, cancellationToken, source: "activity", designPreview: designPreview);
+		return tracker.CreateLibraryAsync(request.Name ?? string.Empty, repositoryUrl, actorId, actorName, source: "activity", designPreview: designPreview, cancellationToken: cancellationToken);
 	}
 
 	internal static async Task<LibraryRemovalResult> ArchiveAsync(TrackerDbContext db, TrackerService tracker, Guid id, ArchiveRequest request, long actorId, string actorName, CancellationToken cancellationToken)
@@ -68,18 +68,17 @@ internal static class ActivityLibraryManagement
 
 		var key = await db.Libraries.AsNoTracking().Where(item => item.Id == id).Select(item => item.Key)
 			.SingleOrDefaultAsync(cancellationToken) ?? throw new KeyNotFoundException("The library was not found.");
-		return await tracker.DeactivateLibraryAsync(key, actorId, actorName, cancellationToken, source: "activity",
-			expectedId: id, expectedVersion: version, expectedTrackedFeatureCount: trackedCount, expectedActiveFeatureCount: activeCount);
+		return await tracker.DeactivateLibraryAsync(key, actorId, actorName, source: "activity", expectedId: id,
+			expectedVersion: version, expectedTrackedFeatureCount: trackedCount, expectedActiveFeatureCount: activeCount, cancellationToken: cancellationToken);
 	}
 
 	internal static Task<LibraryRemovalResult> ChangeArchivedAsync(TrackerService tracker, Guid id, ArchiveRequest request, bool delete,
 		long actorId, string actorName, CancellationToken cancellationToken)
 	{
-		if (request.ExpectedVersion is not uint version || version is 0 || request.ExpectedTrackedFeatureCount is not int trackedCount
-			|| request.ExpectedActiveFeatureCount is not int activeCount || activeCount < 0 || trackedCount < activeCount)
-			throw new ArgumentException("Open a fresh library confirmation before applying the change.");
-
-		return tracker.ChangeArchivedLibraryAsync(id, version, trackedCount, activeCount, delete, actorId, actorName, cancellationToken);
+		return request.ExpectedVersion is not uint version || version is 0 || request.ExpectedTrackedFeatureCount is not int trackedCount
+			|| request.ExpectedActiveFeatureCount is not int activeCount || activeCount < 0 || trackedCount < activeCount
+			? throw new ArgumentException("Open a fresh library confirmation before applying the change.")
+			: tracker.ChangeArchivedLibraryAsync(id, version, trackedCount, activeCount, delete, actorId, actorName, cancellationToken);
 	}
 
 	internal static Task<Library> EditAsync(TrackerService tracker, Guid id, EditRequest request, IReadOnlyDictionary<ulong, string> roleMapping,

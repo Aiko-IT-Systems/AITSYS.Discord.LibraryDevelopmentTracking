@@ -313,15 +313,14 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 	}
 
 	internal async Task<string[]?> ResolveLibraryNamesAsync(string[]? configuredNames, CancellationToken cancellationToken = default)
-		=> configuredNames is null ? null : (await this.ResolveTrackerLibrariesAsync(configuredNames, cancellationToken))
-			.Select(item => item.Name).ToArray();
+		=> configuredNames is null ? null : [.. (await this.ResolveTrackerLibrariesAsync(configuredNames, cancellationToken)).Select(item => item.Name)];
 
 	internal async Task<bool> CanEditTrackerLibraryAsync(ActivitySession session, Guid libraryId, CancellationToken cancellationToken = default)
 	{
 		if (this.IsDesignModeAdmin)
 			return true;
 
-		var user = await this._discordClient.GetUserAsync(session.UserId);
+		var user = await this._discordClient.GetUserAsync(session.UserId, cancellationToken: cancellationToken);
 		return user.IsStaff || session.UserId is 856780995629154305
 			|| (session.Type is "Library Developer" && session.Libraries is { Length: > 0 } configuredNames
 				&& (await this.ResolveTrackerLibrariesAsync(configuredNames, cancellationToken)).Any(item => item.Id == libraryId));

@@ -49,7 +49,7 @@ internal static class ActivityAdminCatalogRoutes
 				return cache.Set(cacheKey, name, TimeSpan.FromMinutes(5));
 		}
 		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException
-			|| ex is OperationCanceledException && !token.IsCancellationRequested)
+			|| (ex is OperationCanceledException && !token.IsCancellationRequested))
 		{
 			// The registry remains available if Discord cannot supply a name.
 		}
@@ -243,7 +243,7 @@ internal static class ActivityAdminCatalogRoutes
 				: ReadRegisteredPeople(discord, guildIds, selectedGuildId, bots);
 			var registeredIds = bots.Select(bot => bot.BotId).ToArray();
 			var currentIds = visibleBotIds ?? [];
-			IQueryable<TestBotJoinEvidence> evidence = db.Set<TestBotJoinEvidence>().AsNoTracking()
+			var evidence = db.Set<TestBotJoinEvidence>().AsNoTracking()
 				.Where(join => join.GuildId == guildId);
 			var recentInstallerHints = designPreview || guildId is null ? [] : await evidence
 				.Where(join => registeredIds.Contains(join.BotId)).ToArrayAsync(token);
@@ -294,8 +294,8 @@ internal static class ActivityAdminCatalogRoutes
 			try
 			{
 				var bots = await FetchImportsAsync(guild, token);
-				var registered = (await registry.ReadRegisteredBotIdsAsync(bots.Select(bot => bot.Id).ToArray(),
-					guildIds.Select(TestBotJoinDiscovery.FormatId).ToArray(), token)).ToHashSet(StringComparer.Ordinal);
+				var registered = (await registry.ReadRegisteredBotIdsAsync([.. bots.Select(bot => bot.Id)],
+					[.. guildIds.Select(TestBotJoinDiscovery.FormatId)], token)).ToHashSet(StringComparer.Ordinal);
 				var missing = bots.Where(bot => !registered.Contains(bot.Id)).OrderBy(bot => bot.DisplayName, StringComparer.OrdinalIgnoreCase)
 					.ThenBy(bot => bot.Username, StringComparer.OrdinalIgnoreCase).ThenBy(bot => bot.Id, StringComparer.Ordinal).ToArray();
 				if (missing.Length > ImportLimit)
@@ -335,7 +335,7 @@ internal static class ActivityAdminCatalogRoutes
 				var bots = (await FetchImportsAsync(guild, token)).Select(bot => bot.Id).ToHashSet(StringComparer.Ordinal);
 				var reviewed = request.BotIds.Distinct(StringComparer.Ordinal).ToArray();
 				var eligible = reviewed.Where(bots.Contains).ToArray();
-				var added = await registry.ImportMissingAsync(request.GuildId!, guildIds.Select(TestBotJoinDiscovery.FormatId).ToArray(),
+				var added = await registry.ImportMissingAsync(request.GuildId!, [.. guildIds.Select(TestBotJoinDiscovery.FormatId)],
 					eligible, TestBotJoinDiscovery.FormatId(session.UserId), token);
 				return Results.Json(new { added, skipped = reviewed.Length - added });
 			}
@@ -388,18 +388,18 @@ internal static class ActivityAdminCatalogRoutes
 	}
 
 	private const int ImportLimit = 2000;
-	private static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, byte> ActiveRosterReads = new();
+	private static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, byte> s_activeRosterReads = new();
 
 	private static async Task<RegistryMember[]> FetchImportsAsync(DiscordGuild guild, CancellationToken token)
 	{
-		if (!ActiveRosterReads.TryAdd(guild.Id, 0))
+		if (!s_activeRosterReads.TryAdd(guild.Id, 0))
 			throw new TestBotRegistryException(409, "A roster fetch is already running for this server.");
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 		timeout.CancelAfter(TimeSpan.FromSeconds(30));
 		try
 		{
 			var members = await guild.GetAllMembersAsync(timeout.Token);
-			return members.Where(member => member.IsBot).DistinctBy(member => member.Id).Select(ToRegistryMember).ToArray();
+			return [.. members.Where(member => member.IsBot).DistinctBy(member => member.Id).Select(ToRegistryMember)];
 		}
 		catch (OperationCanceledException) when (!token.IsCancellationRequested)
 		{
@@ -407,7 +407,7 @@ internal static class ActivityAdminCatalogRoutes
 		}
 		finally
 		{
-			ActiveRosterReads.TryRemove(guild.Id, out _);
+			s_activeRosterReads.TryRemove(guild.Id, out _);
 		}
 	}
 
@@ -429,8 +429,8 @@ internal static class ActivityAdminCatalogRoutes
 			return locations;
 
 		var selected = selectedGuildId.ToString(CultureInfo.InvariantCulture);
-		foreach (var bot in selectedBots)
-			locations.Add(bot.Id, [selected]);
+		foreach (var (value, id) in selectedBots)
+			locations.Add(id, [selected]);
 
 		foreach (var guildId in allowedGuilds.Where(id => id != selectedGuildId).Order())
 		{
@@ -438,9 +438,9 @@ internal static class ActivityAdminCatalogRoutes
 				continue;
 
 			var guild = guildId.ToString(CultureInfo.InvariantCulture);
-			foreach (var bot in selectedBots)
-				if (members.TryGetValue(bot.Value, out var member) && member.IsBot)
-					locations[bot.Id].Add(guild);
+			foreach (var (value, id) in selectedBots)
+				if (members.TryGetValue(value, out var member) && member.IsBot)
+					locations[id].Add(guild);
 		}
 
 		return locations;

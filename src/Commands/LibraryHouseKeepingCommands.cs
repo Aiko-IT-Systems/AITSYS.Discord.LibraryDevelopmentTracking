@@ -335,7 +335,7 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 				await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("That invite does not belong to this server. No changes were made.", DiscordColor.Red));
 				return;
 			}
-			current = (await invite.GetTargetUsersAsync()).ToHashSet();
+			current = [.. await invite.GetTargetUsersAsync()];
 		}
 		catch (NotFoundException)
 		{
@@ -383,7 +383,7 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 				return;
 			}
 
-			current = (await invite.GetTargetUsersAsync()).ToHashSet();
+			current = [.. await invite.GetTargetUsersAsync()];
 			if (current.Count == 0)
 			{
 				await ctx.EditResponseAsync(InviteTargetUpdate.Response("This command only syncs invites that already have a nonempty target-user list.", DiscordColor.Yellow));
@@ -391,7 +391,7 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 			}
 
 			var members = await guild.GetAllMembersAsync();
-			desired = members.Where(member => !member.IsBot).Select(member => member.Id).ToHashSet();
+			desired = [.. members.Where(member => !member.IsBot).Select(member => member.Id)];
 			if (desired.Count == 0)
 			{
 				await ctx.EditResponseAsync(InviteTargetUpdate.Response("The source guild returned no non-bot members. The invite was not changed.", DiscordColor.Yellow));

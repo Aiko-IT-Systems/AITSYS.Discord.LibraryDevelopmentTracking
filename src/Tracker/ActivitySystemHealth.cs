@@ -97,7 +97,7 @@ internal sealed class ActivitySystemHealth
 
 			var stats = gateway.State is "Healthy" ? this._client.Statistics : null;
 			return this._snapshot = new(checkedAt, checks, diagnostics.ActiveWorkerCount, diagnostics.TotalQueuedRequests, impairedWorkers,
-				stats?.GetValueOrDefault(DisCatSharpStatisticType.Guilds), stats?.GetValueOrDefault(DisCatSharpStatisticType.Users), this._recent.Reverse().ToArray());
+				stats?.GetValueOrDefault(DisCatSharpStatisticType.Guilds), stats?.GetValueOrDefault(DisCatSharpStatisticType.Users), [.. this._recent.Reverse()]);
 		}
 		finally
 		{

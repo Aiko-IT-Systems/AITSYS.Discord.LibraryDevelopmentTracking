@@ -90,7 +90,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		var query = database.Set<TestBotRegistryEntry>().AsNoTracking();
 		query = visibleBotIds is { Length: > 0 } && configuredGuildIds is { Length: > 0 }
 			? query.Where(entity => entity.GuildId == guildId
-				|| configuredGuildIds.Contains(entity.GuildId) && visibleBotIds.Contains(entity.BotId))
+				|| (configuredGuildIds.Contains(entity.GuildId) && visibleBotIds.Contains(entity.BotId)))
 			: query.Where(entity => entity.GuildId == guildId);
 
 		var candidates = await query.OrderByDescending(entity => entity.GuildId == guildId)
@@ -101,8 +101,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			.ToListAsync(cancellationToken);
 
 		// A local registration wins; otherwise prefer an active source and never copy it.
-		return candidates.DistinctBy(entity => entity.BotId).OrderBy(entity => entity.RetiredAt != null)
-			.ThenBy(entity => entity.BotId).ToArray();
+		return [.. candidates.DistinctBy(entity => entity.BotId).OrderBy(entity => entity.RetiredAt != null).ThenBy(entity => entity.BotId)];
 	}
 
 	public async Task<TestBotRegistryRow> MutateAsync(TestBotRegistryMutation request, string actorId, CancellationToken cancellationToken)
@@ -130,7 +129,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 				throw new TestBotRegistryException(400, "Reload the bot before changing its status.");
 			if (entry is null)
 				throw new TestBotRegistryException(404, "That bot isn't registered in this server.");
-			if (entry.Revision != request.ExpectedRevision || (action is "restore") != (entry.RetiredAt is not null))
+			if (entry.Revision != request.ExpectedRevision || action is "restore" != entry.RetiredAt is not null)
 				throw new TestBotRegistryException(409, "This bot or its status changed. Reload the registry before trying again.");
 		}
 
@@ -141,7 +140,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		else
 		{
 			if (request.MaintainerIds is not { Length: <= 10 }
-				|| (creating || entry.MaintainerIds.Length is not 0) && request.MaintainerIds.Length is 0)
+				|| ((creating || entry.MaintainerIds.Length is not 0) && request.MaintainerIds.Length is 0))
 				throw new TestBotRegistryException(400, "Enter between 1 and 10 maintainer IDs.");
 			var maintainers = request.MaintainerIds.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
 			var purpose = request.Purpose?.Trim();
@@ -242,11 +241,10 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 	private static string ValidateSnowflake(string? value, string label)
 	{
 		value = value?.Trim();
-		if (value is not { Length: >= 1 and <= 20 } || value[0] is '0'
+		return value is not { Length: >= 1 and <= 20 } || value[0] is '0'
 			|| value.Any(character => !char.IsAsciiDigit(character))
-			|| !ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var snowflake) || snowflake is 0)
-			throw new TestBotRegistryException(400, $"{label} must be a non-zero Discord snowflake.");
-
-		return value;
+			|| !ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var snowflake) || snowflake is 0
+			? throw new TestBotRegistryException(400, $"{label} must be a non-zero Discord snowflake.")
+			: value;
 	}
 }

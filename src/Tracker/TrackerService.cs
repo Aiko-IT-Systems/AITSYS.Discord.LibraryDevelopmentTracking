@@ -34,7 +34,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await transaction.CommitAsync(cancellationToken);
 	}
 
-	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, CancellationToken cancellationToken = default, bool includeDisabled = false)
+	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, bool includeDisabled = false, CancellationToken cancellationToken = default)
 	{
 		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:{(includeDisabled ? "with-disabled" : "active")}:v3";
 		var generation = await this._cache.GetGenerationAsync(cancellationToken);
@@ -78,12 +78,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.Select(item => new { item.Id, item.Name, item.DiscordRoleId }).ToArrayAsync(cancellationToken);
 
 		// Once a library is bound to the role, its display name is no longer an authorization key.
-		return roles.SelectMany(role =>
+		return [.. roles.SelectMany(role =>
 		{
 			var bound = libraries.Where(item => item.DiscordRoleId == role.Id).Select(item => (item.Id, item.Name)).ToArray();
 			return bound.Length is not 0 ? bound : libraries.Where(item => item.DiscordRoleId is null
 				&& string.Equals(item.Name, role.Name, StringComparison.OrdinalIgnoreCase)).Select(item => (item.Id, item.Name));
-		}).DistinctBy(item => item.Id).ToArray();
+		}).DistinctBy(item => item.Id)];
 	}
 
 	public async Task<IReadOnlyList<LibraryFeatureStatusDto>> GetLibraryStatusesAsync(string libraryName, CancellationToken cancellationToken = default)
@@ -212,7 +212,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			&& (includeUnpublished || implementation.Feature.IsPublic), cancellationToken);
 	}
 
-	public async Task<LibraryCreationResult> CreateLibraryAsync(string name, string repositoryUrl, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default, string source = "discord-command", bool designPreview = false)
+	public async Task<LibraryCreationResult> CreateLibraryAsync(string name, string repositoryUrl, long actorDiscordUserId, string actorName, string source = "discord-command", bool designPreview = false, CancellationToken cancellationToken = default)
 	{
 		var cleanName = name.Trim();
 		if (string.IsNullOrWhiteSpace(cleanName) || cleanName.Length > 160)
@@ -304,7 +304,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.ToListAsync(cancellationToken);
 	}
 
-	public async Task<LibraryRemovalResult> DeactivateLibraryAsync(string libraryKey, long actorDiscordUserId, string actorName, CancellationToken cancellationToken = default, string source = "discord-command", Guid? expectedId = null, uint? expectedVersion = null, int? expectedTrackedFeatureCount = null, int? expectedActiveFeatureCount = null)
+	public async Task<LibraryRemovalResult> DeactivateLibraryAsync(string libraryKey, long actorDiscordUserId, string actorName, string source = "discord-command", Guid? expectedId = null, uint? expectedVersion = null, int? expectedTrackedFeatureCount = null, int? expectedActiveFeatureCount = null, CancellationToken cancellationToken = default)
 	{
 		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var library = await this._db.Libraries
@@ -555,7 +555,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return cleanupFailures;
 	}
 
-	public async Task<uint> UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, bool isActive, bool isPublic, IReadOnlyList<FeatureReferenceInput>? references = null, CancellationToken cancellationToken = default, uint? expectedVersion = null)
+	public async Task<uint> UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, bool isActive, bool isPublic, IReadOnlyList<FeatureReferenceInput>? references = null, uint? expectedVersion = null, CancellationToken cancellationToken = default)
 	{
 		var cleanTitle = title.Trim();
 		if (string.IsNullOrWhiteSpace(cleanTitle) || cleanTitle.Length > 200)
@@ -682,7 +682,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default, bool disabledOnly = false)
+	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, bool disabledOnly = false, CancellationToken cancellationToken = default)
 	{
 		var media = await this._db.FeatureMedia.AsNoTracking()
 			.Where(item => item.Id == mediaId && item.FeatureId == featureId && (disabledOnly ? !item.Feature.IsActive : item.Feature.IsActive && (includeUnpublished || (item.IsPublic && item.Feature.IsPublic))))
@@ -714,8 +714,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task AddPullRequestAsync(Guid implementationId, string url, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default,
-		uint? expectedVersion = null, bool replaceNotes = false, string? notes = null)
+	public async Task AddPullRequestAsync(Guid implementationId, string url, long? actorDiscordUserId, string? actorName = null, string source = "activity", uint? expectedVersion = null,
+		bool replaceNotes = false, string? notes = null, CancellationToken cancellationToken = default)
 	{
 		if (!GitHubPullRequestClient.TryParsePullRequestUrl(url, out var parsed) || parsed is null)
 			throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/pull/{number} URL.", nameof(url));
@@ -832,8 +832,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task RecordReleaseAsync(Guid implementationId, string version, string? releaseUrl, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default,
-		uint? expectedVersion = null, bool replaceNotes = false, string? notes = null)
+	public async Task RecordReleaseAsync(Guid implementationId, string version, string? releaseUrl, long? actorDiscordUserId, string? actorName = null, string source = "activity", uint? expectedVersion = null,
+		bool replaceNotes = false, string? notes = null, CancellationToken cancellationToken = default)
 	{
 		var cleanVersion = version.Trim();
 		if (string.IsNullOrWhiteSpace(cleanVersion) || cleanVersion.Length > 100)
@@ -881,16 +881,16 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		long? actorDiscordUserId,
 		string? actorName,
 		string source = "activity",
-		CancellationToken cancellationToken = default,
 		uint? expectedImplementationVersion = null,
-		uint? expectedLibraryVersion = null)
+		uint? expectedLibraryVersion = null,
+		CancellationToken cancellationToken = default)
 	{
 		if (notes?.Length > 4000)
 			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
 
 		var cleanVersion = version?.Trim();
 		if (cleanVersion?.Length > 100)
-			throw new ArgumentException("Release versions cannot exceed 100 characters.", nameof(version));
+			throw new ArgumentException("release versions cannot exceed 100 characters.", nameof(version));
 		if (!autoTrack && status == ImplementationStatus.Released && string.IsNullOrWhiteSpace(cleanVersion))
 			throw new ArgumentException("Enter a release version when setting the status to Released.", nameof(version));
 		if (!string.IsNullOrWhiteSpace(releaseUrl)
@@ -1127,8 +1127,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			AddAudit(implementation, "notes-updated", "Updated the private implementation note", previous, implementation.Notes, source, actorId, actorName);
 	}
 
-	public async Task UpdateNotesAsync(Guid implementationId, string? notes, long? actorDiscordUserId, string? actorName = null, string source = "activity", CancellationToken cancellationToken = default,
-		uint? expectedVersion = null)
+	public async Task UpdateNotesAsync(Guid implementationId, string? notes, long? actorDiscordUserId, string? actorName = null, string source = "activity", uint? expectedVersion = null,
+		CancellationToken cancellationToken = default)
 	{
 		if (notes?.Length > 4000)
 			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
@@ -1147,8 +1147,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task SetManualImplementationAsync(Guid implementationId, ImplementationStatus status, string? version, string? commitUrl, long? actorDiscordUserId, string? actorName, string source = "activity", CancellationToken cancellationToken = default,
-		uint? expectedVersion = null, bool replaceNotes = false, string? notes = null)
+	public async Task SetManualImplementationAsync(Guid implementationId, ImplementationStatus status, string? version, string? commitUrl, long? actorDiscordUserId, string? actorName, string source = "activity", uint? expectedVersion = null,
+		bool replaceNotes = false, string? notes = null, CancellationToken cancellationToken = default)
 	{
 
 		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
@@ -1158,7 +1158,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (status == ImplementationStatus.Released && string.IsNullOrWhiteSpace(cleanVersion))
 			throw new ArgumentException("Enter a release version when setting the status to Released.", nameof(version));
 		if (cleanVersion?.Length > 100)
-			throw new ArgumentException("Release versions cannot exceed 100 characters.", nameof(version));
+			throw new ArgumentException("release versions cannot exceed 100 characters.", nameof(version));
 
 		string? normalizedCommitUrl = null;
 		if (!string.IsNullOrWhiteSpace(commitUrl) && !TryParseGitHubCommitUrl(commitUrl, out normalizedCommitUrl))
@@ -1239,7 +1239,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 					() => this._gitHub.GetRecentPublishedReleasesAsync(key.Owner, key.Repository, cancellationToken))).Value;
 				if (releases is not null)
 				{
-					var releaseCheck = await this._gitHub.CheckReleaseContainmentAsync(
+					var (release, complete) = await this._gitHub.CheckReleaseContainmentAsync(
 						pullRequest.RepositoryOwner,
 						pullRequest.RepositoryName,
 						mergeCommitSha,
@@ -1248,9 +1248,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 						token);
 					result = result with
 					{
-						DiscoveredRelease = releaseCheck.Release,
-						Outcome = releaseCheck.Release is not null ? GitHubSyncOutcome.ReleaseFound
-							: releaseCheck.Complete ? GitHubSyncOutcome.WaitingForRelease : GitHubSyncOutcome.ReleaseCheckFailed
+						DiscoveredRelease = release,
+						Outcome = release is not null ? GitHubSyncOutcome.ReleaseFound
+							: complete ? GitHubSyncOutcome.WaitingForRelease : GitHubSyncOutcome.ReleaseCheckFailed
 					};
 				}
 				else
@@ -1452,7 +1452,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			ImplementationStatus.NotStarted => "Not Started",
 			ImplementationStatus.InProgress => "In Progress",
 			ImplementationStatus.InReview => "In Review",
-			ImplementationStatus.ReadyForRelease => "Ready For Release",
+			ImplementationStatus.ReadyForRelease => "Ready For release",
 			ImplementationStatus.Released => "Released",
 			_ => status.ToString()
 		};

@@ -756,7 +756,7 @@ public sealed class DiscordBot
 				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
-				var revision = await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, payload.References, cancellationToken, payload.Revision);
+				var revision = await tracker.UpdateFeatureMetadataAsync(featureId, payload.Title, payload.Description, payload.DiscordReleaseDate, payload.IsActive, payload.IsPublic, payload.References, payload.Revision, cancellationToken);
 				return Results.Json(new { revision });
 			}
 			catch (ArgumentException ex)
@@ -879,11 +879,11 @@ public sealed class DiscordBot
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
-			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken: cancellationToken);
 			if (media is null && await CanViewDisabledTrackersAsync(context, auth))
 			{
 				context.Response.Headers.CacheControl = "no-store";
-				media = await tracker.GetFeatureMediaAsync(featureId, mediaId, includeUnpublished: true, cancellationToken, disabledOnly: true);
+				media = await tracker.GetFeatureMediaAsync(featureId, mediaId, includeUnpublished: true, disabledOnly: true, cancellationToken: cancellationToken);
 			}
 			return media is null
 				? Results.NotFound()
@@ -905,7 +905,7 @@ public sealed class DiscordBot
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
 				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
 
-			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken: cancellationToken);
 			if (media is null)
 				return Results.NotFound(new { message = "The tracker media item was not found." });
 
@@ -1083,9 +1083,9 @@ public sealed class DiscordBot
 					payload.ReleaseUrl,
 					session is null ? null : checked((long)session.UserId),
 					session?.Username ?? "Local Development",
-					cancellationToken: cancellationToken,
 					expectedImplementationVersion: payload.ImplementationRevision,
-					expectedLibraryVersion: payload.LibraryRevision);
+					expectedLibraryVersion: payload.LibraryRevision,
+					cancellationToken: cancellationToken);
 				return Results.NoContent();
 			}
 			catch (KeyNotFoundException ex)
@@ -1524,8 +1524,8 @@ public sealed class DiscordBot
 		app.MapGet("/api/tracking/features", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
-			return Results.Json(await tracker.GetFeaturesAsync(CanViewUnpublishedActivityFeatures(context, auth), cancellationToken,
-				includeDisabled: await CanViewDisabledTrackersAsync(context, auth)));
+			return Results.Json(await tracker.GetFeaturesAsync(CanViewUnpublishedActivityFeatures(context, auth), includeDisabled: await CanViewDisabledTrackersAsync(context, auth),
+				cancellationToken: cancellationToken));
 		});
 
 		app.MapGet("/api/tracking/features/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>

@@ -100,7 +100,7 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 		DateTimeOffset mergedAt,
 		IReadOnlyList<GitHubReleaseSnapshot> releases,
 		CancellationToken cancellationToken)
-		=> (await CheckReleaseContainmentAsync(repositoryOwner, repositoryName, mergeCommitSha, mergedAt, releases, cancellationToken)).Release;
+		=> (await this.CheckReleaseContainmentAsync(repositoryOwner, repositoryName, mergeCommitSha, mergedAt, releases, cancellationToken)).Release;
 
 	internal async Task<(GitHubReleaseSnapshot? Release, bool Complete)> CheckReleaseContainmentAsync(
 		string repositoryOwner,

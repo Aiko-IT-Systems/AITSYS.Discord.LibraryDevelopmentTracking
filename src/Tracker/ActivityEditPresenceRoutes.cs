@@ -24,7 +24,7 @@ internal static class ActivityEditPresenceRoutes
 			if (tab == Guid.Empty)
 				return Results.BadRequest();
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession
-				{ Type: "Library Developer" or "Admin" or "Employee", Libraries: { Length: > 0 } } session)
+				{ Type: "Library Developer" or "Admin" or "Employee", Libraries.Length: > 0 } session)
 				return Results.NoContent();
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -89,7 +89,7 @@ internal static class ActivityEditPresenceRoutes
 				&& item.Feature.IsActive && (includeUnpublished || item.Feature.IsPublic)
 				&& item.Library.IsActive && libraryIds.Contains(item.LibraryId))
 				.Select(item => item.Id).ToArrayAsync(token);
-			IReadOnlyDictionary<Guid, TrackerEditPresence.Editor> snapshot = ids.Length is 0
+			var snapshot = ids.Length is 0
 				? new Dictionary<Guid, TrackerEditPresence.Editor>()
 				: await presence.ReadAsync(ids, session.UserId.ToString(CultureInfo.InvariantCulture), tab, token);
 			yield return new(snapshot, "presence");
