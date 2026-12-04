@@ -52,6 +52,7 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 	{
 		modelBuilder.ConfigureTestBotRegistry();
 		modelBuilder.ConfigureTestBotJoinEvidence();
+		TestBotRegistrationRequest.Configure(modelBuilder);
 
 		var features = modelBuilder.Entity<TrackedFeature>();
 		features.HasKey(entity => entity.Id);

@@ -51,6 +51,7 @@ try
 		""").SingleAsync(cancellationToken), "the legacy bot label column is removed");
 	Console.WriteLine("Passed: legacy registration upgrades without losing its retained metadata.");
 	await BotJoinDiscoverySmoke.VerifyAsync(setup, options, cancellationToken);
+	await VerifyTestBotSelfServiceQueriesAsync(setup, cancellationToken);
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
 	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
 
@@ -72,6 +73,47 @@ try
 finally
 {
 	await setup.Database.EnsureDeletedAsync(CancellationToken.None);
+}
+
+static async Task VerifyTestBotSelfServiceQueriesAsync(TrackerDbContext db, CancellationToken token)
+{
+	const string owner = "994000";
+	const string primary = "994001";
+	const string playground = "994002";
+	const string other = "994003";
+	string[] memberGuilds = [primary, playground];
+	string[] configured = [primary, playground, other];
+	var now = DateTimeOffset.UtcNow;
+	db.AddRange(
+		new TestBotRegistryEntry { GuildId = playground, BotId = "994010", MaintainerIds = [owner], UpdatedAt = now },
+		new TestBotRegistryEntry { GuildId = playground, BotId = "994011", MaintainerIds = ["994099"], UpdatedAt = now },
+		new TestBotRegistryEntry { GuildId = other, BotId = "994012", MaintainerIds = [owner], UpdatedAt = now },
+		new TestBotRegistryEntry { GuildId = playground, BotId = "994013", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now },
+		new TestBotJoinEvidence { GuildId = playground, BotId = "994020", InstallerId = owner, JoinedAt = now },
+		new TestBotJoinEvidence { GuildId = playground, BotId = "994011", InstallerId = owner, JoinedAt = now },
+		new TestBotJoinEvidence { GuildId = playground, BotId = "994012", InstallerId = owner, JoinedAt = now },
+		new TestBotJoinEvidence { GuildId = primary, BotId = "994021", InstallerId = owner, JoinedAt = now },
+		new TestBotJoinEvidence { GuildId = playground, BotId = "994022", InstallerId = owner, JoinedAt = now },
+		new TestBotJoinEvidence { GuildId = other, BotId = "994023", InstallerId = owner, JoinedAt = now },
+		new TestBotRegistryAuditEntry { GuildId = playground, BotId = "994022", ActorId = owner, Action = "unassign", OccurredAt = now.AddSeconds(1) });
+	await db.SaveChangesAsync(token);
+
+	var routes = typeof(TestBotRegistryEntry).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ActivityTestBotSelfService")!;
+	var registered = await InvokeListAsync("ListRegisteredAsync", [db, owner, memberGuilds, token]);
+	var claimable = await InvokeListAsync("ListClaimableAsync", [db, owner, primary, memberGuilds, configured, token]);
+	Expect(registered.SequenceEqual(["994010"]), "members only see their active registrations in eligible servers");
+	Expect(claimable.SequenceEqual(["994020"]), "claims exclude owned, cross-server, primary, cleared and ineligible bots");
+	Expect((await InvokeListAsync("ListRegisteredAsync", [db, owner, Array.Empty<string>(), token])).Length is 0,
+		"an empty eligibility set yields no registrations");
+	Console.WriteLine("Passed: real self-service queries, server scoping, ownership, and cleared claims.");
+
+	async Task<string[]> InvokeListAsync(string name, object[] arguments)
+	{
+		var task = (Task)routes.GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, arguments)!;
+		await task;
+		var rows = (Array)task.GetType().GetProperty("Result")!.GetValue(task)!;
+		return [.. rows.Cast<object>().Select(row => (string)row.GetType().GetProperty("BotId")!.GetValue(row)!)];
+	}
 }
 
 static async Task VerifyImplementationConflictAsync(DbContextOptions<TrackerDbContext> options, Guid implementationId, Guid otherId, CancellationToken cancellationToken)

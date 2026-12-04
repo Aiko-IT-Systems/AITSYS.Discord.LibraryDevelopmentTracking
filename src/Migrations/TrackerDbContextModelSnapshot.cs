@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204042023_AddTestBotJoinEvidence";
+    public override string LastMigrationId => "20261204095050_AddTestBotRegistrationRequests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -189,6 +189,58 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("GuildId", "BotId");
 
                 b.ToTable("TestBotJoinEvidence");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistrationRequest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("BotId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Decision")
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)");
+
+                b.Property<string>("GuildId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("Purpose")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<string>("RequesterId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset?>("ReviewedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ReviewerId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Decision", "CreatedAt");
+
+                b.HasIndex("RequesterId", "CreatedAt");
+
+                b.HasIndex("GuildId", "BotId", "RequesterId")
+                    .IsUnique()
+                    .HasFilter("\"Decision\" IS NULL");
+
+                b.ToTable("TestBotRegistrationRequests");
             });
 
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryAuditEntry", b =>

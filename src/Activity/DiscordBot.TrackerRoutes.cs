@@ -71,6 +71,7 @@ public sealed partial class DiscordBot
 		});
 
 		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
+		ActivityTestBotSelfService.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
 
 		this.WebApplication.MapGet("/api/admin/tracker/github-sync", async (
 			HttpContext context,
