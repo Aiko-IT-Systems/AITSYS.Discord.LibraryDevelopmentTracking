@@ -12,27 +12,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
-public class NotionTrackingListProvider : IAutocompleteProvider
-{
-	public Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)
-	{
-		IEnumerable<DiscordApplicationCommandAutocompleteChoice> options;
-
-		if (ctx.FocusedOption.Value is null || string.IsNullOrWhiteSpace(ctx.FocusedOption.Value.ToString()))
-		{
-			options = DiscordBot.Configuration.NotionConfig.ImplementationTrackingConfig.Select(x => new DiscordApplicationCommandAutocompleteChoice(x.Name, x.PageId)).Take(25);
-			return Task.FromResult(options.AsEnumerable());
-		}
-
-		var search = ctx.FocusedOption.Value.ToString()!.ToLowerInvariant();
-		options = DiscordBot.Configuration.NotionConfig.ImplementationTrackingConfig
-			.Where(x => x.Name.Contains(search, StringComparison.InvariantCultureIgnoreCase))
-			.Select(x => new DiscordApplicationCommandAutocompleteChoice(x.Name, x.PageId))
-			.Take(25);
-		return Task.FromResult(options);
-	}
-}
-
 public class FeatureTrackingListProvider : IAutocompleteProvider
 {
 	public async Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)

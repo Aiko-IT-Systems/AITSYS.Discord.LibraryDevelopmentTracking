@@ -25,7 +25,7 @@ public sealed partial class DiscordBot
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.Json(new { message = "Tracker attachments are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 
 			IFormFile? file;
@@ -74,7 +74,7 @@ public sealed partial class DiscordBot
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.Json(new { message = "Tracker attachments are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
@@ -95,7 +95,7 @@ public sealed partial class DiscordBot
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.Json(new { message = "Tracker attachments are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{

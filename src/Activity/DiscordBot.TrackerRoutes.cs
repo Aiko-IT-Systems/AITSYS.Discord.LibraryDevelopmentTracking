@@ -16,9 +16,6 @@ public sealed partial class DiscordBot
 {
 	private void MapActivityTrackerRoutes(Config config)
 	{
-		this.WebApplication.MapGet("/api/tracking/notions", (ActivityTrackingService tracking) =>
-			Results.Json(tracking.GetTrackedNotions()));
-
 		MapTrackerLifecycleRoutes(this.WebApplication);
 		ActivityEditPresenceRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeatures);
 
@@ -47,31 +44,6 @@ public sealed partial class DiscordBot
 				: Results.Json(await tracker.GetPendingWorkAsync(libraries, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken));
 		});
 
-		this.WebApplication.MapPost("/api/admin/tracker/import-notions", async (
-			HttpContext context,
-			ActivityAuthService auth,
-			NotionImportService importer,
-			ILogger<DiscordBot> logger,
-			CancellationToken cancellationToken) =>
-		{
-			if (!await CanManageNotionsAsync(context, auth))
-				return Results.Json(new { message = "Tracker migration is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
-
-			try
-			{
-				return Results.Json(await importer.ImportOnceAsync(cancellationToken), statusCode: StatusCodes.Status201Created);
-			}
-			catch (InvalidOperationException ex)
-			{
-				return Results.Conflict(new { message = ex.Message });
-			}
-			catch (Exception ex)
-			{
-				logger.LogWarning(ex, "Failed to import configured Notion trackers into PostgreSQL.");
-				return Results.Problem("The tracker import could not be completed. No partial import was committed.", statusCode: StatusCodes.Status502BadGateway);
-			}
-		});
-
 		this.WebApplication.MapPost("/api/admin/tracker/features", async (
 			HttpContext context,
 			CreateFeatureRequest payload,
@@ -80,7 +52,7 @@ public sealed partial class DiscordBot
 			ILogger<DiscordBot> logger,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.Json(new { message = "Feature creation is limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 
 			try
@@ -98,7 +70,7 @@ public sealed partial class DiscordBot
 			}
 		});
 
-		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageNotionsAsync);
+		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
 
 		this.WebApplication.MapGet("/api/admin/tracker/github-sync", async (
 			HttpContext context,
@@ -108,7 +80,7 @@ public sealed partial class DiscordBot
 			string? search,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -121,7 +93,7 @@ public sealed partial class DiscordBot
 			ActivitySystemHealth health,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			context.Response.Headers.CacheControl = "no-store";
@@ -132,7 +104,7 @@ public sealed partial class DiscordBot
 			HttpContext context,
 			ActivityAuthService auth,
 			TrackerService tracker,
-			CancellationToken cancellationToken) => !await CanManageNotionsAsync(context, auth)
+			CancellationToken cancellationToken) => !await CanManageTrackersAsync(context, auth)
 				? Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden)
 				: Results.Json(await tracker.GetFeatureVisibilityAsync(cancellationToken)));
 
@@ -145,7 +117,7 @@ public sealed partial class DiscordBot
 			ILogger<DiscordBot> logger,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
@@ -186,7 +158,7 @@ public sealed partial class DiscordBot
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
@@ -207,7 +179,7 @@ public sealed partial class DiscordBot
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden);
 			try
 			{
@@ -244,7 +216,7 @@ public sealed partial class DiscordBot
 		app.MapDelete("/api/admin/tracker/features/{featureId:guid}", async (
 			HttpContext context, Guid featureId, uint? revision, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
-			if (!await CanManageNotionsAsync(context, auth))
+			if (!await CanManageTrackersAsync(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 			if (revision is null or 0)
 				return Results.BadRequest(new { message = "Open a fresh confirmation before deleting this tracker." });

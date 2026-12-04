@@ -14,7 +14,17 @@ internal static class TrackerLifecycleHttpSmoke
 {
 	internal static async Task VerifyAsync(HttpClient client, TrackerDbContext db, MediaFixture mediaFixture, CancellationToken token)
 	{
-		var feature = new TrackedFeature { Key = "disabled-fixture", Title = "Disabled fixture", Description = "Keep this detail.", IsActive = false, IsPublic = true };
+		var importedId = Guid.NewGuid();
+		var feature = new TrackedFeature
+		{
+			Id = importedId,
+			Key = "disabled-fixture",
+			Title = "Disabled fixture",
+			Description = "Keep this detail.",
+			ExternalReference = importedId.ToString("D"),
+			IsActive = false,
+			IsPublic = true
+		};
 		var mediaKey = await mediaFixture.CreateFileAsync(token);
 		feature.References.Add(new() { Kind = FeatureReferenceKind.DocumentationPullRequest, Url = "https://github.com/TestOrg/TrackerLib/pull/42" });
 		feature.Media.Add(new() { StorageKey = mediaKey, ContentType = "image/png", Description = "Fixture" });
@@ -32,9 +42,12 @@ internal static class TrackerLifecycleHttpSmoke
 		const string list = "/api/tracking/features";
 
 		var adminList = await client.GetFromJsonAsync<JsonElement>(list, token);
-		Expect(adminList.EnumerateArray().Any(item => item.GetProperty("id").GetGuid() == feature.Id && !item.GetProperty("isActive").GetBoolean()),
-			"admin sees the disabled tracker in the picker");
+		Expect(adminList.EnumerateArray().Any(item => item.GetProperty("id").GetGuid() == importedId
+			&& item.GetProperty("customId").GetString() == $"feature-{importedId:N}" && !item.GetProperty("isActive").GetBoolean()),
+			"admin sees the migrated tracker with its original Activity ID");
 		var details = await client.GetFromJsonAsync<JsonElement>(path, token);
+		var bySlug = await client.GetFromJsonAsync<JsonElement>($"/api/tracking/features/{feature.Key}", token);
+		Expect(bySlug.GetProperty("id").GetGuid() == importedId, "migrated tracker resolves by its slug as well as its UUID");
 		Expect(details.GetProperty("description").GetString() == feature.Description
 			&& !details.GetProperty("isActive").GetBoolean()
 			&& details.GetProperty("publicPageUrl").ValueKind is JsonValueKind.Null

@@ -48,7 +48,6 @@ internal class Program
 
 					config.DesignMode.IsActive = true;
 					config.DiscordConfig.AllowLocalDev = true;
-					config.NotionConfig.NotionToken = "LOCAL_DESIGN_PREVIEW_NOTION_DISABLED";
 					config.TrackerConfig.GitHubToken = string.Empty;
 				}
 			}

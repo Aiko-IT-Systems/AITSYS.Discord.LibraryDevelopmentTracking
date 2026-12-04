@@ -1,14 +1,5 @@
 export type TrackerListItem = { id: string; name: string; customId: string; isActive: boolean };
 
-export type AminTracker = {
-	id: string;
-	name: string;
-	databaseId?: string | null;
-	dataSourceId: string;
-	enabled: boolean;
-	isTemplate: boolean;
-};
-
 export type FeatureVisibility = {
 	id: string;
 	revision?: number;

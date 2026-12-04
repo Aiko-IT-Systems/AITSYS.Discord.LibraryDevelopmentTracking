@@ -11,9 +11,6 @@ public class Config
 	[JsonProperty("discord_config")]
 	public DiscordConfig DiscordConfig { get; set; }
 
-	[JsonProperty("notion_config")]
-	public NotionConfig NotionConfig { get; set; }
-
 	[JsonProperty("tracker_config")]
 	public TrackerConfig TrackerConfig { get; set; } = new();
 
@@ -111,40 +108,4 @@ public class DiscordConfig
 
 	[JsonProperty("session_ttl_minutes")]
 	public int SessionTtlMinutes { get; set; }
-}
-
-public class NotionConfig
-{
-	[JsonProperty("notion_token")]
-	public string NotionToken { get; set; }
-
-	[JsonProperty("notion_api_version")]
-	public string NotionApiVersion { get; set; }
-
-	[JsonProperty("implementation_tracking_config")]
-	public List<ImplementationTrackingConfig> ImplementationTrackingConfig { get; set; } = [];
-
-	[JsonProperty("disabled_implementation_tracking_config")]
-	public List<ImplementationTrackingConfig> DisabledImplementationTrackingConfig { get; set; } = [];
-
-	[JsonProperty("notion_template_page_id")]
-	public string NotionTemplatePageId { get; set; }
-
-	[JsonProperty("notion_parent_page_id")]
-	public string NotionParentPageId { get; set; }
-}
-
-public class ImplementationTrackingConfig
-{
-	[JsonProperty("name")]
-	public string Name { get; set; }
-
-	[JsonProperty("page_id")]
-	public string PageId { get; set; }
-
-	[JsonProperty("database_id")]
-	public string DatabaseId { get; set; }
-
-	[JsonProperty("data_source_id")]
-	public string DataSourceId { get; set; }
 }

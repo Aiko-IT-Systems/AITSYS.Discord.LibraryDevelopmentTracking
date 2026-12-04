@@ -6,7 +6,6 @@ using System.Net;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
-using AITSYS.Discord.LibraryDevelopmentTracking.Rest;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
@@ -26,8 +25,6 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking;
 public sealed partial class DiscordBot
 {
 	internal static Config Configuration { get; private set; }
-
-	internal static NotionRestClient NotionRestClient { get; private set; }
 
 	internal DiscordClient DiscordClient { get; private set; }
 
@@ -50,7 +47,6 @@ public sealed partial class DiscordBot
 		this._designPreview = designPreview;
 		Configuration = config;
 		var proxy = useProxy ? new WebProxy("127.0.0.1", 8000) : null;
-		NotionRestClient = new NotionRestClient(Configuration.NotionConfig, proxy);
 		this.DiscordClient = new DiscordClient(new DiscordConfiguration()
 		{
 			Token = Configuration.DiscordConfig.DiscordToken,

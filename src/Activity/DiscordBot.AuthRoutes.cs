@@ -164,14 +164,14 @@ public sealed partial class DiscordBot
 			|| (request.Path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase)
 				&& HttpMethods.IsGet(request.Method));
 
-	private static async Task<bool> CanManageNotionsAsync(HttpContext context, ActivityAuthService auth)
-		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageNotionsAsync(session));
+	private static async Task<bool> CanManageTrackersAsync(HttpContext context, ActivityAuthService auth)
+		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageTrackersAsync(session));
 
 	private static Task<bool> CanViewDisabledTrackersAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request)
 			|| auth.IsDesignModeAdmin
 			|| context.Items[typeof(ActivitySession)] is ActivitySession { Type: "Admin" or "Employee" }
-			? CanManageNotionsAsync(context, auth)
+			? CanManageTrackersAsync(context, auth)
 			: Task.FromResult(false);
 
 	private static bool CanViewUnpublishedActivityFeatures(HttpContext context, ActivityAuthService auth)

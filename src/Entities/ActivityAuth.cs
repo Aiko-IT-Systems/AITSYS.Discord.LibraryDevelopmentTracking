@@ -338,19 +338,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		return await tracker.ResolveLibrariesAsync(mapping, roleIds, cancellationToken);
 	}
 
-	public async Task<bool> CanEditLibraryAsync(ActivitySession session, string libraryName)
-	{
-		if (this.IsDesignModeAdmin)
-			return true;
-
-		var user = await this._discordClient.GetUserAsync(session.UserId);
-		return user.IsStaff
-			|| session.UserId is 856780995629154305
-			|| (session.Type is "Library Developer"
-				&& session.Libraries?.Contains(libraryName, StringComparer.OrdinalIgnoreCase) is true);
-	}
-
-	public async Task<bool> CanManageNotionsAsync(ActivitySession session)
+	public async Task<bool> CanManageTrackersAsync(ActivitySession session)
 	{
 		if (this.IsDesignModeAdmin)
 			return true;

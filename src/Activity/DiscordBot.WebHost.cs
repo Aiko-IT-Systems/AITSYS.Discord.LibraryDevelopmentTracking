@@ -55,9 +55,7 @@ public sealed partial class DiscordBot
 		});
 		builder.WebHost.UseUrls($"http://0.0.0.0:{config.DiscordConfig.Port}");
 		builder.Services.AddSingleton(config);
-		builder.Services.AddSingleton(NotionRestClient);
 		builder.Services.AddMemoryCache();
-		builder.Services.AddHttpClient();
 		var publicApiGlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
 			PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path)
 				? RateLimitPartition.GetSlidingWindowLimiter("public-api-global", _ => new SlidingWindowRateLimiterOptions
@@ -118,15 +116,12 @@ public sealed partial class DiscordBot
 		builder.Services.AddHostedService(services => services.GetRequiredService<TrackerUpdates>());
 		builder.Services.AddScoped<TrackerService>();
 		builder.Services.AddScoped<TestBotRegistryService>();
-		builder.Services.AddScoped<NotionImportService>();
 		if (!this._designPreview)
 			builder.Services.AddHostedService<GitHubPullRequestPollingService>();
 		builder.Services.AddSingleton(new ActivityBootState(Guid.NewGuid().ToString("N")));
 		builder.Services.AddSingleton(this.DiscordClient);
 		builder.Services.AddSingleton<ActivitySessionStore>();
 		builder.Services.AddSingleton<ActivityAuthService>();
-		builder.Services.AddSingleton<ActivityTrackingService>();
-		builder.Services.AddSingleton<NotionManagementService>();
 		builder.Services.AddSingleton<ActivityShareService>();
 		builder.Services.AddSingleton(services => new ActivitySystemHealth(services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<ILogger<ActivitySystemHealth>>(), this.DiscordClient, this._designPreview));
 		builder.Services.AddHealthChecks();
@@ -333,7 +328,6 @@ public sealed partial class DiscordBot
 		this.MapActivityMediaRoutes();
 		this.MapActivityFeatureStateRoutes();
 		this.MapActivityImplementationRoutes();
-		this.MapActivityNotionRoutes();
 		this.MapActivityShareRoutes();
 		this.MapActivityLogoutRoute();
 
