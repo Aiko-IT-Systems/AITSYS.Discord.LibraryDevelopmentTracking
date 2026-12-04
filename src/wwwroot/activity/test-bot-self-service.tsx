@@ -11,7 +11,7 @@ const adminRequests = "/api/admin/tracker/test-bot-requests";
 
 type Guild = { id: string; name: string };
 type BotReference = { guildId: string; botId: string; botName?: string | null };
-type ManagedBot = BotReference & { purpose?: string | null; revision: number };
+type ManagedBot = BotReference & { purpose?: string | null; revision: number; presentIn?: Guild[] };
 type BotRequest = BotReference & { id: string; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
 type StaffRequest = BotRequest & { serverName: string; requesterId: string; purpose?: string | null; requesterName?: string | null };
 export type TestBotSelfServiceSnapshot = { guilds: Guild[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
@@ -21,6 +21,22 @@ const postJson = (body: object): RequestInit => ({
 	headers: { "Content-Type": "application/json" },
 	body: JSON.stringify(body),
 });
+
+function RegistrationServerPicker({ guilds, value, disabled, onChange }: {
+	guilds: Guild[];
+	value: string;
+	disabled: boolean;
+	onChange: (guildId: string) => void;
+}) {
+	const label = "Server to register in";
+	return <div className="mana-field" data-disabled={disabled || undefined}>
+		<div aria-hidden="true" className="mana-field-label-container">
+			<Text className="mana-field-label" variant="text-sm/medium">{label}</Text>
+		</div>
+		<Select<string> label={label} fullWidth value={value} onChange={onChange}
+			options={guilds.map((entry) => ({ value: entry.id, label: entry.name }))} disabled={disabled} />
+	</div>;
+}
 
 export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchActivityJson, onError, initialGuildId }: {
 	snapshot: TestBotSelfServiceSnapshot | null;
@@ -36,17 +52,23 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [editing, setEditing] = useState<{ bot: ManagedBot; purpose: string } | null>(null);
+	const [addingServer, setAddingServer] = useState<{ bot: ManagedBot; guildId: string; note: string } | null>(null);
+	const requestTargets = (bot: ManagedBot) => snapshot?.guilds.filter((server) =>
+		!snapshot.registered?.some((entry) => entry.botId === bot.botId && entry.guildId === server.id)
+		&& !snapshot.requests.some((request) => request.botId === bot.botId && request.guildId === server.id && request.decision === null)) ?? [];
+	const availableTargets = addingServer ? requestTargets(addingServer.bot) : [];
 	const guildName = (id: string) => snapshot?.guilds.find((entry) => entry.id === id)?.name ?? id;
 	const selectedGuild = snapshot?.guilds.some((entry) => entry.id === guild) ? guild : snapshot?.guilds[0]?.id ?? "";
 
-	async function submit(action: "request" | "claim", target: BotReference) {
+	async function submit(action: "request" | "claim", target: BotReference, requestNote?: string, fromBotCard = false) {
 		if (busy) return;
 		setBusy(true);
 		setNotice("");
 		try {
-			await fetchActivityJson(testBotSelfService, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: action === "request" ? purpose : undefined }));
+			await fetchActivityJson(testBotSelfService, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
 			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for staff review.");
-			if (action === "request") {
+			if (fromBotCard) setAddingServer(null);
+			else if (action === "request") {
 				setBotId("");
 				setPurpose("");
 			}
@@ -111,12 +133,10 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<Card padding={16}>
 					<form className="form-stack" onSubmit={(event) => {
 						event.preventDefault();
-						if (selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() });
+						if (selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
 					}}>
 						<Text variant="heading-lg/semibold" tag="h2">Request a registration</Text>
-						<Text variant="text-sm/normal" color="text-secondary">Staff review requests. This doesn’t install the bot or change Discord.</Text>
-						<Select<string> label="Server" fullWidth value={selectedGuild} onChange={setGuild}
-							options={snapshot.guilds.map((entry) => ({ value: entry.id, label: entry.name }))} disabled={busy} />
+						<RegistrationServerPicker guilds={snapshot.guilds} value={selectedGuild} onChange={setGuild} disabled={busy} />
 						<TextInput label="Application ID" value={botId} onChange={setBotId} required maxLength={20} disabled={busy} />
 						<TextInput label="What are you testing? (optional)" value={purpose} onChange={setPurpose} maxLength={500} disabled={busy} />
 						<div><Button type="submit" text="Send request" variant="primary" loading={busy} disabled={busy || !selectedGuild || !validId(botId.trim())} /></div>
@@ -127,11 +147,19 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 						<Text variant="heading-lg/semibold" tag="h2">Your registered bots</Text>
 						{snapshot.registered.map((bot) => <div className="test-bot-list-tools" key={bot.guildId + ":" + bot.botId}>
 							<div>
-								<Text variant="text-sm/semibold">{bot.botName ?? "Bot " + bot.botId} · {guildName(bot.guildId)}</Text>
+								<Text variant="text-sm/semibold">{bot.botName ?? "Bot " + bot.botId}</Text>
+								<Text variant="text-sm/normal" color="text-secondary">Registered in {guildName(bot.guildId)}</Text>
+								{!!bot.presentIn?.length && <Text variant="text-sm/normal" color="text-secondary">
+									Present in {bot.presentIn.map((server) => server.name).join(", ")}
+								</Text>}
 								{bot.purpose && <Text variant="text-sm/normal" color="text-secondary" className="test-bot-request-note">{bot.purpose}</Text>}
 							</div>
-							<Button text="Edit details" size="sm" variant="secondary" disabled={busy}
-								onClick={() => setEditing({ bot, purpose: bot.purpose ?? "" })} />
+							<div className="test-bot-counts">
+								<Button text="Edit details" size="sm" variant="secondary" disabled={busy}
+									onClick={() => setEditing({ bot, purpose: bot.purpose ?? "" })} />
+								{requestTargets(bot).length > 0 && <Button text="Request another server" size="sm" variant="secondary" disabled={busy}
+									onClick={() => setAddingServer({ bot, guildId: requestTargets(bot)[0].id, note: "" })} />}
+							</div>
 						</div>)}
 					</div>
 				</Card>}
@@ -144,6 +172,23 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 					</div>
 				</Card>}
 			</div>
+			<Modal open={addingServer !== null} onClose={() => { if (!busy) setAddingServer(null); }} dismissable={!busy} size="md">
+				<ModalHeader title="Request another server" subtitle={addingServer?.bot.botName ?? addingServer?.bot.botId} />
+				<ModalBody>
+					{addingServer && <div className="form-stack">
+						<Text variant="text-sm/normal">Staff will review this request without changing your existing registration.</Text>
+						<RegistrationServerPicker guilds={availableTargets} value={addingServer.guildId}
+							onChange={(guildId) => setAddingServer({ ...addingServer, guildId })} disabled={busy || !availableTargets.length} />
+						<TextInput label="What are you testing? (optional)" value={addingServer.note} maxLength={500}
+							disabled={busy} onChange={(note) => setAddingServer({ ...addingServer, note })} />
+					</div>}
+				</ModalBody>
+				<ModalActionBar actions={[
+					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setAddingServer(null) },
+					{ text: "Send request", variant: "primary", disabled: busy || !availableTargets.some((server) => server.id === addingServer?.guildId),
+						loading: busy, onClick: () => { if (addingServer) void submit("request", { guildId: addingServer.guildId, botId: addingServer.bot.botId }, addingServer.note, true); } },
+				]} />
+			</Modal>
 			<Modal open={editing !== null} onClose={() => { if (!busy) setEditing(null); }} dismissable={!busy} size="md">
 				<ModalHeader title="Edit test bot details" subtitle={editing?.bot.botName ?? editing?.bot.botId} />
 				<ModalBody>
@@ -237,7 +282,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 				<ModalBody>
 					{review && <div className="form-stack">
 						<Text variant="text-sm/normal">Bot {review.request.botId} · requester {review.request.requesterId}</Text>
-						<Text variant="text-sm/normal">{review.decision === "approved" ? "Register this bot with the requester as maintainer. The bot must already be in the server." : "Close this request without changing the registry."}</Text>
+						<Text variant="text-sm/normal">{review.decision === "approved" ? "Register this bot in the requested server with the requester as maintainer. The bot must already be there. Any existing registration in another server stays unchanged." : "Close this request without changing the registry."}</Text>
 						{reviewError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{reviewError}</Text>}
 					</div>}
 				</ModalBody>
