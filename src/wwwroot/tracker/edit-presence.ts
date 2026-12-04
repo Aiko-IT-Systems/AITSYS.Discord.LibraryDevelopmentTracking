@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import type { ViewerIdentity } from "./auth";
+import type { ViewerIdentity } from "../activity/session";
+import { useState, useRef, useEffect } from "react";
 
 export type PresenceEditor = Pick<ViewerIdentity, "id" | "username" | "displayName" | "avatarHash">;
+
 type BusyEditors = Record<string, PresenceEditor>;
+
 type Claim = { state: "acquired" | "busy" | "missing" | "unavailable"; editor?: PresenceEditor | null };
+
 type ActivityFetcher = <T>(input: RequestInfo | URL, init?: RequestInit) => Promise<T>;
 
 const empty: BusyEditors = {};

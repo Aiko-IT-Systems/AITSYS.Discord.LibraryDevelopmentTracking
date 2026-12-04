@@ -1,212 +1,45 @@
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
-import { Button, Card, Checkbox, Chip, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Select, Switch, TagGroup, Text, TextInput } from "@discord/mana";
-import { ActionTooltipButton } from "./action-tooltip-button";
-import { describeActivityError } from "./auth";
-import { ViewerAvatar } from "./functions";
-import { BotImportIcon, EditIcon, RefreshIcon } from "./icons";
-
-type RegistryOption = { id: string; name: string };
-type RegistryMember = { id: string; username: string; displayName?: string | null; avatarHash?: string | null; isBot: boolean };
-type MemberDirectory = { members: RegistryMember[]; available: boolean; botGuilds?: Record<string, string[]> };
-type RegistryBot = {
-	botId: string;
-	registrationGuildId?: string;
-	maintainerIds: string[];
-	purpose: string | null;
-	libraryId: string | null;
-	updatedAt: string;
-	retiredAt: string | null;
-	lastSeenAt: string | null;
-	revision: number;
-};
-type JoinHint = { botId: string; installerId: string; joinedAt: string };
-type RosterPreview = { guildId: string; bots: RegistryMember[] };
-type RosterImport = { added: number; skipped: number };
-type RegistrySnapshot = {
-	guilds: RegistryOption[];
-	libraries: RegistryOption[];
-	bots: RegistryBot[];
-	people?: RegistryMember[];
-	suggestions?: JoinHint[];
-	recentInstallerHints?: JoinHint[];
-	importAvailable?: boolean;
-	botGuilds?: Record<string, string[]>;
-};
-type Draft = {
-	botId: string;
-	maintainers: string[];
-	purpose: string;
-	libraryId: string;
-	revision: number | null;
-};
-type Confirmation = { draft: Draft; action: "save" | "retire" | "restore" };
-type ActivityFetch = <T>(input: RequestInfo | URL, init?: RequestInit) => Promise<T>;
-
-const endpoint = "/api/admin/tracker/test-bots";
-const emptyDraft: Draft = { botId: "", maintainers: [], purpose: "", libraryId: "", revision: null };
-const emptyPeople: RegistryMember[] = [];
-const emptyIds: string[] = [];
-const toDraft = (bot: RegistryBot): Draft => ({
-	botId: bot.botId,
-	maintainers: bot.maintainerIds,
-	purpose: bot.purpose ?? "",
-	libraryId: bot.libraryId ?? "",
-	revision: bot.revision,
-});
-const memberName = (member: RegistryMember) => member.displayName?.trim() || member.username;
-const parseIds = (input: string) => [...new Set(input.trim().split(/[\s,]+/).filter(Boolean))];
-const validId = (id: string) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
-
-type PickerOption = { value: string; label: string };
-
-function RegistrySearchPicker({ label, selected, selectedLabel, placeholder, disabled = false, findOptions, onChange }: {
-	label: string;
-	selected: string;
-	selectedLabel: string;
-	placeholder: string;
-	disabled?: boolean;
-	findOptions: (term: string) => PickerOption[];
-	onChange: (id: string) => void;
-}) {
-	// Keep the input and filtering on the same query so async options never write to the field.
-	const [query, setQuery] = useState<string | null>(null);
-	const [highlightedId, setHighlightedId] = useState<string | null>(null);
-	const listboxId = useId();
-	const listRef = useRef<HTMLUListElement>(null);
-	const open = query !== null && !disabled;
-	const options = open ? findOptions(query.trim().toLowerCase()) : [];
-	const activeOption = options.find((option) => option.value === highlightedId) ?? options[0];
-	const getOptionId = (id: string) => listboxId + "-" + id;
-
-	useEffect(() => {
-		const list = listRef.current;
-		if (!list || !highlightedId || activeOption?.value !== highlightedId) return;
-		const option = document.getElementById(listboxId + "-" + highlightedId);
-		if (!option) return;
-		const bounds = option.getBoundingClientRect();
-		const viewport = list.getBoundingClientRect();
-		if (bounds.top < viewport.top) list.scrollTop += bounds.top - viewport.top;
-		else if (bounds.bottom > viewport.bottom) list.scrollTop += bounds.bottom - viewport.bottom;
-	}, [activeOption?.value, highlightedId, listboxId]);
-
-	function startSearch() {
-		setQuery((current) => current ?? "");
-	}
-
-	function closeSearch() {
-		setQuery(null);
-		setHighlightedId(null);
-	}
-
-	function select(id: string) {
-		closeSearch();
-		onChange(id);
-	}
-
-	return (
-		<div className="test-bot-picker">
-			<TextInput aria-label={label} role="combobox" aria-autocomplete="list" aria-expanded={open}
-				aria-controls={open ? listboxId : undefined}
-				aria-activedescendant={open && activeOption ? getOptionId(activeOption.value) : undefined}
-				autoComplete="off" disabled={disabled} fullWidth value={query ?? selectedLabel}
-				placeholder={placeholder}
-				onFocus={startSearch} onClick={startSearch} onBlur={closeSearch}
-				onChange={(value) => {
-					if (listRef.current) listRef.current.scrollTop = 0;
-					setQuery(value);
-					setHighlightedId(null);
-				}}
-				onKeyDown={(event) => {
-					if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-					if (event.key === "Escape" && open) {
-						event.preventDefault();
-						event.stopPropagation();
-						closeSearch();
-					} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-						event.preventDefault();
-						if (!open) startSearch();
-						else if (options.length) {
-							const index = options.findIndex((option) => option.value === activeOption?.value);
-							const next = (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-							setHighlightedId(options[next].value);
-						}
-					} else if (event.key === "Enter" && open && activeOption) {
-						event.preventDefault();
-						select(activeOption.value);
-					}
-				}} />
-			{open && <ul id={listboxId} ref={listRef} role="listbox" aria-label={label}
-				className="mana-combobox-popout test-bot-picker-options"
-				onMouseDown={(event) => { if ((event.target as Element).closest('[role="option"]')) event.preventDefault(); }}>
-				{options.length ? options.map((option) => (
-					<li key={option.value} id={getOptionId(option.value)} role="option"
-						aria-selected={option.value === selected} className="mana-combobox-option"
-						data-active={option.value === activeOption?.value ? "" : undefined}
-						onClick={() => select(option.value)}>
-						<span className="test-bot-option-label">{option.label}</span>
-					</li>
-				)) : <li role="presentation" className="mana-combobox-empty">No matches</li>}
-			</ul>}
-		</div>
-	);
-}
-
-function MemberPicker({ label, members, selected = "", excluded = emptyIds, disabled = false, onChange }: {
-	label: string;
-	members: RegistryMember[];
-	selected?: string;
-	excluded?: string[];
-	disabled?: boolean;
-	onChange: (id: string) => void;
-}) {
-	const selectedPerson = selected ? members.find((person) => person.id === selected) : undefined;
-	const selectedLabel = selectedPerson ? memberName(selectedPerson) : selected;
-	function findMembers(term: string) {
-		const excludedIds = new Set(excluded);
-		const results: PickerOption[] = [];
-		for (const person of members) {
-			if (excludedIds.has(person.id)) continue;
-			const name = memberName(person);
-			const username = person.username && name !== person.username ? " (@" + person.username + ")" : "";
-			const named = name + username;
-			const matchesName = named.toLowerCase().includes(term);
-			const matchesId = !!term && person.id.includes(term);
-			if (matchesName || matchesId)
-				results.push({ value: person.id, label: matchesId && !matchesName ? named + " · " + person.id : named });
-			if (results.length >= 30) break;
-		}
-		return results;
-	}
-
-	return <RegistrySearchPicker label={label} selected={selected} selectedLabel={selectedLabel} disabled={disabled}
-		placeholder={disabled ? "10 maintainers selected" : "Search by name, username or ID"}
-		findOptions={findMembers} onChange={onChange} />;
-}
-
-function LibraryPicker({ libraries, selected, onChange }: {
-	libraries: RegistryOption[];
-	selected: string;
-	onChange: (id: string) => void;
-}) {
-	const selectedLibrary = libraries.find((library) => library.id === selected);
-	const unavailableLabel = "Unavailable library (keep link)";
-	const emptyOption = { value: "", label: "No library" };
-	const options = [emptyOption, ...libraries.map(({ id, name }) => ({ value: id, label: name }))];
-	if (selected && !selectedLibrary) options.push({ value: selected, label: unavailableLabel });
-
-	return (
-		<div className="test-bot-picker">
-			<Text variant="text-sm/medium" tag="span">Library (optional)</Text>
-			<RegistrySearchPicker label="Library (optional)" selected={selected}
-				selectedLabel={selectedLibrary?.name ?? (selected ? unavailableLabel : "")}
-				placeholder="Search libraries" onChange={onChange}
-				findOptions={(term) => options.filter((option) => option.label.toLowerCase().includes(term))} />
-		</div>
-	);
-}
+import { useState, useId, useRef, useEffectEvent, useEffect, useMemo } from "react";
+import {
+	type RegistrySnapshot,
+	type Draft,
+	type Confirmation,
+	type MemberDirectory,
+	type RosterPreview,
+	endpoint,
+	emptyPeople,
+	type RosterImport,
+	type RegistryBot,
+	memberName,
+	validId,
+	emptyDraft,
+	toDraft,
+	parseIds,
+} from "./model";
+import type { ActivityJsonFetcher } from "../../activity/request-types";
+import { describeActivityError } from "../../activity/http";
+import { ViewerAvatar } from "../../activity/viewer-avatar";
+import {
+	Text,
+	Select,
+	SearchBar,
+	Button,
+	Card,
+	Switch,
+	Chip,
+	Modal,
+	ModalHeader,
+	ModalBody,
+	ModalActionBar,
+	TextInput,
+	TagGroup,
+	Checkbox,
+} from "@discord/mana";
+import { ActionTooltipButton } from "../../action-tooltip-button";
+import { RefreshIcon, BotImportIcon, EditIcon } from "../../icons";
+import { MemberPicker, LibraryPicker } from "./pickers";
 
 export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: {
-	fetchActivityJson: ActivityFetch;
+	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 	onSuccess?: (message: string) => void;
 }) {

@@ -1,8 +1,31 @@
-import { useRef, useState } from "react";
-import { Button, Card, Chip, IconButton, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Switch, Text, TextInput, TrashIcon } from "@discord/mana";
-import { ActionTooltipButton } from "./action-tooltip-button";
-import { describeActivityError, HttpError, openActivityLink } from "./auth";
-import { EditIcon, getLanguageIcon, GitHubIcon, LibraryArchiveIcon, LibraryRestoreIcon, LibraryUsageIcon, RefreshIcon } from "./icons";
+import { useState, useRef } from "react";
+import { HttpError, describeActivityError } from "../activity/http";
+import { ActionTooltipButton } from "../action-tooltip-button";
+import {
+	EditIcon,
+	LibraryArchiveIcon,
+	LibraryRestoreIcon,
+	RefreshIcon,
+	getLanguageIcon,
+	GitHubIcon,
+	LibraryUsageIcon,
+} from "../icons";
+import {
+	TrashIcon,
+	Text,
+	SearchBar,
+	IconButton,
+	Button,
+	Switch,
+	Card,
+	Chip,
+	TextInput,
+	Modal,
+	ModalHeader,
+	ModalBody,
+	ModalActionBar,
+} from "@discord/mana";
+import { openActivityLink } from "../activity/discord-actions";
 
 type Library = {
 	id: string;
@@ -25,12 +48,16 @@ const statusLabels = {
 };
 
 export type LibraryCatalog = { libraries: Library[]; truncated: boolean };
+
 export type LibraryUsage = {
 	library: Library;
 	trackers: { id: string; title: string; isActive: boolean; status: keyof typeof statusLabels }[];
 };
+
 export type LibraryCreateRequest = { name: string; repositoryUrl: string };
+
 export type LibraryMetadataRequest = { name: string; repositoryUrl: string | null; language: string; expectedVersion: number };
+
 export type LibraryChangeRequest = {
 	expectedVersion: number;
 	expectedTrackedFeatureCount: number;
@@ -46,7 +73,9 @@ function repositoryLink(value: string | null) {
 }
 
 type LibraryAction = "archive" | "restore" | "delete";
+
 const libraryActionLabel = { archive: "Archive", restore: "Restore", delete: "Delete" };
+
 const libraryActionSuccess = {
 	archive: "was archived. Its history was kept.",
 	restore: "was restored to tracking.",

@@ -1,8 +1,5 @@
-import {
-	Common,
-	DiscordSDK,
-	type MediaViewerItem,
-} from "@discord/embedded-app-sdk";
+import { DiscordSDK, Common } from "@discord/embedded-app-sdk";
+import { fetchJson, HttpError } from "./http";
 
 /**
  * Client-side Discord Activity authentication and session helpers.
@@ -14,20 +11,24 @@ import {
 const OAUTH_SCOPES = ["identify", "guilds"] as const;
 
 let cachedDiscordSdk: DiscordSDK | null = null;
+
 let cachedAuthConfig: Promise<AuthConfigResponse> | null = null;
+
 type AuthProgress = (message: string, value: number) => void;
+
 const activityAuthProgressListeners = new Set<AuthProgress>();
+
 let pendingActivitySession: ReturnType<typeof establishActivitySession> | null = null;
+
+export const activityMediaAttachmentCache = new Map<
+	string,
+	{ url: string; expiresAtMs: number }
+>();
 
 let cachedAccessToken: {
 	accessToken: string;
 	expiresAtMs: number;
 } | null = null;
-
-const activityMediaAttachmentCache = new Map<
-	string,
-	{ url: string; expiresAtMs: number }
->();
 
 /**
  * Runtime config returned by the backend before the embedded auth flow starts.
@@ -87,45 +88,6 @@ type AccessTokenResponse = {
 	accessToken: string;
 	expiresAt: string;
 };
-
-type ActivityMediaViewerUploadResponse = {
-	url: string;
-};
-
-export function describeActivityError(cause: unknown, fallback = "The Activity did not provide an error message."): string {
-	if (typeof cause === "string")
-		return cause.trim() === "[object Object]" ? fallback : cause.trim().slice(0, 400) || fallback;
-
-	if (typeof cause === "object" && cause !== null) {
-		const value = cause as { message?: unknown; code?: unknown; data?: unknown };
-		const nested = typeof value.data === "object" && value.data !== null
-			? value.data as { message?: unknown; code?: unknown }
-			: null;
-		const message = [value.message, nested?.message].find((item): item is string =>
-			typeof item === "string" && item.trim() !== "" && item.trim() !== "[object Object]");
-		const code = [value.code, nested?.code].find((item) =>
-			(typeof item === "number" && Number.isFinite(item)) || (typeof item === "string" && /^[A-Z0-9_-]{1,32}$/i.test(item)));
-		if (message)
-			return message.trim().slice(0, 400);
-		if (code !== undefined)
-			return `${fallback} (Code ${code}.)`;
-	}
-
-	return fallback;
-}
-
-/**
- * Small HTTP error wrapper used so callers can branch on status codes cleanly.
- */
-export class HttpError extends Error {
-	public readonly status: number;
-
-	public constructor(status: number, message: string) {
-		super(message);
-		this.name = "HttpError";
-		this.status = status;
-	}
-}
 
 /**
  * Fetches and caches Activity bootstrap configuration for this Activity frame.
@@ -263,194 +225,6 @@ async function establishActivitySession(onProgress: AuthProgress) {
 }
 
 /**
- * Opens an external link through Discord when embedded, or in a new browser
- * tab during local development.
- */
-export async function openActivityLink(url: string) {
-	const config = await getAuthConfig();
-	if (!shouldUseDiscordSdk(config)) {
-		window.open(url, "_blank", "noopener,noreferrer");
-		return;
-	}
-
-	const discordSdk = await getDiscordSdk(config.appId);
-	await discordSdk.commands.openExternalLink({ url });
-}
-
-/** Opens Activity media in Discord's native lightbox, with a direct-link fallback outside Discord. */
-export async function openActivityMediaViewer(
-	items: MediaViewerItem[],
-	startingIndex: number,
-) {
-	const selectedItem = items[startingIndex];
-	if (!selectedItem) return { opened: false };
-
-	const config = await getAuthConfig();
-	if (!shouldUseDiscordSdk(config)) {
-		window.open(selectedItem.url, "_blank", "noopener,noreferrer");
-		return { opened: false };
-	}
-
-	const discordSdk = await getDiscordSdk(config.appId);
-	let result: { opened: boolean };
-	try {
-		result = await discordSdk.commands.openMediaViewer({
-			items,
-			starting_index: startingIndex,
-		});
-	} catch {
-		result = { opened: false };
-	}
-
-	if (!result.opened)
-		await discordSdk.commands.openExternalLink({ url: selectedItem.url });
-	return result;
-}
-
-/** Uploads one stored tracker item with the current Activity user's token, then opens its Discord CDN URL. */
-export async function openTrackedMediaInViewer(
-	featureId: string,
-	mediaId: string,
-	item: MediaViewerItem,
-) {
-	const config = await getAuthConfig();
-	if (config.localDevActive || !shouldUseDiscordSdk(config))
-		return openActivityMediaViewer([item], 0);
-
-	const cacheKey = `${featureId}/${mediaId}`;
-	let attachment = activityMediaAttachmentCache.get(cacheKey);
-	if (!attachment || attachment.expiresAtMs <= Date.now() + 30_000) {
-		const response = await fetchJson<ActivityMediaViewerUploadResponse>(
-			`/api/tracking/features/${encodeURIComponent(featureId)}/media/${encodeURIComponent(mediaId)}/discord-attachment`,
-			{ method: "POST" },
-		);
-		const expiresAtMs = getDiscordAttachmentExpiry(response.url);
-		attachment = { url: response.url, expiresAtMs };
-		if (expiresAtMs > Date.now() + 30_000) {
-			for (const [key, value] of activityMediaAttachmentCache)
-				if (value.expiresAtMs <= Date.now()) activityMediaAttachmentCache.delete(key);
-			if (activityMediaAttachmentCache.size >= 64)
-				activityMediaAttachmentCache.delete(activityMediaAttachmentCache.keys().next().value!);
-			activityMediaAttachmentCache.set(cacheKey, attachment);
-		}
-	}
-
-	return openActivityMediaViewer([{ ...item, url: attachment.url }], 0);
-}
-
-function getDiscordAttachmentExpiry(url: string) {
-	try {
-		const expires = new URL(url).searchParams.get("ex");
-		return expires ? Number.parseInt(expires, 16) * 1000 : 0;
-	} catch {
-		return 0;
-	}
-}
-
-/** Opens Discord's anchored profile popout when the Activity SDK is available. */
-export async function openActivityUserPopout(
-	userId: string,
-	x: number,
-	y: number,
-) {
-	const config = await getAuthConfig();
-	if (!shouldUseDiscordSdk(config)) return;
-	const discordSdk = await getDiscordSdk(config.appId);
-	return discordSdk.commands.openUserPopout({ user_id: userId, x, y });
-}
-
-/** Opens Discord's native share-moment dialog for an uploaded Activity image. */
-export async function openActivityShareMoment(mediaUrl: string) {
-	const config = await getAuthConfig();
-	if (!shouldUseDiscordSdk(config)) {
-		throw new Error(
-			"Chart sharing is only available inside the Discord Activity.",
-		);
-	}
-
-	const discordSdk = await getDiscordSdk(config.appId);
-	await discordSdk.commands.openShareMomentDialog({ mediaUrl });
-}
-
-/** Opens Discord's native share dialog with a direct PNG attachment and text. */
-export async function openActivityShareContent(
-	imageDataUrl: string,
-	filename: string,
-	content: string,
-) {
-	const config = await getAuthConfig();
-	if (!shouldUseDiscordSdk(config)) {
-		throw new Error(
-			"Chart sharing is only available inside the Discord Activity.",
-		);
-	}
-
-	const discordSdk = await getDiscordSdk(config.appId);
-	return discordSdk.commands.shareContent({
-		content,
-		attachments: [
-			{
-				data: imageDataUrl,
-				filename,
-				content_type: "image/png",
-			},
-		],
-	});
-}
-
-/**
- * Opens Discord's native Activity-link dialog. The custom ID is deliberately
- * stable so recipients launch straight into the same configured tracker.
- */
-export async function shareActivityLink(customId: string, message: string) {
-	const config = await getAuthConfig();
-	if (!shouldUseDiscordSdk(config)) {
-		throw new Error("Activity links can only be shared inside Discord.");
-	}
-
-	const discordSdk = await getDiscordSdk(config.appId);
-	return discordSdk.commands.shareLink({
-		message,
-		custom_id: customId,
-	});
-}
-
-/**
- * Sets the activity presence for the Discord client.
- * @param activity The activity object containing presence information.
- */
-export async function setActivityPresence(activity: {
-	activity: {
-		type: number;
-		name?: string;
-		applicationId?: string;
-		details?: string;
-		state?: string;
-		assets?: {
-			large_image?: string;
-			large_text?: string;
-			small_image?: string;
-			small_text?: string;
-		};
-		emoji?: {
-			name?: string;
-			id?: string;
-		};
-	};
-}) {
-	return;
-	const config = await getAuthConfig();
-	if (config.localDevActive || !config.activityRequired) {
-		throw new Error(
-			"Activity presence can only be set inside the Discord Activity.",
-		);
-	}
-
-	const discordSdk = await getDiscordSdk(config.appId);
-	await discordSdk.commands.setActivity(activity);
-}
-
-/**
  * Reads a custom Activity link identifier from the Discord SDK, with a query
  * string fallback for local routing and Discord client compatibility.
  */
@@ -463,57 +237,6 @@ export async function getIncomingCustomId(config?: AuthConfigResponse) {
 
 	const discordSdk = await getDiscordSdk(resolvedConfig.appId);
 	return discordSdk.customId || fromQuery;
-}
-
-/**
- * Fetches JSON with session cookies and normalized error messages.
- */
-export async function fetchJson<T>(
-	input: RequestInfo | URL,
-	init?: RequestInit,
-) {
-	const response = await fetch(input, {
-		credentials: "include",
-		...init,
-	});
-	if (!response.ok) {
-		let message = `${response.status} ${response.statusText}`;
-
-		try {
-			const payload = (await response.json()) as {
-				message?: string;
-				title?: string;
-				detail?: string;
-				errors?: Record<string, string[]>;
-			};
-			if (payload?.message) {
-				message = payload.message;
-			} else if (payload?.detail) {
-				message = payload.detail;
-			} else if (payload?.title) {
-				message = payload.title;
-			} else if (payload?.errors) {
-				const validationMessage = Object.entries(payload.errors)
-					.flatMap(([key, values]) =>
-						values.map((value) => `${key}: ${value}`),
-					)
-					.join(" | ");
-				if (validationMessage) {
-					message = validationMessage;
-				}
-			}
-		} catch {
-			// The response did not contain a JSON problem payload.
-		}
-
-		throw new HttpError(response.status, message);
-	}
-
-	if (response.status === 204) {
-		return undefined as T;
-	}
-
-	return response.json() as Promise<T>;
 }
 
 function buildSessionUrl() {
@@ -536,7 +259,7 @@ function buildSessionUrl() {
 	return `${url.pathname}${url.search}`;
 }
 
-async function getDiscordSdk(appId: string) {
+export async function getDiscordSdk(appId: string) {
 	if (!cachedDiscordSdk) {
 		cachedDiscordSdk = new DiscordSDK(appId);
 	}
@@ -545,7 +268,7 @@ async function getDiscordSdk(appId: string) {
 	return cachedDiscordSdk;
 }
 
-function shouldUseDiscordSdk(config: AuthConfigResponse) {
+export function shouldUseDiscordSdk(config: AuthConfigResponse) {
 	return (
 		config.activityRequired ||
 		(config.localDevActive && isEmbeddedLocalPreview())
