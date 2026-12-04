@@ -112,7 +112,7 @@ function ActivityFeedbackDialog({ title, message, isError, onAcknowledge }: {
 			<ModalHeader title={title} />
 			{message && (
 				<ModalBody>
-					<Text variant="text-md/normal" color="red" tag="p" selectable style={{ overflowWrap: "anywhere" }}>{message}</Text>
+					<Text variant="text-md/normal" color={isError ? "text-feedback-critical" : undefined} tag="p" selectable style={{ overflowWrap: "anywhere" }}>{message}</Text>
 				</ModalBody>
 			)}
 			<ModalActionBar actions={[{ text: "Okay", variant: "secondary", autoFocus: true, onClick: onAcknowledge }]} />
@@ -632,7 +632,6 @@ function App() {
 		<div className="activity-shell" ref={activityShellRef}>
 			{!session ? (
 				<Card
-					type={`${authFailed ? "warning" : "primary"}`}
 					className="auth-card"
 					padding={16}
 				>
@@ -652,13 +651,10 @@ function App() {
 						aria-label="Activity authentication"
 					/>
 					{authDetail && (
-						<Card
-							type="danger"
-							className="auth-card-error"
-							padding={8}
-						>
-							<Text variant="text-sm/normal">{authDetail}</Text>
-						</Card>
+						<Text variant="text-sm/normal" color={authFailed ? "text-feedback-critical" : undefined}
+							tag="p" role={authFailed ? "alert" : undefined} className="auth-card-detail" selectable>
+							{authDetail}
+						</Text>
 					)}
 				</Card>
 			) : (

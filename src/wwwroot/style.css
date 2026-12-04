@@ -1101,8 +1101,9 @@ button {
 	gap: 12px;
 }
 
-.auth-card-error {
-	border-color: rgba(242, 63, 66, .5);
+.auth-card-detail {
+	margin: 0;
+	overflow-wrap: anywhere;
 }
 
 .form-stack {

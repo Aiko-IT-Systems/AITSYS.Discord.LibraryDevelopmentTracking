@@ -841,7 +841,7 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 						This deletes the tracker, its references and attachments, and all its library implementation records, PRs, releases, and history. The libraries themselves stay. This cannot be undone.
 					</Text>
 					{featureDeleteError && (
-						<Text variant="text-sm/medium" color="red" tag="p" role="alert" className="activity-dialog-error">{featureDeleteError}</Text>
+						<Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{featureDeleteError}</Text>
 					)}
 				</ModalBody>
 				<ModalActionBar actions={[
