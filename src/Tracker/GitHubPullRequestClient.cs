@@ -32,7 +32,7 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 		if (this._token is null)
 		{
 			this._logger.LogWarning("GitHub PR polling is disabled because no GitHub token is configured.");
-			return new(null, DateTimeOffset.UtcNow, null);
+			return new(null, DateTimeOffset.UtcNow, null, Outcome: GitHubSyncOutcome.TokenMissing);
 		}
 
 		cancellationToken.ThrowIfCancellationRequested();
@@ -58,17 +58,17 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 		catch (RateLimitExceededException ex)
 		{
 			this._logger.LogWarning("GitHub rate limit reached while polling PR {Repository}/{Number}: {Message}.", trackedPullRequest.RepositoryName, trackedPullRequest.Number, ex.Message);
-			return new(null, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5));
+			return new(null, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5), Outcome: GitHubSyncOutcome.RateLimited);
 		}
 		catch (NotFoundException ex)
 		{
 			this._logger.LogWarning("GitHub PR {Repository}/{Number} was not visible to the configured token: {Message}.", trackedPullRequest.RepositoryName, trackedPullRequest.Number, ex.Message);
-			return new(null, DateTimeOffset.UtcNow, null);
+			return new(null, DateTimeOffset.UtcNow, null, Outcome: GitHubSyncOutcome.NotVisible);
 		}
 		catch (Exception ex)
 		{
 			this._logger.LogWarning(ex, "Failed to fetch GitHub PR {Repository}/{Number}.", trackedPullRequest.RepositoryName, trackedPullRequest.Number);
-			return new(null, DateTimeOffset.UtcNow, null);
+			return new(null, DateTimeOffset.UtcNow, null, Outcome: GitHubSyncOutcome.RequestFailed);
 		}
 	}
 
@@ -100,7 +100,17 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 		DateTimeOffset mergedAt,
 		IReadOnlyList<GitHubReleaseSnapshot> releases,
 		CancellationToken cancellationToken)
+		=> (await CheckReleaseContainmentAsync(repositoryOwner, repositoryName, mergeCommitSha, mergedAt, releases, cancellationToken)).Release;
+
+	internal async Task<(GitHubReleaseSnapshot? Release, bool Complete)> CheckReleaseContainmentAsync(
+		string repositoryOwner,
+		string repositoryName,
+		string mergeCommitSha,
+		DateTimeOffset mergedAt,
+		IReadOnlyList<GitHubReleaseSnapshot> releases,
+		CancellationToken cancellationToken)
 	{
+		var complete = true;
 		foreach (var release in releases
 			.Where(release => release.PublishedAt >= mergedAt && release.TagName.Length <= 100)
 			.OrderBy(release => release.PublishedAt))
@@ -111,7 +121,7 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 				var comparison = await this._client.Repository.Commit.Compare(repositoryOwner, repositoryName, mergeCommitSha, release.TagName);
 				if (string.Equals(comparison.Status, "ahead", StringComparison.OrdinalIgnoreCase)
 					|| string.Equals(comparison.Status, "identical", StringComparison.OrdinalIgnoreCase))
-					return release;
+					return (release, true);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -120,15 +130,16 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 			catch (NotFoundException ex)
 			{
 				this._logger.LogDebug(ex, "GitHub could not compare merged PR commit {CommitSha} with release tag {TagName} in {RepositoryOwner}/{RepositoryName}.", mergeCommitSha, release.TagName, repositoryOwner, repositoryName);
+				complete = false;
 			}
 			catch (Exception ex)
 			{
 				this._logger.LogWarning(ex, "Failed to compare merged PR commit {CommitSha} with release tag {TagName} in {RepositoryOwner}/{RepositoryName}.", mergeCommitSha, release.TagName, repositoryOwner, repositoryName);
-				return null;
+				return (null, false);
 			}
 		}
 
-		return null;
+		return (null, complete);
 	}
 
 	public static bool TryParsePullRequestUrl(string? value, out ParsedPullRequestUrl? pullRequest)
@@ -183,4 +194,17 @@ public sealed record ParsedRepositoryUrl(string Owner, string Name, string Url);
 public sealed record GitHubRepositoryInfo(string Url, string Language);
 public sealed record PullRequestSnapshot(string? Title, PullRequestState State, bool IsDraft, DateTimeOffset? MergedAt, DateTimeOffset? ClosedAt, string? Url, string? MergeCommitSha = null);
 public sealed record GitHubReleaseSnapshot(string TagName, string? Url, DateTimeOffset PublishedAt);
-public sealed record PullRequestFetchResult(PullRequestSnapshot? Snapshot, DateTimeOffset CheckedAt, TimeSpan? RetryAfter, GitHubReleaseSnapshot? DiscoveredRelease = null);
+public enum GitHubSyncOutcome
+{
+	Checked = 0,
+	TokenMissing = 1,
+	RateLimited = 2,
+	NotVisible = 3,
+	RequestFailed = 4,
+	WaitingForRelease = 5,
+	ReleaseCheckFailed = 6,
+	ReleaseFound = 7,
+	ReleaseMetadataMissing = 8
+}
+
+public sealed record PullRequestFetchResult(PullRequestSnapshot? Snapshot, DateTimeOffset CheckedAt, TimeSpan? RetryAfter, GitHubReleaseSnapshot? DiscoveredRelease = null, GitHubSyncOutcome Outcome = GitHubSyncOutcome.Checked);

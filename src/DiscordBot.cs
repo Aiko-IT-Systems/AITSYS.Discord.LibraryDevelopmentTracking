@@ -710,6 +710,21 @@ public sealed class DiscordBot
 			}
 		});
 
+		this.WebApplication.MapGet("/api/admin/tracker/github-sync", async (
+			HttpContext context,
+			ActivityAuthService auth,
+			TrackerDbContext db,
+			GitHubPullRequestClient gitHub,
+			string? search,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			context.Response.Headers.CacheControl = "no-store";
+			return Results.Json(await GitHubSyncOverview.ReadAsync(db, this._designPreview, gitHub.IsConfigured, Configuration.TrackerConfig.GitHubPollIntervalSeconds, search, cancellationToken));
+		});
+
 		this.WebApplication.MapGet("/api/admin/tracker/system-health", async (
 			HttpContext context,
 			ActivityAuthService auth,

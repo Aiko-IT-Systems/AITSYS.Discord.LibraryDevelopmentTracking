@@ -599,6 +599,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				existingPullRequest.IsDraft = pullRequest.IsDraft;
 				existingPullRequest.LastCheckedAt = pullRequest.LastCheckedAt;
 				existingPullRequest.NextCheckAt = pullRequest.NextCheckAt;
+				existingPullRequest.LastSuccessfulCheckAt = pullRequest.LastSuccessfulCheckAt;
+				existingPullRequest.LastSyncOutcome = pullRequest.LastSyncOutcome;
 				existingPullRequest.MergedAt = pullRequest.MergedAt;
 				existingPullRequest.ClosedAt = pullRequest.ClosedAt;
 			}
@@ -618,6 +620,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			existingPullRequest.IsDraft = pullRequest.IsDraft;
 			existingPullRequest.LastCheckedAt = pullRequest.LastCheckedAt;
 			existingPullRequest.NextCheckAt = pullRequest.NextCheckAt;
+			existingPullRequest.LastSuccessfulCheckAt = pullRequest.LastSuccessfulCheckAt;
+			existingPullRequest.LastSyncOutcome = pullRequest.LastSyncOutcome;
 			existingPullRequest.MergedAt = pullRequest.MergedAt;
 			existingPullRequest.ClosedAt = pullRequest.ClosedAt;
 			existingPullRequest.CreatedAt = pullRequest.CreatedAt;
@@ -883,6 +887,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 					pullRequest.IsDraft = false;
 					pullRequest.LastCheckedAt = null;
 					pullRequest.NextCheckAt = null;
+					pullRequest.LastSuccessfulCheckAt = null;
+					pullRequest.LastSyncOutcome = null;
 					pullRequest.MergedAt = null;
 					pullRequest.ClosedAt = null;
 					pullRequest.CreatedAt = DateTimeOffset.UtcNow;
@@ -927,6 +933,8 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		target.IsDraft = snapshot.IsDraft;
 		target.LastCheckedAt = snapshot.LastCheckedAt;
 		target.NextCheckAt = snapshot.NextCheckAt;
+		target.LastSuccessfulCheckAt = snapshot.LastSuccessfulCheckAt;
+		target.LastSyncOutcome = snapshot.LastSyncOutcome;
 		target.MergedAt = snapshot.MergedAt;
 		target.ClosedAt = snapshot.ClosedAt;
 	}
@@ -1060,16 +1068,25 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 					() => this._gitHub.GetRecentPublishedReleasesAsync(key.Owner, key.Repository, cancellationToken))).Value;
 				if (releases is not null)
 				{
-					var discoveredRelease = await this._gitHub.FindEarliestReleaseContainingCommitAsync(
+					var releaseCheck = await this._gitHub.CheckReleaseContainmentAsync(
 						pullRequest.RepositoryOwner,
 						pullRequest.RepositoryName,
 						mergeCommitSha,
 						mergedAt,
 						releases,
 						token);
-					result = result with { DiscoveredRelease = discoveredRelease };
+					result = result with
+					{
+						DiscoveredRelease = releaseCheck.Release,
+						Outcome = releaseCheck.Release is not null ? GitHubSyncOutcome.ReleaseFound
+							: releaseCheck.Complete ? GitHubSyncOutcome.WaitingForRelease : GitHubSyncOutcome.ReleaseCheckFailed
+					};
 				}
+				else
+					result = result with { Outcome = GitHubSyncOutcome.ReleaseCheckFailed };
 			}
+			else if (result.Snapshot is { State: PullRequestState.Merged })
+				result = result with { Outcome = GitHubSyncOutcome.ReleaseMetadataMissing };
 			results[pullRequest.Id] = result;
 		});
 
@@ -1128,6 +1145,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			var snapshotChanged = false;
 			var result = results[pullRequest.Id];
 			pullRequest.LastCheckedAt = result.CheckedAt;
+			pullRequest.LastSyncOutcome = result.Outcome;
+			if (result.Outcome is GitHubSyncOutcome.Checked or GitHubSyncOutcome.WaitingForRelease or GitHubSyncOutcome.ReleaseFound)
+				pullRequest.LastSuccessfulCheckAt = result.CheckedAt;
 			pullRequest.NextCheckAt = result.RetryAfter is { } retryAfter && retryAfter > pollInterval
 				? result.CheckedAt.Add(retryAfter)
 				: null;
@@ -1208,8 +1228,11 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	{
 		var result = await this._gitHub.FetchAsync(pullRequest, cancellationToken);
 		pullRequest.LastCheckedAt = result.CheckedAt;
+		pullRequest.LastSyncOutcome = result.Outcome;
 		if (result.Snapshot is not { } snapshot)
 			return false;
+
+		pullRequest.LastSuccessfulCheckAt = result.CheckedAt;
 
 		pullRequest.Title = snapshot.Title;
 		pullRequest.State = snapshot.State;

@@ -123,6 +123,8 @@ public sealed class TrackedPullRequest
 	public bool IsDraft { get; set; }
 	public DateTimeOffset? LastCheckedAt { get; set; }
 	public DateTimeOffset? NextCheckAt { get; set; }
+	public DateTimeOffset? LastSuccessfulCheckAt { get; set; }
+	public GitHubSyncOutcome? LastSyncOutcome { get; set; }
 	public DateTimeOffset? MergedAt { get; set; }
 	public DateTimeOffset? ClosedAt { get; set; }
 	public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

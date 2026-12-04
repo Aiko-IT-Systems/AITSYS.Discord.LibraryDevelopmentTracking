@@ -49,6 +49,7 @@ try
 	await VerifyImplementationConflictAsync(options, implementation.Id, otherImplementation.Id, cancellationToken);
 	await VerifyCatalogueLockAsync(options, connection.ConnectionString, cancellationToken);
 	await VerifyRepositoryConstraintAsync(options, cancellationToken);
+	await VerifyGitHubSyncOverviewAsync(options, implementation.Id, otherImplementation.Id, cancellationToken);
 	Console.WriteLine("Passed: clean migrations, competing writes, atomic audit rollback, catalogue advisory lock, and case-insensitive repository uniqueness.");
 }
 finally
@@ -114,6 +115,34 @@ static async Task VerifyRepositoryConstraintAsync(DbContextOptions<TrackerDbCont
 	db.Libraries.Add(new() { Key = "duplicate-repo", Name = "Duplicate repo", Language = "C#", RepositoryUrl = "https://github.com/testorg/trackerlib" });
 	var conflict = await ExpectThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(cancellationToken), "the database rejects a case-only repository duplicate");
 	Expect(conflict.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Libraries_NormalizedRepositoryUrl" }, "the normalized repository index enforces uniqueness");
+}
+
+static async Task VerifyGitHubSyncOverviewAsync(DbContextOptions<TrackerDbContext> options, Guid implementationId, Guid otherId, CancellationToken cancellationToken)
+{
+	await using var db = new TrackerDbContext(options);
+	var now = DateTimeOffset.UtcNow;
+	db.PullRequests.AddRange(
+		new() { ImplementationId = implementationId, RepositoryOwner = "TestOrg", RepositoryName = "TrackerLib", Number = 1, Url = "https://github.com/TestOrg/TrackerLib/pull/1",
+			LastCheckedAt = now.AddMinutes(-2), LastSuccessfulCheckAt = now.AddHours(-2), NextCheckAt = now.AddMinutes(2), LastSyncOutcome = GitHubSyncOutcome.RateLimited },
+		new() { ImplementationId = otherId, RepositoryOwner = "TestOrg", RepositoryName = "OtherLib", Number = 2, Url = "https://github.com/TestOrg/OtherLib/pull/2" });
+	await db.SaveChangesAsync(cancellationToken);
+
+	var reader = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.GitHubSyncOverview")!
+		.GetMethod("ReadAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+	var request = (Task)reader.Invoke(null, [db, true, true, 600, "TestOrg", cancellationToken])!;
+	await request;
+	var overview = request.GetType().GetProperty("Result")!.GetValue(request)!;
+	var result = System.Text.Json.JsonSerializer.SerializeToElement(overview, new System.Text.Json.JsonSerializerOptions
+	{
+		Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+	});
+	Expect(result.GetProperty("Mode").GetString() == "PreviewDisabled", "preview does not poll GitHub");
+	Expect(result.GetProperty("Tracked").GetInt32() is 2 && result.GetProperty("Due").GetInt32() is 1, "scheduled backoff is not due");
+	var limited = result.GetProperty("Rows").EnumerateArray().Single(row => row.GetProperty("Number").GetInt32() is 1);
+	Expect(limited.GetProperty("Outcome").GetString() == "RateLimited", "the failed attempt is not reported as successful");
+	Expect(limited.GetProperty("LastSuccess").GetDateTimeOffset() < limited.GetProperty("LastAttempt").GetDateTimeOffset(), "last success survives later failures");
+	Expect(limited.GetProperty("EligibleAt").GetDateTimeOffset() > now, "explicit backoff wins over normal cadence");
+	Console.WriteLine("Passed: GitHub diagnostics projection, retry eligibility, and last success retention.");
 }
 
 static async Task<T> ExpectThrowsAsync<T>(Func<Task> action, string message) where T : Exception

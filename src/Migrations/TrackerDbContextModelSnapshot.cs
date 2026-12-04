@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203150342_UsePostgresRowVersions";
+    public override string LastMigrationId => "20261204001151_RecordGitHubSyncOutcomes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -390,6 +390,12 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset?>("LastCheckedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("LastSuccessfulCheckAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("LastSyncOutcome")
+                    .HasColumnType("integer");
 
                 b.Property<DateTimeOffset?>("MergedAt")
                     .HasColumnType("timestamp with time zone");

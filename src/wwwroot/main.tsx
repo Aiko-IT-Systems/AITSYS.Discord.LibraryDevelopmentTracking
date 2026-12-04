@@ -81,6 +81,7 @@ import {
 } from "./components";
 import { useFeatureAdmin, useLibraryEditor } from "./hooks";
 import { SystemHealthPanel } from "./system-health";
+import { GitHubSyncPanel } from "./github-sync";
 
 Chart.register(
 	ArcElement,
@@ -801,6 +802,10 @@ function App() {
 								<TrackerAdminPanel controller={featureAdmin}>
 									<SystemHealthPanel
 										load={() => fetchActivityJson("/api/admin/tracker/system-health")}
+										onError={showError}
+									/>
+									<GitHubSyncPanel
+										load={(search) => fetchActivityJson("/api/admin/tracker/github-sync?" + new URLSearchParams({ search }))}
 										onError={showError}
 									/>
 								</TrackerAdminPanel>
