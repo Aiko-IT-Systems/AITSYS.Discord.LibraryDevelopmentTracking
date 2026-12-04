@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
-import { Button, Card, Checkbox, Chip, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Select, Switch, TagGroup, Text, TextInput } from "@discord/mana";
+import { Button, Card, Checkbox, Chip, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Select, Switch, TagGroup, Text, TextInput } from "@discord/mana";
 import { ActionTooltipButton } from "./action-tooltip-button";
 import { describeActivityError } from "./auth";
 import { ViewerAvatar } from "./functions";
@@ -45,6 +45,7 @@ type ActivityFetch = <T>(input: RequestInfo | URL, init?: RequestInit) => Promis
 const endpoint = "/api/admin/tracker/test-bots";
 const emptyDraft: Draft = { botId: "", maintainers: [], purpose: "", libraryId: "", revision: null };
 const emptyPeople: RegistryMember[] = [];
+const emptyIds: string[] = [];
 const toDraft = (bot: RegistryBot): Draft => ({
 	botId: bot.botId,
 	maintainers: bot.maintainerIds,
@@ -56,7 +57,7 @@ const memberName = (member: RegistryMember) => member.displayName?.trim() || mem
 const parseIds = (input: string) => [...new Set(input.trim().split(/[\s,]+/).filter(Boolean))];
 const validId = (id: string) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
 
-function MemberPicker({ label, members, selected = "", excluded = [], disabled = false, onChange }: {
+function MemberPicker({ label, members, selected = "", excluded = emptyIds, disabled = false, onChange }: {
 	label: string;
 	members: RegistryMember[];
 	selected?: string;
@@ -64,45 +65,99 @@ function MemberPicker({ label, members, selected = "", excluded = [], disabled =
 	disabled?: boolean;
 	onChange: (id: string) => void;
 }) {
-	const [query, setQuery] = useState("");
+	// Keep the input and filtering on the same query so async options never write to the field.
+	const [query, setQuery] = useState<string | null>(null);
+	const [highlightedId, setHighlightedId] = useState<string | null>(null);
+	const listboxId = useId();
+	const listRef = useRef<HTMLUListElement>(null);
+	const open = query !== null && !disabled;
+	const selectedPerson = selected ? members.find((person) => person.id === selected) : undefined;
+	const selectedLabel = selectedPerson ? memberName(selectedPerson) : selected;
 	const options = useMemo(() => {
-		const term = query.toLowerCase();
+		const term = (query ?? "").trim().toLowerCase();
 		const excludedIds = new Set(excluded);
 		const results: { value: string; label: string }[] = [];
 		for (const person of members) {
-			if (person.id !== selected && excludedIds.has(person.id)) continue;
+			if (excludedIds.has(person.id)) continue;
 			const name = memberName(person);
 			const username = person.username && name !== person.username ? " (@" + person.username + ")" : "";
 			const named = name + username;
 			const matchesName = named.toLowerCase().includes(term);
 			const matchesId = !!term && person.id.includes(term);
-			if (person.id === selected || (results.length < 30 && (matchesName || matchesId)))
+			if (matchesName || matchesId)
 				results.push({ value: person.id, label: matchesId && !matchesName ? named + " · " + person.id : named });
+			if (results.length >= 30) break;
 		}
-		if (selected && !results.some((option) => option.value === selected)) results.push({ value: selected, label: selected });
 		return results;
-	}, [excluded, members, query, selected]);
+	}, [excluded, members, query]);
+	const activeOption = options.find((option) => option.value === highlightedId) ?? options[0];
+	const getOptionId = (id: string) => listboxId + "-" + id;
+
+	useEffect(() => {
+		const list = listRef.current;
+		if (!list || !highlightedId || activeOption?.value !== highlightedId) return;
+		const option = document.getElementById(listboxId + "-" + highlightedId);
+		if (!option) return;
+		const bounds = option.getBoundingClientRect();
+		const viewport = list.getBoundingClientRect();
+		if (bounds.top < viewport.top) list.scrollTop += bounds.top - viewport.top;
+		else if (bounds.bottom > viewport.bottom) list.scrollTop += bounds.bottom - viewport.bottom;
+	}, [activeOption?.value, highlightedId, listboxId]);
+
+	function startSearch() {
+		setQuery((current) => current ?? "");
+	}
+
+	function closeSearch() {
+		setQuery(null);
+		setHighlightedId(null);
+	}
+
+	function select(id: string) {
+		closeSearch();
+		onChange(id);
+	}
 
 	return (
-		<div className="test-bot-picker"
-			onInputCapture={(event) => {
-				if (event.target instanceof HTMLInputElement) setQuery(event.target.value);
-			}}
-			onBlur={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget)) setQuery("");
-			}}
-			onKeyDown={(event) => {
-				// Mana’s combobox handles Escape before the surrounding modal sees it.
-				if (event.key === "Escape" && event.defaultPrevented) {
-					event.stopPropagation();
-					setQuery("");
-				}
-			}}>
-			<Combobox aria-label={label} value={selected} disabled={disabled}
-				placeholder={disabled ? "10 maintainers selected" : "Search by name, username or ID"} options={options} onChange={(value) => {
-					setQuery("");
-					if (typeof value === "string" && value) onChange(value);
+		<div className="test-bot-picker">
+			<TextInput aria-label={label} role="combobox" aria-autocomplete="list" aria-expanded={open}
+				aria-controls={open ? listboxId : undefined}
+				aria-activedescendant={open && activeOption ? getOptionId(activeOption.value) : undefined}
+				autoComplete="off" disabled={disabled} fullWidth value={query ?? selectedLabel}
+				placeholder={disabled ? "10 maintainers selected" : "Search by name, username or ID"}
+				onFocus={startSearch} onClick={startSearch} onBlur={closeSearch}
+				onChange={(value) => { setQuery(value); setHighlightedId(null); }}
+				onKeyDown={(event) => {
+					if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+					if (event.key === "Escape" && open) {
+						event.preventDefault();
+						event.stopPropagation();
+						closeSearch();
+					} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+						event.preventDefault();
+						if (!open) startSearch();
+						else if (options.length) {
+							const index = options.findIndex((option) => option.value === activeOption?.value);
+							const next = (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+							setHighlightedId(options[next].value);
+						}
+					} else if (event.key === "Enter" && open && activeOption) {
+						event.preventDefault();
+						select(activeOption.value);
+					}
 				}} />
+			{open && <ul id={listboxId} ref={listRef} role="listbox" aria-label={label}
+				className="mana-combobox-popout test-bot-picker-options"
+				onMouseDown={(event) => { if ((event.target as Element).closest('[role="option"]')) event.preventDefault(); }}>
+				{options.length ? options.map((option) => (
+					<li key={option.value} id={getOptionId(option.value)} role="option"
+						aria-selected={option.value === selected} className="mana-combobox-option"
+						data-active={option.value === activeOption?.value ? "" : undefined}
+						onClick={() => select(option.value)}>
+						<span className="test-bot-option-label">{option.label}</span>
+					</li>
+				)) : <li role="presentation" className="mana-combobox-empty">No matches</li>}
+			</ul>}
 		</div>
 	);
 }

@@ -1487,12 +1487,9 @@ button {
 	font-size: 12px;
 }
 
-.test-bot-maintainer-preview .test-bot-avatar,
-.test-bot-maintainer-preview .avatar {
-	flex-basis: 22px;
-	width: 22px;
-	height: 22px;
-	font-size: 11px;
+.test-bot-maintainer-preview .test-bot-avatar {
+	--test-bot-avatar-size: 22px;
+	--test-bot-avatar-font-size: 11px;
 }
 
 .test-bot-row-details:not([hidden]) {
@@ -1552,9 +1549,10 @@ button {
 .test-bot-avatar {
 	display: grid;
 	place-items: center;
-	flex: 0 0 28px;
-	width: 28px;
-	height: 28px;
+	flex: 0 0 var(--test-bot-avatar-size, 28px);
+	width: var(--test-bot-avatar-size, 28px);
+	height: var(--test-bot-avatar-size, 28px);
+	min-width: var(--test-bot-avatar-size, 28px);
 	padding: 0;
 	border: 0;
 	border-radius: 50%;
@@ -1563,9 +1561,11 @@ button {
 }
 
 .test-bot-avatar .avatar {
-	width: 28px;
-	height: 28px;
-	font-size: 13px;
+	width: var(--test-bot-avatar-size, 28px);
+	height: var(--test-bot-avatar-size, 28px);
+	aspect-ratio: 1;
+	border-radius: 50%;
+	font-size: var(--test-bot-avatar-font-size, 13px);
 }
 
 .test-bot-avatar:focus-visible {
@@ -1581,7 +1581,47 @@ button {
 
 .test-bot-picker .test-bot-tags[data-layout="inline"] {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 6px;
+}
+
+.test-bot-tags .mana-tag {
+	width: fit-content;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.test-bot-picker .test-bot-tags .mana-tag-label {
+	min-width: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	overflow: visible;
+	text-overflow: clip;
+}
+
+.test-bot-tags .mana-tag-remove {
+	flex: 0 0 22px;
+	width: 22px;
+	height: 22px;
+	align-self: center;
+}
+
+.test-bot-picker-options {
+	max-height: min(162px, 30dvh);
+	overflow-y: auto;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+}
+
+.test-bot-picker-options .mana-combobox-option:hover {
+	background: var(--interactive-background-hover);
+	color: var(--interactive-text-hover);
+}
+
+.test-bot-option-label {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .test-bot-list {
