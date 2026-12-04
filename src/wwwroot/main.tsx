@@ -48,6 +48,7 @@ import {
 	HttpError,
 	type SessionResponse,
 } from "./auth";
+import { useLibraryEditPresence } from "./edit-presence";
 import { subscribeToTrackerUpdates } from "./tracker-updates";
 import {
 	DiscordAnnouncementIcon,
@@ -569,14 +570,19 @@ function App() {
 		}
 	}
 
+	const viewer = session?.user;
+	const seesOwnLibrary = (library: Library) => isOwnLibrary(library, viewer?.libraries);
+	const observesLibraryPresence = !!viewer && !adminView && !trackerDisabled
+		&& ["Admin", "Employee", "Library Developer"].includes(viewer.type)
+		&& !!currentTracker?.libraries.some((library) => library.isLibraryActive !== false && seesOwnLibrary(library));
+	const editPresence = useLibraryEditPresence(currentTracker?.id ?? null, observesLibraryPresence, fetchActivityJson);
 	const libraryEditor = useLibraryEditor({
+		editPresence,
 		hasTracker: !!currentTracker,
 		clearError,
 		fetchActivityJson,
 		reloadTrackers: () => loadTrackers(true),
 	});
-	const openLibraryEditor = libraryEditor.openLibraryEditor;
-	const viewer = session?.user;
 	const canViewDiscordAnnouncement =
 		!!viewer &&
 		["Admin", "Bot Developer", "Library Developer", "Employee"].includes(
@@ -587,7 +593,7 @@ function App() {
 		!!viewer &&
 		["Admin", "Library Developer", "Employee"].includes(viewer.type) &&
 		(viewer.type !== "Library Developer" ||
-			isOwnLibrary(library, viewer.libraries));
+			seesOwnLibrary(library));
 	const counts = new Map(
 		(currentTracker?.statusCounts ?? []).map((item) => [
 			item.name,
@@ -1226,7 +1232,9 @@ function App() {
 											key={viewer.id}
 											tracker={currentTracker}
 											canEditLibrary={canEditLibrary}
-											onEditLibrary={openLibraryEditor}
+											onEditLibrary={(library) => void libraryEditor.openLibraryEditor(library)}
+											busyEditors={editPresence.busyEditors}
+											openingLibraryId={libraryEditor.openingLibraryId}
 											onOpenLibraryAudit={(library) =>
 												void openLibraryAudit(library)
 											}

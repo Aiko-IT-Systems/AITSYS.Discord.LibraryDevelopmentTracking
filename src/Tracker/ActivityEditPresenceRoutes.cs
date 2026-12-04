@@ -1,0 +1,100 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Globalization;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+internal static class ActivityEditPresenceRoutes
+{
+	internal static void Map(WebApplication app, Func<HttpContext, ActivityAuthService, bool> canViewUnpublished)
+	{
+		app.MapGet("/api/tracking/features/{featureId:guid}/edit-presence", (Guid featureId, Guid tab, HttpContext context,
+			ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence, CancellationToken token) =>
+		{
+			if (tab == Guid.Empty)
+				return Results.BadRequest();
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession
+				{ Type: "Library Developer" or "Admin" or "Employee", Libraries: { Length: > 0 } } session)
+				return Results.NoContent();
+
+			context.Response.Headers.CacheControl = "no-store";
+			context.Response.Headers["X-Accel-Buffering"] = "no";
+			return Results.ServerSentEvents(ReadAsync(featureId, tab, session.SessionId, canViewUnpublished(context, auth), auth, sessions, db, presence, token));
+		});
+
+		app.MapPut("/api/tracking/implementations/{id:guid}/edit-presence", async (Guid id, PresenceRequest request, HttpContext context,
+			ActivityAuthService auth, TrackerDbContext db, TrackerEditPresence presence, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (request.Tab == Guid.Empty || request.LeaseId == Guid.Empty)
+				return Results.BadRequest();
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession
+				{ Type: "Library Developer" or "Admin" or "Employee" } session)
+				return Results.Json(new TrackerEditPresence.Claim("unavailable"));
+
+			var includeUnpublished = canViewUnpublished(context, auth);
+			var library = await db.Implementations.AsNoTracking().Where(item => item.Id == id && item.Feature.IsActive
+				&& (includeUnpublished || item.Feature.IsPublic) && item.Library.IsActive)
+				.Select(item => (Guid?)item.LibraryId).SingleOrDefaultAsync(token);
+			if (library is null)
+				return Results.NotFound();
+			var ownsLibrary = session.Libraries is { Length: > 0 } assigned && (await auth.ResolveTrackerLibrariesAsync(assigned, token)).Any(item => item.Id == library.Value);
+			if (session.Type is "Library Developer" && !ownsLibrary)
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (!request.Renew && !await auth.CanEditTrackerLibraryAsync(session, library.Value, token))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			var editor = new TrackerEditPresence.Editor(session.UserId.ToString(CultureInfo.InvariantCulture), session.Username,
+				session.DisplayName, session.AvatarHash);
+			var claim = await presence.ClaimAsync(id, request.Tab, request.LeaseId, editor, request.Renew, token);
+			// Staff may edit libraries outside their own list without seeing editor identities or a row block.
+			return Results.Json(claim.State == "busy" && !ownsLibrary ? new TrackerEditPresence.Claim("unavailable") : claim);
+		});
+
+		app.MapDelete("/api/tracking/implementations/{id:guid}/edit-presence", async (Guid id, Guid tab, Guid leaseId, HttpContext context,
+			TrackerEditPresence presence, CancellationToken token) =>
+		{
+			if (tab != Guid.Empty && leaseId != Guid.Empty && context.Items[typeof(ActivitySession)] is ActivitySession session)
+				await presence.ReleaseAsync(id, session.UserId.ToString(CultureInfo.InvariantCulture), tab, leaseId, token);
+			return Results.NoContent();
+		});
+	}
+
+	private static async IAsyncEnumerable<SseItem<IReadOnlyDictionary<Guid, TrackerEditPresence.Editor>>> ReadAsync(Guid featureId, Guid tab,
+		string sessionId, bool includeUnpublished, ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence,
+		[EnumeratorCancellation] CancellationToken token)
+	{
+		// One authorized HTTP stream per open tracker, not a Discord REST authorization check per tick.
+		var expires = DateTimeOffset.UtcNow.AddMinutes(2);
+		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(4));
+		do
+		{
+			if (sessions.GetSession(sessionId) is not ActivitySession
+				{ Type: "Library Developer" or "Admin" or "Employee", Libraries: { Length: > 0 } libraries } session)
+				yield break;
+
+			var own = await auth.ResolveTrackerLibrariesAsync(libraries, token);
+			var libraryIds = own.Select(item => item.Id).ToArray();
+			var ids = await db.Implementations.AsNoTracking().Where(item => item.FeatureId == featureId
+				&& item.Feature.IsActive && (includeUnpublished || item.Feature.IsPublic)
+				&& item.Library.IsActive && libraryIds.Contains(item.LibraryId))
+				.Select(item => item.Id).ToArrayAsync(token);
+			IReadOnlyDictionary<Guid, TrackerEditPresence.Editor> snapshot = ids.Length is 0
+				? new Dictionary<Guid, TrackerEditPresence.Editor>()
+				: await presence.ReadAsync(ids, session.UserId.ToString(CultureInfo.InvariantCulture), tab, token);
+			yield return new(snapshot, "presence");
+		} while (DateTimeOffset.UtcNow < expires && await timer.WaitForNextTickAsync(token));
+	}
+
+	internal sealed record PresenceRequest(Guid Tab, Guid LeaseId, bool Renew);
+}

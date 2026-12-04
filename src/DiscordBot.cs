@@ -276,6 +276,8 @@ public sealed class DiscordBot
 		});
 		builder.Services.AddSingleton<GitHubPullRequestClient>();
 		builder.Services.AddSingleton<TrackerReadCache>();
+		builder.Services.AddSingleton(services => new TrackerEditPresence(config.TrackerConfig.RedisConnectionString,
+			services.GetRequiredService<ILogger<TrackerEditPresence>>()));
 		builder.Services.AddSingleton<TrackerUpdates>();
 		builder.Services.AddHostedService(services => services.GetRequiredService<TrackerUpdates>());
 		builder.Services.AddScoped<TrackerService>();
@@ -622,6 +624,7 @@ public sealed class DiscordBot
 			Results.Json(tracking.GetTrackedNotions()));
 
 		MapTrackerLifecycleRoutes(this.WebApplication);
+		ActivityEditPresenceRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeatures);
 
 		this.WebApplication.MapGet("/api/tracking/updates", (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, TrackerUpdates updates, CancellationToken cancellationToken) =>
 		{

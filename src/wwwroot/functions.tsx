@@ -407,19 +407,23 @@ export function StatusChart({
 export function ViewerAvatar({
 	viewer,
 	onError,
+	className = "self-actor",
+	editing = false,
 }: {
-	viewer: ViewerIdentity;
+	viewer: Pick<ViewerIdentity, "id" | "username" | "displayName" | "avatarHash">;
 	onError: (cause: unknown, title?: string) => void;
+	className?: string;
+	editing?: boolean;
 }) {
 	const [failed, setFailed] = useState(false);
 	const name = viewer.displayName?.trim() || viewer.username;
 	const extension = viewer.avatarHash?.startsWith("a_") ? "gif" : "webp";
 	return (
 		<button
-			className="self-actor"
+			className={className}
 			type="button"
 			aria-label={`Open ${name || `Discord user ${viewer.id}`} profile`}
-			title={`Open ${name}'s Discord profile`}
+			title={editing ? `${name} is editing. Open Discord profile.` : `Open ${name}'s Discord profile`}
 			onClick={(event) => {
 				const bounds = event.currentTarget.getBoundingClientRect();
 				void openActivityUserPopout(

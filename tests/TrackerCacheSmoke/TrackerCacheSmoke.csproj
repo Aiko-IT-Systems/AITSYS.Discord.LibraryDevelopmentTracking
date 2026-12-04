@@ -12,6 +12,7 @@
 		<PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.0" />
 		<Compile Include="../../src/Tracker/TrackerReadCache.cs" Link="TrackerReadCache.cs" />
 		<Compile Include="../../src/Tracker/TrackerUpdates.cs" Link="TrackerUpdates.cs" />
+		<Compile Include="../../src/Tracker/TrackerEditPresence.cs" Link="TrackerEditPresence.cs" />
 	</ItemGroup>
 
 </Project>

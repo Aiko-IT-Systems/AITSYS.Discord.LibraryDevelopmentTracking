@@ -32,6 +32,42 @@ if (args is [var portArgument] && TryParsePort(portArgument, out var port))
 	using var secondConnection = new RedisCache(options);
 	await VerifySharedCacheAsync(firstConnection, secondConnection, timeout.Token);
 	Console.WriteLine("Passed: two independent StackExchange.Redis connections to isolated Redis.");
+	await VerifyEditPresenceAsync($"127.0.0.1:{port}", timeout.Token);
+}
+
+static async Task VerifyEditPresenceAsync(string connectionString, CancellationToken token)
+{
+	var ttl = TimeSpan.FromSeconds(3);
+	await using var one = new TrackerEditPresence(connectionString, NullLogger<TrackerEditPresence>.Instance, ttl);
+	await using var two = new TrackerEditPresence(connectionString, NullLogger<TrackerEditPresence>.Instance, ttl);
+	var row = Guid.NewGuid();
+	var unrelatedRow = Guid.NewGuid();
+	var oneTab = Guid.NewGuid();
+	var oneLease = Guid.NewGuid();
+	var twoTab = Guid.NewGuid();
+	var twoLease = Guid.NewGuid();
+	var oneEditor = new TrackerEditPresence.Editor("100", "first", null, null);
+	var twoEditor = new TrackerEditPresence.Editor("200", "second", "Second editor", "avatar");
+	Expect((await one.ClaimAsync(row, oneTab, oneLease, oneEditor, renewOnly: false, token)).State == "acquired", "first editor acquires row");
+	var blocked = await two.ClaimAsync(row, twoTab, twoLease, twoEditor, renewOnly: false, token);
+	Expect(blocked.State == "busy" && blocked.Editor == oneEditor, "second replica sees the editor");
+	Expect((await two.ReadAsync([row, unrelatedRow], twoEditor.Id, twoTab, token)).Single().Value == oneEditor, "only occupied requested row is reported");
+	Expect((await two.ReadAsync([row], oneEditor.Id, oneTab, token)).Count is 0, "own tab does not see itself");
+	Expect(!await two.ReleaseAsync(row, oneEditor.Id, oneTab, Guid.NewGuid(), token), "wrong or stale lease cannot clear the row");
+	Expect(!await two.ReleaseAsync(row, twoEditor.Id, oneTab, oneLease, token), "wrong account cannot clear the row");
+
+	await Task.Delay(1_200, token);
+	Expect((await one.ClaimAsync(row, oneTab, oneLease, oneEditor, renewOnly: true, token)).State == "acquired", "heartbeat renews owner lease");
+	await Task.Delay(2_000, token);
+	Expect((await two.ReadAsync([row], twoEditor.Id, twoTab, token)).ContainsKey(row), "heartbeat extends beyond original expiry");
+	await Task.Delay(1_200, token);
+	Expect((await two.ReadAsync([row], twoEditor.Id, twoTab, token)).Count is 0, "abandoned editor expires without a release");
+	Expect((await one.ClaimAsync(row, oneTab, oneLease, oneEditor, renewOnly: true, token)).State == "missing", "a late heartbeat does not recreate a lease");
+	Expect((await two.ClaimAsync(row, twoTab, twoLease, twoEditor, renewOnly: false, token)).State == "acquired", "next editor can acquire the row");
+	Expect(!await one.ReleaseAsync(row, oneEditor.Id, oneTab, oneLease, token), "old editor cannot clear the replacement");
+	Expect(await two.ReleaseAsync(row, twoEditor.Id, twoTab, twoLease, token), "current editor releases immediately");
+	Expect((await one.ReadAsync([row], oneEditor.Id, oneTab, token)).Count is 0, "release is visible across replicas");
+	Console.WriteLine("Passed: multi-replica edit presence, owner-only renewal/release, and disconnect expiry.");
 }
 
 static async Task VerifySharedCacheAsync(IDistributedCache firstConnection, IDistributedCache secondConnection, CancellationToken cancellationToken)

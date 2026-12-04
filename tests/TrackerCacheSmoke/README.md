@@ -16,3 +16,5 @@ docker port tracker-cache-smoke 6379/tcp
 dotnet run --project tests/TrackerCacheSmoke -- <printed-port>
 docker stop tracker-cache-smoke
 ```
+
+The Redis case also checks cross-replica edit presence, owner-only renewal and release, and expiry after an editor disconnects.

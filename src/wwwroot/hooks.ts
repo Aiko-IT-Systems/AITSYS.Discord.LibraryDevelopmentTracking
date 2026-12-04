@@ -9,6 +9,7 @@ type ActivityJsonFetcher = <T>(
 
 type LibraryEditorOptions = {
 	hasTracker: boolean;
+	editPresence: { start: (id: string) => Promise<boolean>; stop: () => void };
 	clearError: () => void;
 	fetchActivityJson: ActivityJsonFetcher;
 	reloadTrackers: () => Promise<unknown>;
@@ -382,11 +383,14 @@ export type FeatureAdminController = ReturnType<typeof useFeatureAdmin>;
 
 export function useLibraryEditor({
 	hasTracker,
+	editPresence,
 	clearError,
 	fetchActivityJson,
 	reloadTrackers,
 }: LibraryEditorOptions) {
 	const [editLibrary, setEditLibrary] = useState<Library | null>(null);
+	const [openingLibraryId, setOpeningLibraryId] = useState<string | null>(null);
+	const openingLibrary = useRef(false);
 	const [editLibraryError, setEditLibraryError] = useState<string | null>(
 		null,
 	);
@@ -404,7 +408,16 @@ export function useLibraryEditor({
 	const [editNotes, setEditNotes] = useState("");
 	const [editReleaseUrl, setEditReleaseUrl] = useState("");
 
-	function openLibraryEditor(library: Library) {
+	async function openLibraryEditor(library: Library) {
+		if (editLibrary || openingLibrary.current) return;
+		openingLibrary.current = true;
+		setOpeningLibraryId(library.id);
+		try {
+			if (!await editPresence.start(library.id)) return;
+		} finally {
+			openingLibrary.current = false;
+			setOpeningLibraryId(null);
+		}
 		clearError();
 		setEditLibrary(library);
 		setEditLibraryError(null);
@@ -419,6 +432,11 @@ export function useLibraryEditor({
 		setEditCommitUrl(library.commitUrl ?? "");
 		setEditNotes(library.notes ?? "");
 		setEditReleaseUrl(latestRelease?.url ?? "");
+	}
+
+	function closeLibraryEditor() {
+		editPresence.stop();
+		setEditLibrary(null);
 	}
 
 	function clearLibraryEditError(field: LibraryEditField) {
@@ -467,7 +485,7 @@ export function useLibraryEditor({
 					}),
 				},
 			);
-			setEditLibrary(null);
+			closeLibraryEditor();
 			await reloadTrackers();
 		} catch (cause) {
 			const message =
@@ -503,7 +521,8 @@ export function useLibraryEditor({
 
 	return {
 		editLibrary,
-		setEditLibrary,
+		closeLibraryEditor,
+		openingLibraryId,
 		editLibraryError,
 		editLibraryFieldErrors,
 		editTrackingMode,

@@ -29,10 +29,12 @@ import {
 	TextInput,
 } from "@discord/mana";
 import { openActivityLink, openActivityUserPopout } from "./auth";
+import type { PresenceEditor } from "./edit-presence";
 import type { FeatureAdminController, LibraryEditorController } from "./hooks";
 import {
 	ImplementationLink,
 	LibraryNotes,
+	ViewerAvatar,
 	formatDateOnly,
 	isOwnLibrary,
 	librarySortCollator,
@@ -59,6 +61,8 @@ type LibrariesTableProps = {
 	tracker: TrackerDetails;
 	canEditLibrary: (library: Library) => boolean;
 	onEditLibrary: (library: Library) => void;
+	busyEditors: Record<string, PresenceEditor>;
+	openingLibraryId: string | null;
 	onOpenLibraryAudit: (library: Library) => void;
 	canFilterOwn: boolean;
 	ownLibraryNames: string[];
@@ -69,6 +73,8 @@ export function LibrariesTable({
 	tracker,
 	canEditLibrary,
 	onEditLibrary,
+	busyEditors,
+	openingLibraryId,
 	onOpenLibraryAudit,
 	canFilterOwn,
 	ownLibraryNames,
@@ -250,6 +256,8 @@ export function LibrariesTable({
 									library.language,
 								);
 								const canEdit = canEditLibrary(library);
+								const editor = canEdit && isOwnLibrary(library, ownLibraryNames) ? busyEditors[library.id] : undefined;
+								const editBusy = !!editor || openingLibraryId === library.id;
 								return (
 									<TableRow key={library.name}>
 										<TableCell className="library-name-column">
@@ -296,14 +304,15 @@ export function LibrariesTable({
 										<TableCell className="actions-column">
 											<div className="library-action-group">
 												<IconButton
-														aria-label="Edit library"
-														title="Edit library"
+														aria-label={editor ? "Edit library unavailable while someone else is editing" : "Edit library"}
+														title={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library"}
 														variant="primary"
 														size="sm"
 														icon={EditIcon}
-														disabled={!canEdit}
+														disabled={!canEdit || editBusy}
+														loading={editBusy}
 														onClick={() => {
-															if (canEdit)
+															if (canEdit && !editBusy)
 																onEditLibrary(
 																	library,
 																);
@@ -327,6 +336,10 @@ export function LibrariesTable({
 													name={library.name}
 													note={library.notes}
 												/>
+												{canFilterOwn && <span className="library-editor-avatar-slot" aria-hidden={editor ? undefined : true}>
+													{editor && <ViewerAvatar viewer={editor} editing className="library-editor-avatar"
+														onError={(cause) => console.warn("Couldn't open the editing member's profile", cause)} />}
+												</span>}
 											</div>
 										</TableCell>
 									</TableRow>
@@ -850,7 +863,7 @@ export function LibraryEditorModal({
 }: LibraryEditorModalProps) {
 	const {
 		editLibrary,
-		setEditLibrary,
+		closeLibraryEditor,
 		editLibraryError,
 		editLibraryFieldErrors,
 		editTrackingMode,
@@ -874,7 +887,7 @@ export function LibraryEditorModal({
 	return (
 		<Modal
 			open={!!editLibrary}
-			onClose={() => !editLibraryBusy && setEditLibrary(null)}
+			onClose={() => !editLibraryBusy && closeLibraryEditor()}
 			size="md"
 		>
 			<ModalHeader
@@ -1050,7 +1063,7 @@ export function LibraryEditorModal({
 						text: "Cancel",
 						variant: "secondary",
 						disabled: editLibraryBusy,
-						onClick: () => setEditLibrary(null),
+						onClick: closeLibraryEditor,
 					},
 					{
 						text: "Save changes",
