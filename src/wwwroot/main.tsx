@@ -19,7 +19,7 @@ import {
 	Tooltip as ChartTooltip,
 } from "chart.js";
 import { useState, useRef, useEffect, useEffectEvent, StrictMode } from "react";
-import { ensureActivitySession, getIncomingCustomId } from "./activity/session";
+import { ActivityReloadRequiredError, ensureActivitySession, getIncomingCustomId } from "./activity/session";
 import type { Library } from "./tracker/model";
 import { describeActivityError } from "./activity/http";
 import { setActivityPresence } from "./activity/discord-actions";
@@ -46,7 +46,8 @@ Chart.register(
 );
 
 function App() {
-	const { session, setSession, authMessage, authProgress, authDetail, authFailed, setAuth, fetchActivityJson } = useActivitySession();
+	const { session, setSession, authMessage, authProgress, authDetail, authFailed, setAuth, fetchActivityJson,
+		recoveryError, dismissRecoveryError } = useActivitySession();
 	const [localPendingPreview, setLocalPendingPreview] = useState(false);
 	const [designPresencePreview, setDesignPresencePreview] = useState(false);
 	const localPendingPreviewRef = useRef(false);
@@ -66,6 +67,7 @@ function App() {
 			session.user.type === "Employee");
 	const adminView = canManageTrackers && view === "admin";
 	const showError = (cause: unknown, title = "Something went wrong") => {
+		if (cause instanceof ActivityReloadRequiredError) return;
 		const message = describeActivityError(cause);
 		setError({
 			title,
@@ -143,7 +145,9 @@ function App() {
 			} catch (cause) {
 				if (alive)
 					setAuth(
-						"Unable to authenticate this Discord Activity.",
+						cause instanceof ActivityReloadRequiredError
+							? "Could not authenticate."
+							: "Unable to authenticate this Discord Activity.",
 						100,
 						describeActivityError(cause, "Discord did not provide more detail. Reopen the Activity and try again."),
 						true,
@@ -211,10 +215,10 @@ function App() {
 						viewer={viewer} showError={showError}
 					/>
 					<ActivityFeedbackDialog
-						title={error?.title ?? featureAdmin.adminStatus}
-						message={error?.message}
-						isError={!!error}
-						onAcknowledge={error ? clearError : featureAdmin.clearAdminStatus}
+						title={recoveryError ? "Could not authenticate." : error?.title ?? featureAdmin.adminStatus}
+						message={recoveryError?.message ?? error?.message}
+						isError={!!(recoveryError || error)}
+						onAcknowledge={recoveryError ? dismissRecoveryError : error ? clearError : featureAdmin.clearAdminStatus}
 					/>
 					<main className="main-content" ref={mainContentRef}>
 

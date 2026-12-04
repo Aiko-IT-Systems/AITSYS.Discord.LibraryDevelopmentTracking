@@ -38,9 +38,7 @@ export function ActivityAuthCard({ authMessage, authProgress, authDetail, authFa
 				</Heading>
 			</div>
 			<Text variant="text-md/normal" color="text-subtle" tag="p">
-				{authFailed
-					? "Unable to authenticate this Discord Activity."
-					: authMessage}
+				{authMessage}
 			</Text>
 			<ProgressBar
 				value={authProgress}

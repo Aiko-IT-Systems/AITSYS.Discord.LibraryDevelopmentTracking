@@ -1,5 +1,5 @@
 import { DiscordSDK, Common } from "@discord/embedded-app-sdk";
-import { fetchJson, HttpError } from "./http";
+import { describeActivityError, fetchJson, HttpError } from "./http";
 
 /**
  * Client-side Discord Activity authentication and session helpers.
@@ -146,6 +146,13 @@ export async function enforceOrientation() {
 	});
 }
 
+export class ActivityReloadRequiredError extends Error {
+	constructor(cause: unknown) {
+		super("Activity might have been redeployed. Try reloading?", { cause });
+		this.name = "ActivityReloadRequiredError";
+	}
+}
+
 /**
  * Ensures the Activity has a backend session and initializes the Discord SDK
  * when embedded. The local mock-session mode skips OAuth; design mode uses the
@@ -159,6 +166,11 @@ export function ensureActivitySession(onProgress: AuthProgress) {
 	pendingActivitySession ??= establishActivitySession((message, value) => {
 		for (const listener of activityAuthProgressListeners)
 			listener(message, value);
+	}).catch((cause) => {
+		// Discord can retain its connection to the client after the backend loses the session.
+		if (/^already authenticated[.!]?$/i.test(describeActivityError(cause, "")))
+			throw new ActivityReloadRequiredError(cause);
+		throw cause;
 	}).finally(() => {
 		pendingActivitySession = null;
 	});

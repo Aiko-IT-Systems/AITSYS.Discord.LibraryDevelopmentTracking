@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { fetchJson, HttpError } from "./http";
-import { ensureActivitySession, type SessionResponse } from "./session";
+import { ActivityReloadRequiredError, ensureActivitySession, type SessionResponse } from "./session";
 
 export function useActivitySession() {
 	const [authMessage, setAuthMessage] = useState("Connecting to Discord…");
@@ -9,6 +9,7 @@ export function useActivitySession() {
 	const [authFailed, setAuthFailed] = useState(false);
 	const [session, setSession] = useState<SessionResponse | null>(null);
 	const sessionRecovery = useRef<Promise<SessionResponse> | null>(null);
+	const [recoveryError, setRecoveryError] = useState<ActivityReloadRequiredError | null>(null);
 
 	const setAuth = (
 		message: string,
@@ -36,7 +37,13 @@ export function useActivitySession() {
 				const recovery = ensureActivitySession(() => {}).then(
 					({ session: refreshedSession }) => {
 						setSession(refreshedSession);
+						setRecoveryError(null);
 						return refreshedSession;
+					},
+					(cause) => {
+						if (cause instanceof ActivityReloadRequiredError)
+							setRecoveryError(cause);
+						throw cause;
 					},
 				);
 				sessionRecovery.current = recovery;
@@ -54,5 +61,6 @@ export function useActivitySession() {
 		}
 	}
 
-	return { session, setSession, authMessage, authProgress, authDetail, authFailed, setAuth, fetchActivityJson };
+	return { session, setSession, authMessage, authProgress, authDetail, authFailed, setAuth, fetchActivityJson,
+		recoveryError, dismissRecoveryError: () => setRecoveryError(null) };
 }
