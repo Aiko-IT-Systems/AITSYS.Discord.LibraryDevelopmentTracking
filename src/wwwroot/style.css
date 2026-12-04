@@ -1077,12 +1077,24 @@ button {
 	}
 }
 
+.activity-notices {
+	position: fixed;
+	z-index: 25;
+	inset-inline-end: 16px;
+	inset-block-end: max(16px, env(safe-area-inset-bottom));
+	display: grid;
+	gap: 8px;
+	width: min(390px, calc(100vw - 32px));
+	pointer-events: none;
+}
+
 .activity-notice {
 	display: flex;
-	max-width: 1440px;
 	justify-content: space-between;
-	gap: 16px;
-	margin: 0 auto 16px;
+	align-items: start;
+	gap: 12px;
+	box-shadow: 0 4px 16px rgb(0 0 0 / 28%);
+	pointer-events: auto;
 }
 
 .mana-card.activity-notice[data-notice-type] {
@@ -1094,17 +1106,9 @@ button {
 }
 
 .mana-card.activity-notice[data-notice-type="danger"] {
-	--activity-notice-accent: var(--text-danger, #fa777c);
+	--activity-notice-accent: var(--text-danger, #a10f13);
 }
 
-.admin-notices {
-	flex: 0 0 auto;
-	padding: 12px clamp(18px, 3vw, 48px) 0;
-}
-
-.admin-notices .activity-notice:last-child {
-	margin-bottom: 0;
-}
 
 .activity-dialog-error {
 	margin: 12px 0 0;
@@ -2069,9 +2073,7 @@ button {
 		height: 28px;
 	}
 
-	.admin-notices {
-		padding-inline: 12px;
-	}
+
 
 	.publication-list {
 		max-height: none;

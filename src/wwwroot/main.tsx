@@ -113,13 +113,14 @@ function ActivityNotice({
 	const dismissLabel = type === "danger" ? "Dismiss error" : "Dismiss notification";
 
 	return (
-		<Card type="custom" padding={16} className="activity-notice" data-notice-type={type}>
+		<Card type="custom" padding={12} className="activity-notice" data-notice-type={type}>
 			<div role={type === "danger" ? "alert" : "status"}>
-				<Text variant="heading-lg/bold" tag="strong">{title}</Text>
+				<Text variant="text-md/semibold" tag="strong">{title}</Text>
 				{message && <Text variant="text-sm/normal" tag="span">{message}</Text>}
 			</div>
 			<IconButton
 				variant="icon-only"
+				size="sm"
 				aria-label={dismissLabel}
 				title={dismissLabel}
 				onClick={onDismiss}
@@ -424,10 +425,6 @@ function App() {
 		clearError,
 	});
 
-	useEffect(() => {
-		if (adminView && (error || featureAdmin.adminStatus))
-			activityShellRef.current?.scrollTo(0, 0);
-	}, [adminView, error, featureAdmin.adminStatus]);
 
 	async function openLibraryAudit(library: Library) {
 		setAuditLibrary(library);
@@ -792,8 +789,8 @@ function App() {
 							</div>
 						</div>
 					</aside>
-					{adminView && (error || featureAdmin.adminStatus) && (
-						<div className="admin-notices">
+					{(error || featureAdmin.adminStatus) && (
+						<div className="activity-notices">
 							{error && <ActivityNotice type="danger" {...error} onDismiss={clearError} />}
 							{featureAdmin.adminStatus && (
 								<ActivityNotice
@@ -805,7 +802,7 @@ function App() {
 						</div>
 					)}
 					<main className="main-content" ref={mainContentRef}>
-						{!adminView && error && <ActivityNotice type="danger" {...error} onDismiss={clearError} />}
+
 						{adminView ? (
 							<TabBar.Panel id="admin" aria-label="Administration">
 								<TrackerAdminPanel controller={featureAdmin}>
