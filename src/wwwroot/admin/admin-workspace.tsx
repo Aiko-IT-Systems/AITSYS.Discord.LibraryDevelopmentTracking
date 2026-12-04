@@ -4,6 +4,7 @@ import { TestBotRequestQueue } from "../activity/test-bot-self-service";
 import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-types";
 import { GitHubSyncPanel } from "./github-sync";
 import { LibraryManagementPanel } from "./library-management";
+import { ServerSettingsPanel } from "./server-settings";
 import { SystemHealthPanel } from "./system-health";
 import { TestBotRegistryPanel } from "./test-bots/registry-panel";
 import { TrackerAdminPanel } from "./tracker-admin-panel";
@@ -68,6 +69,10 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 					}}
 				/>
 		</> },
+		{ id: "admin-servers", label: "Servers", content: <ServerSettingsPanel fetchActivityJson={fetchActivityJson} onSaved={() => {
+			clearError();
+			featureAdmin.setAdminStatus("Server settings saved.");
+		}} /> },
 		{ id: "admin-system", label: "System", content: <>
 				<SystemHealthPanel
 					load={() => fetchActivityJson("/api/admin/tracker/system-health")}
