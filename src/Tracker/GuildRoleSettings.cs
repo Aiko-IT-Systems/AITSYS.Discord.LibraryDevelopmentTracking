@@ -15,6 +15,7 @@ internal sealed class GuildRoleSettings
 {
 	public required string GuildId { get; set; }
 	public string? ApplicationRoleId { get; set; }
+	public bool AutoAssignApplicationRole { get; set; }
 	public string? LibraryDeveloperRoleId { get; set; }
 	public string? BotDeveloperRoleId { get; set; }
 	public string? UserRoleId { get; set; }
@@ -62,8 +63,8 @@ internal sealed class GuildRoleSettings
 			var botRoleId = primary ? FormatOptional(config.BotDeveloperRoleId) : null;
 			var mapping = primary ? JsonSerializer.Serialize(config.LibraryRoleMapping ?? []) : "{}";
 			await db.Database.ExecuteSqlAsync($"""
-				INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "BotDeveloperRoleId", "LibraryRolesJson")
-				VALUES ({Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb)
+				INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "BotDeveloperRoleId", "LibraryRolesJson", "AutoAssignApplicationRole")
+				VALUES ({Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb, {appRoleId is not null})
 				ON CONFLICT ("GuildId") DO NOTHING
 				""", token);
 		}

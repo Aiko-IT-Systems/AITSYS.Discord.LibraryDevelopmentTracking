@@ -141,7 +141,7 @@ public sealed partial class DiscordBot
 			await using var scope = factory.CreateAsyncScope();
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			var settings = await GuildRoleSettings.FindAsync(db, args.Guild.Id, Shutdown.Token);
-			if (ulong.TryParse(settings?.ApplicationRoleId, out var appRoleId) && appRoleId != args.Guild.Id
+			if (settings is { AutoAssignApplicationRole: true } && ulong.TryParse(settings.ApplicationRoleId, out var appRoleId) && appRoleId != args.Guild.Id
 				&& !member.RoleIds.Contains(appRoleId) && args.Guild.GetRole(appRoleId) is { } role
 				&& ActivityGuildSettingsRoutes.CanAssignApplicationRole(role))
 				await member.GrantRoleAsync(role, "Automatically granting app role to bot member.");

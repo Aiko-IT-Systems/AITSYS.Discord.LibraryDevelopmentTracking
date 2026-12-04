@@ -22,7 +22,7 @@ internal static class ActivityGuildSettingsRoutes
 {
 	private sealed record RoleChoice(string Id, string Name, bool AssignableToBots);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
-		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings);
+		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
@@ -62,7 +62,7 @@ internal static class ActivityGuildSettingsRoutes
 				.Select(library => new { library.Id, library.Name, library.IsActive }).ToArrayAsync(token);
 			return Results.Json(new
 			{
-				row.Revision, row.ApplicationRoleId, row.LibraryDeveloperRoleId, row.BotDeveloperRoleId, row.UserRoleId,
+				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.BotDeveloperRoleId, row.UserRoleId,
 				libraryMappings = row.ReadMappings(), roles, libraries
 			});
 		});
@@ -99,7 +99,11 @@ internal static class ActivityGuildSettingsRoutes
 					&& (input.LibraryDeveloperRoleId is null || !roles.Any(role => role.Id == GuildRoleSettings.Format(pair.Key)) || !validLibraries.Contains(pair.Value)))))
 				return Error(400, "Choose roles in this server and libraries from the catalog.");
 
+			if (input.AutoAssignApplicationRole == true && input.ApplicationRoleId is null)
+				return Error(400, "Choose an Application role before enabling auto-assign.");
+
 			row.ApplicationRoleId = input.ApplicationRoleId;
+			row.AutoAssignApplicationRole = input.ApplicationRoleId is not null && (input.AutoAssignApplicationRole ?? row.AutoAssignApplicationRole);
 			row.LibraryDeveloperRoleId = input.LibraryDeveloperRoleId;
 			row.BotDeveloperRoleId = input.BotDeveloperRoleId;
 			row.UserRoleId = input.UserRoleId;

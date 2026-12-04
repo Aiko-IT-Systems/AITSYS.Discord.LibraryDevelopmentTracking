@@ -1,19 +1,19 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import { Button, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Text } from "@discord/mana";
+import { Button, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Switch, Text } from "@discord/mana";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 
 const endpoint = "/api/admin/tracker/server-settings";
 const none = "none";
 type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
-type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string> };
+type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; autoAssignApplicationRole: boolean };
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
 type Library = { id: string; name: string; isActive: boolean };
 type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[] };
 type Editor = { snapshot: Snapshot; draft: Draft };
 const roleFields: { key: RoleField; label: string; description: string }[] = [
-	{ key: "applicationRoleId", label: "Application role", description: "Assigned to bots when they join this server." },
+	{ key: "applicationRoleId", label: "Application role", description: "Choose the role to use when auto-assigning roles to new bots." },
 	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Members with this role can edit the libraries mapped below." },
 	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Grants Test Bots access in this server, the same as User." },
 	{ key: "userRoleId", label: "User role", description: "Grants Test Bots access in this server, the same as Bot Developer." },
@@ -31,7 +31,8 @@ function SettingRow({ label, description, children }: { label: string; descripti
 
 function draftOf(value: Snapshot): Draft {
 	return {
-		applicationRoleId: value.applicationRoleId, libraryDeveloperRoleId: value.libraryDeveloperRoleId,
+		applicationRoleId: value.applicationRoleId, autoAssignApplicationRole: value.autoAssignApplicationRole ?? false,
+		libraryDeveloperRoleId: value.libraryDeveloperRoleId,
 		botDeveloperRoleId: value.botDeveloperRoleId, userRoleId: value.userRoleId, libraryMappings: { ...value.libraryMappings },
 	};
 }
@@ -112,7 +113,7 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 		{guilds?.length === 0 && <Text tag="p" variant="text-sm/normal">No servers are configured.</Text>}
 		{editor && draft && <div className="form-stack">
 			<section className="server-setting-group" aria-labelledby="server-roles-heading">
-				<Text id="server-roles-heading" tag="h3" variant="text-md/semibold">Discord roles</Text>
+				<Text id="server-roles-heading" tag="h3" variant="text-md/semibold">Server behavior</Text>
 				{roleFields.map(({ key, label, description }) => {
 				const options = editor.snapshot.roles.filter((role) => key !== "applicationRoleId" || role.assignableToBots)
 					.map((role) => ({ value: role.id, label: role.name, disabled: false }));
@@ -122,7 +123,12 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 				return <SettingRow key={key} label={label} description={description}>
 					<Select<string> label={label} fullWidth value={current ?? none}
 						options={[{ value: none, label: "Off", disabled: false }, ...options]}
-						onChange={(value) => updateDraft((valueBefore) => ({ ...valueBefore, [key]: value === none ? null : value }))} />
+						onChange={(value) => updateDraft((valueBefore) => ({ ...valueBefore, [key]: value === none ? null : value,
+								autoAssignApplicationRole: key === "applicationRoleId" && value === none ? false : valueBefore.autoAssignApplicationRole }))} />
+						{key === "applicationRoleId" && <div className="server-setting-toggle">
+							<Switch label="Auto-assign to new bots" checked={draft.autoAssignApplicationRole} disabled={!draft.applicationRoleId || busy}
+								onChange={(checked) => updateDraft((previous) => ({ ...previous, autoAssignApplicationRole: checked }))} />
+						</div>}
 					</SettingRow>;
 				})}
 			</section>

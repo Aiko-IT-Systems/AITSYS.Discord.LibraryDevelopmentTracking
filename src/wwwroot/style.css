@@ -1243,6 +1243,10 @@ button {
 	min-width: 0;
 }
 
+.server-setting-toggle {
+	margin-top: 8px;
+}
+
 .server-setting-copy p {
 	margin: 0;
 	overflow-wrap: anywhere;

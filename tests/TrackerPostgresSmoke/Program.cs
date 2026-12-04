@@ -41,7 +41,15 @@ try
 		INSERT INTO "TestBotRegistry" ("GuildId", "BotId", "BotName", "MaintainerIds", "Purpose", "UpdatedAt", "RetiredAt")
 		VALUES ('401', '402', 'Legacy label', ARRAY['403']::text[], 'Keep registry metadata', now(), now())
 		""", cancellationToken);
+	await setup.Database.MigrateAsync("20261204104810_AddGuildRoleSettings", cancellationToken);
+	await setup.Database.ExecuteSqlRawAsync("""
+		INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryRolesJson")
+		VALUES ('995010', '995011', jsonb_build_object()), ('995020', NULL, jsonb_build_object())
+		""", cancellationToken);
 	await setup.Database.MigrateAsync(cancellationToken);
+	Expect(await GuildRoleSettings.FindAsync(setup, 995010, cancellationToken) is { AutoAssignApplicationRole: true }
+		&& await GuildRoleSettings.FindAsync(setup, 995020, cancellationToken) is { AutoAssignApplicationRole: false },
+		"the auto-assign upgrade preserves assignments only where an Application role was selected");
 	var migratedBot = await setup.Set<TestBotRegistryEntry>().AsNoTracking()
 		.SingleAsync(row => row.GuildId == "401" && row.BotId == "402", cancellationToken);
 	Expect(migratedBot.MaintainerIds.SequenceEqual(["403"]) && migratedBot.Purpose == "Keep registry metadata" && migratedBot.RetiredAt is not null,
@@ -93,9 +101,9 @@ static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOpt
 	await GuildRoleSettings.SeedLegacyAsync(db, config, token);
 	var first = await GuildRoleSettings.FindAsync(db, primary, token);
 	var second = await GuildRoleSettings.FindAsync(db, secondary, token);
-	Expect(first is { ApplicationRoleId: "994101", LibraryDeveloperRoleId: "994102", BotDeveloperRoleId: "994103", UserRoleId: null }
+	Expect(first is { ApplicationRoleId: "994101", AutoAssignApplicationRole: true, LibraryDeveloperRoleId: "994102", BotDeveloperRoleId: "994103", UserRoleId: null }
 		&& first.LibraryRoles().GetValueOrDefault(994104UL) == "Legacy library", "only the primary server inherits legacy developer and library roles");
-	Expect(second is { ApplicationRoleId: "994201", LibraryDeveloperRoleId: null, BotDeveloperRoleId: null, UserRoleId: null }
+	Expect(second is { ApplicationRoleId: "994201", AutoAssignApplicationRole: true, LibraryDeveloperRoleId: null, BotDeveloperRoleId: null, UserRoleId: null }
 		&& !second.TestBotsEnabled && !second.AllowsTestBots([994103, 994201]), "the other server inherits only its Application role and defaults off");
 	Expect(await GuildRoleSettings.FindAsync(db, 994300, token) is null, "an Application role cannot add a server to the allowlist");
 
