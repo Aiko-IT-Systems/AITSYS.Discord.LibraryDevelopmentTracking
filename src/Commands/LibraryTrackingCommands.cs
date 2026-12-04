@@ -39,7 +39,10 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			await using (var scope = scopeFactory.CreateAsyncScope())
 			{
 				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-				feature = await tracker.GetFeatureAsync(featureId);
+				var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+				var includeUnpublished = ephemeral && (isAdmin || await GuildRoleSettings.CanViewUnpublishedTrackersAsync(db,
+					DiscordBot.Configuration.DiscordConfig, ctx.Client, ctx.UserId, null));
+				feature = await tracker.GetFeatureAsync(featureId, includeUnpublished);
 				allowedNames = (await tracker.ResolveLibrariesAsync(allowedLibraries, allowedLibraries.Keys))
 					.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 			}
@@ -171,6 +174,19 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				return;
 
 			// Compare against the DB, not the cached feature view used to build the menu.
+			await using (var scope = scopeFactory.CreateAsyncScope())
+			{
+				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+				var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+				var includeUnpublished = ephemeral && (isAdmin || await GuildRoleSettings.CanViewUnpublishedTrackersAsync(db,
+					DiscordBot.Configuration.DiscordConfig, ctx.Client, ctx.UserId, null));
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, includeUnpublished))
+				{
+					await ctx.EditResponseAsync(CommandConfirmation.BuildResponse("This tracker is no longer available to you. No changes were made.", DiscordColor.Yellow));
+					return;
+				}
+			}
+
 			var stateAtConfirmation = await ReadImplementationStateAsync(scopeFactory, implementationId);
 			if (stateAtConfirmation != stateBeforePreview)
 			{
@@ -238,7 +254,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			_ => throw new ArgumentException("Enter one of: Not Started, In Progress, In Review, Ready For Release, Released.", nameof(status))
 		};
 
-	[SlashCommand("get_status", "Get the status of a library across tracked features")]
+	[SlashCommand("get_status", "Get the status of a library across published trackers")]
 	public async Task GetLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(DiscordLibraryListProvider)), Option("library", "The library to get the status from", true)] string library)
 	{
 		try
@@ -333,7 +349,10 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
 			await using var scope = scopeFactory.CreateAsyncScope();
 			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-			var feature = await tracker.GetFeatureAsync(featureId);
+			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+			var includeUnpublished = ctx.User.IsStaff || ctx.UserId is 856780995629154305
+				|| await GuildRoleSettings.CanViewUnpublishedTrackersAsync(db, DiscordBot.Configuration.DiscordConfig, ctx.Client, ctx.UserId, null);
+			var feature = await tracker.GetFeatureAsync(featureId, includeUnpublished);
 			if (feature is null)
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Could not find that feature.")], accentColor: DiscordColor.DarkRed)));

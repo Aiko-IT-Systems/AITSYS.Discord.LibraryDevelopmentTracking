@@ -6,7 +6,7 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 const endpoint = "/api/admin/tracker/server-settings";
 const none = "none";
 type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
-type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; autoAssignApplicationRole: boolean };
+type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean };
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
 type Library = { id: string; name: string; isActive: boolean };
@@ -14,9 +14,9 @@ type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[] 
 type Editor = { snapshot: Snapshot; draft: Draft };
 const roleFields: { key: RoleField; label: string; description: string }[] = [
 	{ key: "applicationRoleId", label: "Application role", description: "Choose the role to use when auto-assigning roles to new bots." },
-	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Members with this role can edit the libraries mapped below." },
-	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Grants Test Bots access in this server, the same as User." },
-	{ key: "userRoleId", label: "User role", description: "Grants Test Bots access in this server, the same as Bot Developer." },
+	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Lets members update their assigned libraries. This role does not grant Test Bots access." },
+	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Lets members request, claim, and manage their own test bots in this server." },
+	{ key: "userRoleId", label: "User role", description: "Lets general members use the same Test Bots actions as Bot Developers. This setting does not grant access to unpublished trackers." },
 ];
 
 function SettingRow({ label, description, children }: { label: string; description: string; children: ReactNode }) {
@@ -32,7 +32,8 @@ function SettingRow({ label, description, children }: { label: string; descripti
 function draftOf(value: Snapshot): Draft {
 	return {
 		applicationRoleId: value.applicationRoleId, autoAssignApplicationRole: value.autoAssignApplicationRole ?? false,
-		libraryDeveloperRoleId: value.libraryDeveloperRoleId,
+		libraryDeveloperRoleId: value.libraryDeveloperRoleId, libraryDevelopersCanViewUnpublished: value.libraryDevelopersCanViewUnpublished ?? false,
+		botDevelopersCanViewUnpublished: value.botDevelopersCanViewUnpublished ?? false,
 		botDeveloperRoleId: value.botDeveloperRoleId, userRoleId: value.userRoleId, libraryMappings: { ...value.libraryMappings },
 	};
 }
@@ -118,16 +119,23 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 				const options = editor.snapshot.roles.filter((role) => key !== "applicationRoleId" || role.assignableToBots)
 					.map((role) => ({ value: role.id, label: role.name, disabled: false }));
 				const current = draft[key];
+				const privateGrant = key === "libraryDeveloperRoleId" ? "libraryDevelopersCanViewUnpublished"
+					: key === "botDeveloperRoleId" ? "botDevelopersCanViewUnpublished" : null;
 				if (current && !options.some((role) => role.value === current))
 					options.push({ value: current, label: "Unavailable role " + current, disabled: true });
 				return <SettingRow key={key} label={label} description={description}>
 					<Select<string> label={label} fullWidth value={current ?? none}
 						options={[{ value: none, label: "Off", disabled: false }, ...options]}
 						onChange={(value) => updateDraft((valueBefore) => ({ ...valueBefore, [key]: value === none ? null : value,
-								autoAssignApplicationRole: key === "applicationRoleId" && value === none ? false : valueBefore.autoAssignApplicationRole }))} />
+								autoAssignApplicationRole: key === "applicationRoleId" && value === none ? false : valueBefore.autoAssignApplicationRole,
+								...(privateGrant && valueBefore[key] !== value ? { [privateGrant]: false } : {}) }))} />
 						{key === "applicationRoleId" && <div className="server-setting-toggle">
 							<Switch label="Auto-assign to new bots" checked={draft.autoAssignApplicationRole} disabled={!draft.applicationRoleId || busy}
 								onChange={(checked) => updateDraft((previous) => ({ ...previous, autoAssignApplicationRole: checked }))} />
+						</div>}
+						{privateGrant && <div className="server-setting-toggle">
+							<Switch label="Can view unpublished trackers" checked={draft[privateGrant]} disabled={!current || busy}
+								onChange={(checked) => updateDraft((previous) => ({ ...previous, [privateGrant]: checked }))} />
 						</div>}
 					</SettingRow>;
 				})}
@@ -176,6 +184,10 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 				<ModalBody>
 					<Text tag="p" variant="text-sm/normal">{draft.botDeveloperRoleId || draft.userRoleId
 						? "Test Bots will be available only to members with either configured role." : "Test Bots will be unavailable to members of this server."}</Text>
+					<Text tag="p" variant="text-sm/normal">{[draft.libraryDevelopersCanViewUnpublished ? "Library Developers" : null,
+						draft.botDevelopersCanViewUnpublished ? "Bot Developers" : null].filter(Boolean).join(" and ") || "No developer role"}
+						{draft.libraryDevelopersCanViewUnpublished || draft.botDevelopersCanViewUnpublished
+							? " will be able to view unpublished trackers." : " will grant access to unpublished trackers."}</Text>
 					{saveError && <Text tag="p" variant="text-sm/normal" color="text-feedback-critical" role="alert">{saveError}</Text>}
 				</ModalBody>
 				<ModalActionBar actions={[

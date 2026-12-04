@@ -74,7 +74,7 @@ public sealed partial class TrackerService
 	{
 		var normalizedName = libraryName.ToLowerInvariant();
 		var rows = await this._db.Implementations.AsNoTracking()
-			.Where(implementation => implementation.Feature.IsActive && implementation.Library.IsActive
+			.Where(implementation => implementation.Feature.IsActive && implementation.Feature.IsPublic && implementation.Library.IsActive
 				&& implementation.Library.Name.ToLower() == normalizedName)
 			.OrderBy(implementation => implementation.Feature.SortOrder)
 			.ThenBy(implementation => implementation.Feature.Title)

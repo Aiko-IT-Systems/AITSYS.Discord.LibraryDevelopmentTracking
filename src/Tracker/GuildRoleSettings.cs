@@ -7,6 +7,9 @@ using System.Text.Json;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
+using DisCatSharp;
+using DisCatSharp.Exceptions;
+
 using Microsoft.EntityFrameworkCore;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
@@ -17,7 +20,9 @@ internal sealed class GuildRoleSettings
 	public string? ApplicationRoleId { get; set; }
 	public bool AutoAssignApplicationRole { get; set; }
 	public string? LibraryDeveloperRoleId { get; set; }
+	public bool LibraryDevelopersCanViewUnpublished { get; set; }
 	public string? BotDeveloperRoleId { get; set; }
+	public bool BotDevelopersCanViewUnpublished { get; set; }
 	public string? UserRoleId { get; set; }
 	public string LibraryRolesJson { get; set; } = "{}";
 	public uint Revision { get; set; }
@@ -32,6 +37,34 @@ internal sealed class GuildRoleSettings
 
 	internal bool AllowsTestBots(IReadOnlyCollection<ulong> roles)
 		=> HasRole(this.BotDeveloperRoleId, roles) || HasRole(this.UserRoleId, roles);
+
+	internal bool AllowsUnpublishedTrackers(IReadOnlyCollection<ulong> roles)
+		=> (this.LibraryDevelopersCanViewUnpublished && HasRole(this.LibraryDeveloperRoleId, roles))
+			|| (this.BotDevelopersCanViewUnpublished && HasRole(this.BotDeveloperRoleId, roles));
+
+	internal static async Task<bool> CanViewUnpublishedTrackersAsync(TrackerDbContext db, DiscordConfig config, DiscordClient discord,
+		ulong userId, IReadOnlyCollection<ulong>? memberGuilds, CancellationToken token = default)
+	{
+		var settings = await ListAsync(db, config, token);
+		var matches = await Task.WhenAll(settings
+			.Where(row => row.LibraryDevelopersCanViewUnpublished || row.BotDevelopersCanViewUnpublished)
+			.Select(async row =>
+			{
+				if (!ulong.TryParse(row.GuildId, out var guildId) || (memberGuilds is not null && !memberGuilds.Contains(guildId))
+					|| !discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
+					return false;
+				try
+				{
+					return await guild.TryGetMemberAsync(userId, fetch: true, cancellationToken: token) is { IsBot: false } member
+						&& row.AllowsUnpublishedTrackers(member.RoleIds);
+				}
+				catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
+				{
+					return false;
+				}
+			}));
+		return matches.Any(match => match);
+	}
 
 	internal static bool HasRole(string? roleId, IReadOnlyCollection<ulong> roles)
 		=> ulong.TryParse(roleId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id is not 0 && roles.Contains(id);
@@ -63,8 +96,8 @@ internal sealed class GuildRoleSettings
 			var botRoleId = primary ? FormatOptional(config.BotDeveloperRoleId) : null;
 			var mapping = primary ? JsonSerializer.Serialize(config.LibraryRoleMapping ?? []) : "{}";
 			await db.Database.ExecuteSqlAsync($"""
-				INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "BotDeveloperRoleId", "LibraryRolesJson", "AutoAssignApplicationRole")
-				VALUES ({Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb, {appRoleId is not null})
+				INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "BotDeveloperRoleId", "LibraryRolesJson", "AutoAssignApplicationRole", "LibraryDevelopersCanViewUnpublished", "BotDevelopersCanViewUnpublished")
+				VALUES ({Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb, {appRoleId is not null}, FALSE, FALSE)
 				ON CONFLICT ("GuildId") DO NOTHING
 				""", token);
 		}

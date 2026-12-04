@@ -16,9 +16,9 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class ActivityEditPresenceRoutes
 {
-	internal static void Map(WebApplication app, Func<HttpContext, ActivityAuthService, bool> canViewUnpublished)
+	internal static void Map(WebApplication app, Func<HttpContext, ActivityAuthService, Task<bool>> canViewUnpublished)
 	{
-		app.MapGet("/api/tracking/features/{featureId:guid}/edit-presence", (Guid featureId, Guid tab, HttpContext context,
+		app.MapGet("/api/tracking/features/{featureId:guid}/edit-presence", async (Guid featureId, Guid tab, HttpContext context,
 			ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence, CancellationToken token) =>
 		{
 			if (tab == Guid.Empty)
@@ -29,7 +29,7 @@ internal static class ActivityEditPresenceRoutes
 
 			context.Response.Headers.CacheControl = "no-store";
 			context.Response.Headers["X-Accel-Buffering"] = "no";
-			return Results.ServerSentEvents(ReadAsync(featureId, tab, session.SessionId, canViewUnpublished(context, auth), auth, sessions, db, presence, token));
+			return Results.ServerSentEvents(ReadAsync(featureId, tab, session.SessionId, await canViewUnpublished(context, auth), auth, sessions, db, presence, token));
 		});
 
 		app.MapPut("/api/tracking/implementations/{id:guid}/edit-presence", async (Guid id, PresenceRequest request, HttpContext context,
@@ -42,7 +42,7 @@ internal static class ActivityEditPresenceRoutes
 				{ Type: "Library Developer" or "Admin" or "Employee" } session)
 				return Results.Json(new TrackerEditPresence.Claim("unavailable"));
 
-			var includeUnpublished = canViewUnpublished(context, auth);
+			var includeUnpublished = await canViewUnpublished(context, auth);
 			var library = await db.Implementations.AsNoTracking().Where(item => item.Id == id && item.Feature.IsActive
 				&& (includeUnpublished || item.Feature.IsPublic) && item.Library.IsActive)
 				.Select(item => (Guid?)item.LibraryId).SingleOrDefaultAsync(token);
@@ -74,14 +74,21 @@ internal static class ActivityEditPresenceRoutes
 		string sessionId, bool includeUnpublished, ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence,
 		[EnumeratorCancellation] CancellationToken token)
 	{
-		// One authorized HTTP stream per open tracker, not a Discord REST authorization check per tick.
+		// Recheck private visibility periodically, not on every presence tick.
 		var expires = DateTimeOffset.UtcNow.AddMinutes(2);
+		var recheck = DateTimeOffset.UtcNow.AddSeconds(30);
 		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(4));
 		do
 		{
 			if (sessions.GetSession(sessionId) is not ActivitySession
 				{ Type: "Library Developer" or "Admin" or "Employee", Libraries: { Length: > 0 } libraries } session)
 				yield break;
+
+			if (includeUnpublished && DateTimeOffset.UtcNow >= recheck)
+			{
+				includeUnpublished = await auth.CanViewUnpublishedTrackersAsync(session, token);
+				recheck = DateTimeOffset.UtcNow.AddSeconds(30);
+			}
 
 			var own = await auth.ResolveTrackerLibrariesAsync(libraries, token);
 			var libraryIds = own.Select(item => item.Id).ToArray();

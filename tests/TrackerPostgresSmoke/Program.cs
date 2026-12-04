@@ -105,6 +105,7 @@ static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOpt
 		&& first.LibraryRoles().GetValueOrDefault(994104UL) == "Legacy library", "only the primary server inherits legacy developer and library roles");
 	Expect(second is { ApplicationRoleId: "994201", AutoAssignApplicationRole: true, LibraryDeveloperRoleId: null, BotDeveloperRoleId: null, UserRoleId: null }
 		&& !second.TestBotsEnabled && !second.AllowsTestBots([994103, 994201]), "the other server inherits only its Application role and defaults off");
+	Expect(first is not null && !first.AllowsUnpublishedTrackers([994102, 994103]), "legacy developer role selection alone grants no unpublished access");
 	Expect(await GuildRoleSettings.FindAsync(db, 994300, token) is null, "an Application role cannot add a server to the allowlist");
 
 	await using var admin = new TrackerDbContext(options);
@@ -113,6 +114,7 @@ static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOpt
 	var outdated = await stale.Set<GuildRoleSettings>().SingleAsync(row => row.GuildId == "994200", token);
 	current.UserRoleId = "994202";
 	current.BotDeveloperRoleId = "994203";
+	current.BotDevelopersCanViewUnpublished = true;
 	await admin.SaveChangesAsync(token);
 	outdated.UserRoleId = "994299";
 	try
@@ -130,7 +132,12 @@ static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOpt
 	Expect(first is { BotDeveloperRoleId: "994103" } && second is { ApplicationRoleId: "994201", UserRoleId: "994202", BotDeveloperRoleId: "994203" }
 		&& second.AllowsTestBots([994202]) && second.AllowsTestBots([994203]) && !second.AllowsTestBots([994103, 994201]),
 		"restarting with legacy config preserves edits, either human role grants local access, and other-server or Application roles never do");
-	Console.WriteLine("Passed: server role settings import, default-off membership, equivalent user/developer access, and stale-save protection.");
+	Expect(second is not null && second.AllowsUnpublishedTrackers([994203]) && !second.AllowsUnpublishedTrackers([994202, 994103, 994201]),
+		"an explicit Bot Developer grant is limited to that configured role and does not flow to User, Application, or another server role");
+	first!.LibraryDevelopersCanViewUnpublished = true;
+	Expect(first.AllowsUnpublishedTrackers([994102]) && !first.AllowsUnpublishedTrackers([994103, 994104]),
+		"Library Developer can independently grant unpublished access without granting it to mapped library roles");
+	Console.WriteLine("Passed: role settings import, default-off unpublished access, independent developer grants, and stale-save protection.");
 }
 
 static async Task VerifyTestBotSelfServiceQueriesAsync(TrackerDbContext db, CancellationToken token)

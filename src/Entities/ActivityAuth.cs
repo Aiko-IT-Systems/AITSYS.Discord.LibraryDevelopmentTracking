@@ -359,6 +359,18 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		return [.. libraries.Select(library => (library.Id, library.Name))];
 	}
 
+	internal async Task<bool> CanViewUnpublishedTrackersAsync(ActivitySession session, CancellationToken token)
+	{
+		if (this.IsDesignModeAdmin || session.UserId is 856780995629154305
+			|| session.Type is "Employee" && await this.CanManageTrackersAsync(session))
+			return true;
+
+		await using var scope = trackerScopeFactory.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		return await GuildRoleSettings.CanViewUnpublishedTrackersAsync(db, this._config.DiscordConfig, this._discordClient,
+			session.UserId, session.GuildIds, token);
+	}
+
 	public async Task<bool> CanManageTrackersAsync(ActivitySession session)
 	{
 		if (this.IsDesignModeAdmin)

@@ -17,7 +17,7 @@ public sealed partial class DiscordBot
 	private void MapActivityTrackerRoutes(Config config)
 	{
 		MapTrackerLifecycleRoutes(this.WebApplication);
-		ActivityEditPresenceRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeatures);
+		ActivityEditPresenceRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeaturesAsync);
 
 		this.WebApplication.MapGet("/api/tracking/updates", (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, TrackerUpdates updates, CancellationToken cancellationToken) =>
 		{
@@ -41,7 +41,7 @@ public sealed partial class DiscordBot
 			return !string.Equals(authorization.Type, "Library Developer", StringComparison.Ordinal)
 				|| await auth.ResolveLibraryNamesAsync(authorization.Libraries, cancellationToken) is not { Length: > 0 } libraries
 				? Results.Json(new Dictionary<string, string[]>())
-				: Results.Json(await tracker.GetPendingWorkAsync(libraries, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken));
+				: Results.Json(await tracker.GetPendingWorkAsync(libraries, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken));
 		});
 
 		this.WebApplication.MapPost("/api/admin/tracker/features", async (
@@ -200,13 +200,13 @@ public sealed partial class DiscordBot
 		app.MapGet("/api/tracking/features", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
-			return Results.Json(await tracker.GetFeaturesAsync(CanViewUnpublishedActivityFeatures(context, auth), includeDisabled: await CanViewDisabledTrackersAsync(context, auth),
+			return Results.Json(await tracker.GetFeaturesAsync(await CanViewUnpublishedActivityFeaturesAsync(context, auth), includeDisabled: await CanViewDisabledTrackersAsync(context, auth),
 				cancellationToken: cancellationToken));
 		});
 
 		app.MapGet("/api/tracking/features/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
-			var feature = await tracker.GetFeatureAsync(featureKey, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			var feature = await tracker.GetFeatureAsync(featureKey, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken);
 			if (feature is null && await CanViewDisabledTrackersAsync(context, auth))
 			{
 				context.Response.Headers.CacheControl = "no-store";

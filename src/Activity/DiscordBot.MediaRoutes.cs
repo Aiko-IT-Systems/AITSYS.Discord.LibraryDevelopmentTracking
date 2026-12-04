@@ -115,7 +115,7 @@ public sealed partial class DiscordBot
 			TrackerService tracker,
 			CancellationToken cancellationToken) =>
 		{
-			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken: cancellationToken);
+			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken: cancellationToken);
 			if (media is null && await CanViewDisabledTrackersAsync(context, auth))
 			{
 				context.Response.Headers.CacheControl = "no-store";
@@ -141,7 +141,7 @@ public sealed partial class DiscordBot
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
 				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
 
-			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken: cancellationToken);
+			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken: cancellationToken);
 			if (media is null)
 				return Results.NotFound(new { message = "The tracker media item was not found." });
 
@@ -184,7 +184,7 @@ public sealed partial class DiscordBot
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
 				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
 
-			if (await tracker.GetFeatureAsync(featureId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken) is null)
+			if (await tracker.GetFeatureAsync(featureId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken) is null)
 				return Results.NotFound(new { message = "The requested feature was not found." });
 
 			if (image is null || image.Length == 0)

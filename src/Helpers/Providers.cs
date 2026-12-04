@@ -23,7 +23,10 @@ public class FeatureTrackingListProvider : IAutocompleteProvider
 
 		await using var scope = scopeFactory.CreateAsyncScope();
 		var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-		var features = await tracker.GetFeaturesAsync();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		var includeUnpublished = ctx.User.IsStaff || ctx.User.Id is 856780995629154305
+			|| await GuildRoleSettings.CanViewUnpublishedTrackersAsync(db, DiscordBot.Configuration.DiscordConfig, ctx.Client, ctx.User.Id, null);
+		var features = await tracker.GetFeaturesAsync(includeUnpublished);
 		var search = ctx.FocusedOption.Value?.ToString()?.Trim();
 		return features
 			.Where(feature => string.IsNullOrWhiteSpace(search) || feature.Title.Contains(search, StringComparison.OrdinalIgnoreCase))

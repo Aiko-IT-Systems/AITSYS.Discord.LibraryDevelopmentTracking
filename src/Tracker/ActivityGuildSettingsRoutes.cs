@@ -22,7 +22,7 @@ internal static class ActivityGuildSettingsRoutes
 {
 	private sealed record RoleChoice(string Id, string Name, bool AssignableToBots);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
-		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole);
+		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
@@ -62,7 +62,8 @@ internal static class ActivityGuildSettingsRoutes
 				.Select(library => new { library.Id, library.Name, library.IsActive }).ToArrayAsync(token);
 			return Results.Json(new
 			{
-				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.BotDeveloperRoleId, row.UserRoleId,
+				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.LibraryDevelopersCanViewUnpublished,
+				row.BotDeveloperRoleId, row.BotDevelopersCanViewUnpublished, row.UserRoleId,
 				libraryMappings = row.ReadMappings(), roles, libraries
 			});
 		});
@@ -102,6 +103,14 @@ internal static class ActivityGuildSettingsRoutes
 			if (input.AutoAssignApplicationRole == true && input.ApplicationRoleId is null)
 				return Error(400, "Choose an Application role before enabling auto-assign.");
 
+			if ((input.LibraryDevelopersCanViewUnpublished == true && input.LibraryDeveloperRoleId is null)
+				|| (input.BotDevelopersCanViewUnpublished == true && input.BotDeveloperRoleId is null))
+				return Error(400, "Choose a developer role before granting access to unpublished trackers.");
+
+			var keepLibraryGrant = input.LibraryDeveloperRoleId == row.LibraryDeveloperRoleId && row.LibraryDevelopersCanViewUnpublished;
+			var keepBotGrant = input.BotDeveloperRoleId == row.BotDeveloperRoleId && row.BotDevelopersCanViewUnpublished;
+			row.LibraryDevelopersCanViewUnpublished = input.LibraryDeveloperRoleId is not null && (input.LibraryDevelopersCanViewUnpublished ?? keepLibraryGrant);
+			row.BotDevelopersCanViewUnpublished = input.BotDeveloperRoleId is not null && (input.BotDevelopersCanViewUnpublished ?? keepBotGrant);
 			row.ApplicationRoleId = input.ApplicationRoleId;
 			row.AutoAssignApplicationRole = input.ApplicationRoleId is not null && (input.AutoAssignApplicationRole ?? row.AutoAssignApplicationRole);
 			row.LibraryDeveloperRoleId = input.LibraryDeveloperRoleId;

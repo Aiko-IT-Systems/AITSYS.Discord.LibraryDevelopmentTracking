@@ -39,6 +39,7 @@ internal static class LibraryCreationHttpSmoke
 				AllowLocalDev = true, DiscordGuild = 123456789012345678, DiscordGuilds = [123456789012345679],
 				GuildNames = new() { [123456789012345678] = "Fixture Test Server" },
 				LibraryDeveloperRoleId = 123456789012345682,
+				AllowedGuildIds = [123456789012345678, 123456789012345679],
 				LibraryRoleMapping = new() { [123456789012345681] = "Library lifecycle fixture" }
 			}
 		};
@@ -87,6 +88,7 @@ internal static class LibraryCreationHttpSmoke
 		await app.StartAsync(cancellationToken);
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 		await VerifyServerSettingsAsync(client, cancellationToken);
+		await VerifyUnpublishedVisibilityAsync(app.Services.GetRequiredService<ActivityAuthService>());
 		config.DesignMode.IsActive = false;
 		var registry = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots", cancellationToken);
 		var guilds = registry.GetProperty("guilds");
@@ -130,6 +132,28 @@ internal static class LibraryCreationHttpSmoke
 		await LibraryLifecycleHttpSmoke.VerifyAsync(client, db, cancellationToken);
 	}
 
+	private static async Task VerifyUnpublishedVisibilityAsync(ActivityAuthService auth)
+	{
+		const ulong guildId = 123456789012345679;
+		var now = DateTimeOffset.UtcNow;
+		var context = new DefaultHttpContext();
+		context.Request.Host = new HostString("tracker-smoke.invalid");
+		var session = new ActivitySession("smoke-session", 123456789012345699, "Viewer", null, null,
+			new AuthorizationSnapshot(true, false, false, true, false), [guildId],
+			new StoredDiscordAccessToken("fixture", "Bearer", 3600, "fixture", "identify guilds", now.AddHours(1)),
+			new ActivityLaunchContext("fixture", null, null, null, guildId, null), now, now.AddHours(1), "Bot Developer");
+		context.Items[typeof(ActivitySession)] = session;
+		if (await DiscordBot.CanViewUnpublishedActivityFeaturesAsync(context, auth))
+			throw new InvalidOperationException("The launch server and a Bot Developer session label cannot grant unpublished access.");
+
+		var staffContext = new DefaultHttpContext();
+		staffContext.Request.Host = context.Request.Host;
+		staffContext.Items[typeof(ActivitySession)] = session with { UserId = 856780995629154305, Type = "Admin" };
+		if (!await DiscordBot.CanViewUnpublishedActivityFeaturesAsync(staffContext, auth))
+			throw new InvalidOperationException("Admin access should remain independent of developer grants.");
+		Console.WriteLine("Passed: the Activity launch allowlist and legacy developer type no longer grant unpublished access; admin access remains.");
+	}
+
 	private static async Task VerifyServerSettingsAsync(HttpClient client, CancellationToken token)
 	{
 		const string root = "/api/admin/tracker/server-settings/";
@@ -152,6 +176,9 @@ internal static class LibraryCreationHttpSmoke
 			throw new InvalidOperationException("Legacy settings should seed only the primary developer role and leave the other server off.");
 
 		using var crossServer = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = unrelatedRole }, token);
+		using var missingRole = await client.PutAsJsonAsync(other, new { expectedRevision = revision, botDevelopersCanViewUnpublished = true }, token);
+		if (missingRole.StatusCode != HttpStatusCode.BadRequest)
+			throw new InvalidOperationException("Unpublished visibility cannot be granted without a selected developer role.");
 		using var saved = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
 		using var stale = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
 		var updated = await client.GetFromJsonAsync<JsonElement>(other, token);

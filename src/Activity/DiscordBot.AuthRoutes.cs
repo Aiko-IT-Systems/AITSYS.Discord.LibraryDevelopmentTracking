@@ -174,12 +174,22 @@ public sealed partial class DiscordBot
 			? CanManageTrackersAsync(context, auth)
 			: Task.FromResult(false);
 
-	private static bool CanViewUnpublishedActivityFeatures(HttpContext context, ActivityAuthService auth)
+	internal static Task<bool> CanViewUnpublishedActivityFeaturesAsync(HttpContext context, ActivityAuthService auth)
 	{
-		return auth.IsLocalDevAllowed(context.Request) || auth.IsDesignModeAdmin || context.Items[typeof(ActivitySession)] is ActivitySession { Type: "Bot Developer" } || (context.Items[typeof(ActivitySession)] is ActivitySession
-		{ LaunchContext.GuildId: { } guildId }
-			&& Configuration.DiscordConfig.AllowedGuildIds.Contains(guildId));
+		if (auth.IsLocalDevAllowed(context.Request) || auth.IsDesignModeAdmin)
+			return Task.FromResult(true);
+		if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+			return Task.FromResult(false);
+
+		if (context.Items[typeof(UnpublishedTrackerAccess)] is not Task<bool> access)
+		{
+			access = auth.CanViewUnpublishedTrackersAsync(session, context.RequestAborted);
+			context.Items[typeof(UnpublishedTrackerAccess)] = access;
+		}
+		return access;
 	}
+
+	private sealed class UnpublishedTrackerAccess;
 
 	private static bool ShouldPartitionCookies(HttpRequest request)
 		=> HostAllowlist.IsDiscordWorkerRequest(request)

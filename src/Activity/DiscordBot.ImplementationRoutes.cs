@@ -29,7 +29,7 @@ public sealed partial class DiscordBot
 			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
 			if (!localDev && session is null)
 				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
-			if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+			if (!await tracker.IsImplementationVisibleAsync(implementationId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken))
 				return Results.NotFound(new { message = "The implementation was not found." });
 			var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 			if (library is null)
@@ -63,7 +63,7 @@ public sealed partial class DiscordBot
 				return Results.BadRequest(new { message = "Select a valid implementation status." });
 			try
 			{
-				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken))
 					return Results.NotFound(new { message = "The implementation was not found." });
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
@@ -111,7 +111,7 @@ public sealed partial class DiscordBot
 
 			try
 			{
-				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken))
 					return Results.NotFound(new { message = "The implementation was not found." });
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
@@ -172,7 +172,7 @@ public sealed partial class DiscordBot
 
 			try
 			{
-				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken))
 					return Results.NotFound(new { message = "The implementation was not found." });
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
@@ -219,7 +219,7 @@ public sealed partial class DiscordBot
 
 			try
 			{
-				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
+				if (!await tracker.IsImplementationVisibleAsync(implementationId, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken))
 					return Results.NotFound(new { message = "The implementation was not found." });
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
