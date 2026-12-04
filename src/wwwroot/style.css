@@ -1272,28 +1272,6 @@ button {
 	flex-basis: 100%;
 }
 
-.github-sync-row p {
-	margin: 6px 0 0;
-	overflow-wrap: anywhere;
-}
-
-.github-sync-times {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 20px;
-	margin: 10px 0 0;
-	font-size: 12px;
-}
-
-.github-sync-times dt {
-	color: var(--text-subtle, #b5bac1);
-}
-
-.github-sync-times dd {
-	margin: 3px 0 0;
-	font-variant-numeric: tabular-nums;
-}
-
 .admin-access-content.library-management,
 .admin-access-content.test-bot-registry {
 	display: grid;

@@ -670,7 +670,7 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 								query={adminFeatureSearch}
 								placeholder="Search features"
 								aria-label="Search feature access settings"
-								size="sm"
+								size="md"
 								onChange={(query) =>
 									setAdminFeatureSearch(query)
 								}

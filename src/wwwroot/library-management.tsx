@@ -148,12 +148,12 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 					<>
 						<form className="admin-list-tools" onSubmit={(event) => { event.preventDefault(); void refresh(); }}>
 							<div className="admin-feature-search">
-								<SearchBar query={search} size="sm" placeholder="Search libraries, languages or repositories"
+								<SearchBar query={search} size="md" placeholder="Search libraries, languages or repositories"
 									aria-label="Search libraries" onChange={setSearch} />
 							</div>
 							<IconButton aria-label="Apply search or reload libraries" title="Apply search or reload libraries"
-								type="submit" size="sm" icon={RefreshIcon} variant="secondary" loading={pending} />
-							<Button type="button" size="sm" variant="primary" text="Add library" disabled={pending} onClick={() => setMode("create")} />
+								type="submit" icon={RefreshIcon} variant="secondary" loading={pending} />
+							<Button type="button" variant="primary" text="Add library" disabled={pending} onClick={() => setMode("create")} />
 						</form>
 						{catalog && (
 							<>

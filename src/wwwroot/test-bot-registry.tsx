@@ -134,7 +134,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								options={snapshot.guilds.map((guild) => ({ label: guild.name, value: guild.id }))}
 								onChange={(value) => { setQuery(""); void load(value); }} />
 							<div className="admin-feature-search">
-								<SearchBar query={query} size="sm" placeholder="Search bots, maintainers or libraries"
+								<SearchBar query={query} size="md" placeholder="Search bots, maintainers or libraries"
 									aria-label="Search test bots" onChange={setQuery} />
 							</div>
 							<IconButton aria-label="Refresh test bots" title="Refresh test bots" variant="secondary" size="sm"

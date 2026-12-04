@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Card, Chip, IconButton, SearchBar, Text } from "@discord/mana";
 import { RefreshIcon } from "./icons";
+import "./github-sync.css";
 
 const outcomes = {
 	Checked: "PR checked",
@@ -35,8 +36,10 @@ export type GitHubSyncSnapshot = {
 	}[];
 };
 
-function formatTime(value: string | null) {
-	return value ? new Date(value).toLocaleString() : "Not recorded";
+const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function SyncTime({ value }: { value: string }) {
+	return <time dateTime={value}>{timeFormat.format(new Date(value))}</time>;
 }
 
 export function GitHubSyncPanel({ load, onError }: {
@@ -73,49 +76,80 @@ export function GitHubSyncPanel({ load, onError }: {
 				<Text variant="text-md/semibold" tag="span">GitHub Sync</Text>
 				<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
 			</summary>
-			<div className="admin-access-content" aria-busy={loading}>
+			<div className="admin-access-content github-sync" aria-busy={loading}>
+				{snapshot && (
+					<Card padding={12}>
+						<div className="github-sync-overview">
+							<div className="github-sync-polling">
+								<Chip text={snapshot.mode === "Enabled" ? "Polling enabled" : "Polling paused"}
+									variant={snapshot.mode === "Enabled" ? "greenLight" : snapshot.mode === "TokenMissing" ? "yellowLight" : "grayLight"} />
+								<Text variant="text-sm/normal" color="text-subtle" tag="p">
+									{snapshot.mode === "PreviewDisabled" ? "Design preview" : snapshot.mode === "TokenMissing" ? "GitHub token not configured" :
+										snapshot.latestSuccess ? <>Last successful check: <SyncTime value={snapshot.latestSuccess} /></> : "No successful checks yet"}
+								</Text>
+								{snapshot.mode !== "Enabled" && snapshot.latestSuccess && (
+									<Text variant="text-sm/normal" color="text-subtle" tag="p">Last successful check: <SyncTime value={snapshot.latestSuccess} /></Text>
+								)}
+							</div>
+							<dl className="github-sync-metrics" aria-label={appliedSearch ? "Search summary" : "Sync summary"}>
+								<div><dt>Tracked PRs</dt><dd>{snapshot.tracked.toLocaleString()}</dd></div>
+								{snapshot.mode === "Enabled" && <div><dt>Eligible now</dt><dd>{snapshot.due.toLocaleString()}</dd></div>}
+								<div><dt>Awaiting release</dt><dd>{snapshot.waitingForRelease.toLocaleString()}</dd></div>
+							</dl>
+						</div>
+					</Card>
+				)}
 				<form className="admin-list-tools" onSubmit={(event) => { event.preventDefault(); void refresh(); }}>
 					<div className="admin-feature-search">
-						<SearchBar query={search} size="sm" placeholder="Search trackers, libraries or repositories"
-							aria-label="Search GitHub Sync" onChange={setSearch} />
+						<SearchBar query={search} size="md" placeholder="Search pull requests"
+							aria-label="Search GitHub Sync by tracker, library or repository" onChange={setSearch} />
 					</div>
 					<IconButton aria-label="Apply search or refresh GitHub Sync" title="Apply search or refresh GitHub Sync"
 						type="submit" size="sm" icon={RefreshIcon} variant="secondary" loading={loading} />
 				</form>
 				{snapshot && (
-					<>
-						<p role="status" className="muted">
-							{snapshot.mode === "PreviewDisabled" ? "Polling disabled in design preview." : snapshot.mode === "TokenMissing" ? "Polling disabled: GitHub token not configured." : "Polling enabled."}
-							{" "}Last successful check: {formatTime(snapshot.latestSuccess)}.
-						</p>
-						<Card padding={12}>
-							<Text variant="text-sm/semibold" tag="p">
-								{snapshot.tracked.toLocaleString()} tracked · {snapshot.due.toLocaleString()} eligible now · {snapshot.waitingForRelease.toLocaleString()} merged
+					<div className="github-sync-results">
+						<div className="github-sync-list-heading">
+							<Text variant="text-sm/semibold" tag="h3">Pull request checks</Text>
+							<Text variant="text-sm/normal" color="text-subtle" tag="span" role="status">
+								{snapshot.rows.length.toLocaleString()} of {snapshot.tracked.toLocaleString()} shown{appliedSearch ? ` for “${appliedSearch}”` : ""}
 							</Text>
-						</Card>
-						<p role="status" className="muted">
-							{snapshot.rows.length} of {snapshot.tracked} shown{appliedSearch ? ` for “${appliedSearch}”` : ""}.
-							{snapshot.mode === "Enabled" ? " Eligibility is the earliest retry time, not an exact schedule." : ""}
-						</p>
-						<div className="publication-list" role="region" aria-label="Tracked pull request checks" tabIndex={0}>
-							{snapshot.rows.map((row) => (
-								<Card padding={12} key={row.id} className="github-sync-row">
-									<div className="system-health-card-title">
-										<Text variant="text-md/semibold" tag="strong">{row.tracker} · {row.library}</Text>
-										<Chip text={row.state} variant={row.state === "Merged" ? "blurpleDark" : "grayDark"} />
-									</div>
-									<Text variant="text-sm/normal" color="text-subtle" tag="p">
-										{row.repository} #{row.number} · {row.outcome ? outcomes[row.outcome] : "No outcome recorded yet"}
-									</Text>
-									<dl className="github-sync-times">
-										<div><dt>Last attempt</dt><dd>{formatTime(row.lastAttempt)}</dd></div>
-										<div><dt>Last success</dt><dd>{formatTime(row.lastSuccess)}</dd></div>
-										<div><dt>Next eligibility</dt><dd>{snapshot.mode === "Enabled" ? row.eligibleAt ? formatTime(row.eligibleAt) : "Next poll" : "Polling disabled"}</dd></div>
-									</dl>
-								</Card>
-							))}
 						</div>
-					</>
+						{snapshot.rows.length ? (
+							<div className="publication-list github-sync-scroll" role="region" aria-label="Tracked pull request checks" tabIndex={0}>
+								<ul className="github-sync-list">
+									{snapshot.rows.map((row) => (
+										<li key={row.id} className="github-sync-entry">
+											<div className="github-sync-identity">
+												<Text variant="text-md/semibold" tag="strong">{row.tracker}</Text>
+												<Text variant="text-sm/normal" color="text-subtle" tag="p">{row.library} · {row.repository} #{row.number}</Text>
+											</div>
+											<Chip text={row.state} variant={row.state === "Merged" ? "blurpleDark" : row.state === "Open" ? "greenLight" : "grayDark"} />
+											{(row.outcome || row.lastAttempt || row.lastSuccess || (snapshot.mode === "Enabled" && row.eligibleAt)) && (
+												<div className="github-sync-diagnostics">
+													{row.outcome && <Text variant="text-sm/medium" tag="span">{outcomes[row.outcome]}</Text>}
+													{(row.lastAttempt || row.lastSuccess || (snapshot.mode === "Enabled" && row.eligibleAt)) && (
+														<dl className="github-sync-timestamps">
+															{row.lastAttempt && <div><dt>Last attempt</dt><dd><SyncTime value={row.lastAttempt} /></dd></div>}
+															{row.lastSuccess && <div><dt>Last success</dt><dd><SyncTime value={row.lastSuccess} /></dd></div>}
+															{snapshot.mode === "Enabled" && row.eligibleAt && <div><dt>Eligible from</dt><dd><SyncTime value={row.eligibleAt} /></dd></div>}
+														</dl>
+													)}
+												</div>
+											)}
+										</li>
+									))}
+								</ul>
+							</div>
+						) : (
+							<Text variant="text-sm/normal" color="text-subtle" tag="p" className="github-sync-empty">
+								{appliedSearch ? "No pull requests match this search." : "No pull requests are being tracked for automatic sync."}
+							</Text>
+						)}
+						{snapshot.mode === "Enabled" && snapshot.rows.length > 0 && (
+							<Text variant="text-xs/normal" color="text-subtle" tag="p">Eligibility is the earliest retry time, not an exact schedule.</Text>
+						)}
+					</div>
 				)}
 			</div>
 		</details>

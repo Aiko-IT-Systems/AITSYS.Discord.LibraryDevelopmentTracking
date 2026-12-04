@@ -1,0 +1,135 @@
+.admin-access-content.github-sync,
+.github-sync-results {
+	display: grid;
+	min-width: 0;
+	gap: 12px;
+}
+
+.admin-access-content.github-sync {
+	padding-bottom: 16px;
+}
+
+.github-sync .admin-list-tools {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	margin: 0;
+}
+
+.github-sync-overview {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 12px 24px;
+}
+
+.github-sync-polling {
+	display: grid;
+	justify-items: start;
+	min-width: 0;
+	gap: 5px;
+}
+
+.github-sync p,
+.github-sync h3,
+.github-sync dl,
+.github-sync dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.github-sync-metrics {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 24px;
+}
+
+.github-sync-metrics > div {
+	display: grid;
+	gap: 2px;
+}
+
+.github-sync-metrics dt,
+.github-sync-timestamps {
+	color: var(--text-subtle, #b5bac1);
+	font-size: 12px;
+}
+
+.github-sync-metrics dd {
+	grid-row: 1;
+	color: var(--text-strong, #f2f3f5);
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 1.15;
+	font-variant-numeric: tabular-nums;
+}
+
+.github-sync-list-heading {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	overflow-wrap: anywhere;
+}
+
+.github-sync-scroll.publication-list {
+	padding: 0;
+	border-block: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+}
+
+.github-sync-list {
+	min-width: 0;
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+.github-sync-entry {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: start;
+	gap: 8px 12px;
+	padding: 10px 8px;
+}
+
+.github-sync-entry + .github-sync-entry,
+.github-sync-empty {
+	border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+}
+
+.github-sync-identity {
+	display: grid;
+	min-width: 0;
+	gap: 2px;
+	overflow-wrap: anywhere;
+}
+
+.github-sync-diagnostics {
+	grid-column: 1 / -1;
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.github-sync-timestamps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+}
+
+.github-sync-timestamps > div {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 6px;
+}
+
+.github-sync-timestamps dd {
+	color: var(--text-strong, #f2f3f5);
+	font-variant-numeric: tabular-nums;
+}
+
+.github-sync-empty {
+	padding: 12px 8px;
+}
