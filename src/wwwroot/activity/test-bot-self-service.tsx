@@ -53,10 +53,14 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const [notice, setNotice] = useState("");
 	const [editing, setEditing] = useState<{ bot: ManagedBot; purpose: string } | null>(null);
 	const [addingServer, setAddingServer] = useState<{ bot: ManagedBot; guildId: string; note: string } | null>(null);
-	const requestTargets = (bot: ManagedBot) => snapshot?.guilds.filter((server) =>
-		!snapshot.registered?.some((entry) => entry.botId === bot.botId && entry.guildId === server.id)
-		&& !snapshot.requests.some((request) => request.botId === bot.botId && request.guildId === server.id && request.decision === null)) ?? [];
-	const availableTargets = addingServer ? requestTargets(addingServer.bot) : [];
+	const requestTargets = (botId: string) => {
+		const registrations = snapshot?.registered?.filter((entry) => entry.botId === botId);
+		if (!snapshot || !registrations?.length) return [];
+		return snapshot.guilds.filter((server) =>
+			!registrations.some((entry) => entry.guildId === server.id || entry.presentIn?.some((present) => present.id === server.id))
+			&& !snapshot.requests.some((request) => request.botId === botId && request.guildId === server.id && request.decision === null));
+	};
+	const availableTargets = addingServer ? requestTargets(addingServer.bot.botId) : [];
 	const guildName = (id: string) => snapshot?.guilds.find((entry) => entry.id === id)?.name ?? id;
 	const selectedGuild = snapshot?.guilds.some((entry) => entry.id === guild) ? guild : snapshot?.guilds[0]?.id ?? "";
 
@@ -157,8 +161,8 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 							<div className="test-bot-counts">
 								<Button text="Edit details" size="sm" variant="secondary" disabled={busy}
 									onClick={() => setEditing({ bot, purpose: bot.purpose ?? "" })} />
-								{requestTargets(bot).length > 0 && <Button text="Request another server" size="sm" variant="secondary" disabled={busy}
-									onClick={() => setAddingServer({ bot, guildId: requestTargets(bot)[0].id, note: "" })} />}
+								{requestTargets(bot.botId).length > 0 && <Button text="Request another server" size="sm" variant="secondary" disabled={busy}
+									onClick={() => setAddingServer({ bot, guildId: requestTargets(bot.botId)[0].id, note: "" })} />}
 							</div>
 						</div>)}
 					</div>
@@ -176,7 +180,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<ModalHeader title="Request another server" subtitle={addingServer?.bot.botName ?? addingServer?.bot.botId} />
 				<ModalBody>
 					{addingServer && <div className="form-stack">
-						<Text variant="text-sm/normal">Staff will review this request without changing your existing registration.</Text>
+
 						<RegistrationServerPicker guilds={availableTargets} value={addingServer.guildId}
 							onChange={(guildId) => setAddingServer({ ...addingServer, guildId })} disabled={busy || !availableTargets.length} />
 						<TextInput label="What are you testing? (optional)" value={addingServer.note} maxLength={500}
