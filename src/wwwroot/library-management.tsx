@@ -377,7 +377,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 									? "This brings the library back into active tracking and keeps its history. Trackers added since archiving get a Not Started entry."
 									: `This permanently deletes the library and its ${changePreview.library.trackedFeatureCount} tracker ${changePreview.library.trackedFeatureCount === 1 ? "entry" : "entries"}, including PRs, releases, and history. Trackers and test bots stay, but linked test bots will no longer point to this library. This cannot be undone.`}
 						</Text>}
-						{changeError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{changeError}</Text>}
+						{changeError && <Text variant="text-sm/medium" color="red" tag="p" role="alert" className="activity-dialog-error">{changeError}</Text>}
 					</ModalBody>
 					<ModalActionBar actions={[
 						{ text: "Cancel", variant: "secondary", disabled: pending, onClick: closeChange },

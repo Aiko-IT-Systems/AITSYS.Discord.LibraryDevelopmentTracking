@@ -112,7 +112,7 @@ function ActivityFeedbackDialog({ title, message, isError, onAcknowledge }: {
 			<ModalHeader title={title} />
 			{message && (
 				<ModalBody>
-					<Text variant="text-md/normal" tag="p" selectable style={{ overflowWrap: "anywhere" }}>{message}</Text>
+					<Text variant="text-md/normal" color="red" tag="p" selectable style={{ overflowWrap: "anywhere" }}>{message}</Text>
 				</ModalBody>
 			)}
 			<ModalActionBar actions={[{ text: "Okay", variant: "secondary", autoFocus: true, onClick: onAcknowledge }]} />
