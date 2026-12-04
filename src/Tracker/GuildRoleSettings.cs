@@ -21,6 +21,7 @@ internal sealed class GuildRoleSettings
 	public bool AutoAssignApplicationRole { get; set; }
 	public string? LibraryDeveloperRoleId { get; set; }
 	public bool LibraryDevelopersCanViewUnpublished { get; set; }
+	public bool LibraryRoleMappingsEnabled { get; set; }
 	public string? BotDeveloperRoleId { get; set; }
 	public bool BotDevelopersCanViewUnpublished { get; set; }
 	public string? UserRoleId { get; set; }
@@ -28,15 +29,15 @@ internal sealed class GuildRoleSettings
 	public uint Revision { get; set; }
 
 	internal Dictionary<ulong, string> LibraryRoles()
-		=> this.LibraryDeveloperRoleId is null ? [] : this.ReadMappings();
+		=> this.LibraryRoleMappingsEnabled && this.LibraryDeveloperRoleId is not null ? this.ReadMappings() : [];
 
 	internal Dictionary<ulong, string> ReadMappings()
 		=> JsonSerializer.Deserialize<Dictionary<ulong, string>>(this.LibraryRolesJson) ?? [];
 
-	internal bool TestBotsEnabled => this.BotDeveloperRoleId is not null || this.UserRoleId is not null;
+	internal bool TestBotsEnabled => this.LibraryDeveloperRoleId is not null || this.BotDeveloperRoleId is not null || this.UserRoleId is not null;
 
 	internal bool AllowsTestBots(IReadOnlyCollection<ulong> roles)
-		=> HasRole(this.BotDeveloperRoleId, roles) || HasRole(this.UserRoleId, roles);
+		=> HasRole(this.LibraryDeveloperRoleId, roles) || HasRole(this.BotDeveloperRoleId, roles) || HasRole(this.UserRoleId, roles);
 
 	internal bool AllowsUnpublishedTrackers(IReadOnlyCollection<ulong> roles)
 		=> (this.LibraryDevelopersCanViewUnpublished && HasRole(this.LibraryDeveloperRoleId, roles))
@@ -96,8 +97,8 @@ internal sealed class GuildRoleSettings
 			var botRoleId = primary ? FormatOptional(config.BotDeveloperRoleId) : null;
 			var mapping = primary ? JsonSerializer.Serialize(config.LibraryRoleMapping ?? []) : "{}";
 			await db.Database.ExecuteSqlAsync($"""
-				INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "BotDeveloperRoleId", "LibraryRolesJson", "AutoAssignApplicationRole", "LibraryDevelopersCanViewUnpublished", "BotDevelopersCanViewUnpublished")
-				VALUES ({Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb, {appRoleId is not null}, FALSE, FALSE)
+				INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "BotDeveloperRoleId", "LibraryRolesJson", "AutoAssignApplicationRole", "LibraryDevelopersCanViewUnpublished", "BotDevelopersCanViewUnpublished", "LibraryRoleMappingsEnabled")
+				VALUES ({Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb, {appRoleId is not null}, FALSE, FALSE, {libraryRoleId is not null && config.LibraryRoleMapping is { Count: > 0 }})
 				ON CONFLICT ("GuildId") DO NOTHING
 				""", token);
 		}

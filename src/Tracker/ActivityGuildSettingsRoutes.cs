@@ -22,7 +22,7 @@ internal static class ActivityGuildSettingsRoutes
 {
 	private sealed record RoleChoice(string Id, string Name, bool AssignableToBots);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
-		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished);
+		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
@@ -64,7 +64,7 @@ internal static class ActivityGuildSettingsRoutes
 			{
 				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.LibraryDevelopersCanViewUnpublished,
 				row.BotDeveloperRoleId, row.BotDevelopersCanViewUnpublished, row.UserRoleId,
-				libraryMappings = row.ReadMappings(), roles, libraries
+				row.LibraryRoleMappingsEnabled, libraryMappings = row.ReadMappings(), roles, libraries
 			});
 		});
 
@@ -89,15 +89,19 @@ internal static class ActivityGuildSettingsRoutes
 				|| (input.ApplicationRoleId is not null && !roles.Any(role => role.Id == input.ApplicationRoleId && role.AssignableToBots)))
 				return Error(400, "Choose roles that are available in this server. The Application role must be safe to assign to bots.");
 
-			var mappings = input.LibraryMappings ?? [];
+			if (input.LibraryRoleMappingsEnabled == true && input.LibraryDeveloperRoleId is null)
+				return Error(400, "Choose a Library Developer role before enabling library role mappings.");
+
+			var mappingEnabled = input.LibraryDeveloperRoleId is not null && (input.LibraryRoleMappingsEnabled ?? row.LibraryRoleMappingsEnabled);
+			var existing = row.ReadMappings();
+			var mappings = input.LibraryMappings ?? existing;
 			if (mappings.Count > 250)
 				return Error(400, "There are too many library role mappings.");
-			var existing = row.ReadMappings();
 			var libraryIds = await db.Libraries.AsNoTracking().Where(library => library.IsActive).Select(library => library.Id).ToArrayAsync(token);
 			var validLibraries = libraryIds.Select(library => library.ToString("D")).ToHashSet(StringComparer.Ordinal);
 			if (mappings.Any(pair =>
 				pair.Value is null || (!string.Equals(existing.GetValueOrDefault(pair.Key), pair.Value, StringComparison.Ordinal)
-					&& (input.LibraryDeveloperRoleId is null || !roles.Any(role => role.Id == GuildRoleSettings.Format(pair.Key)) || !validLibraries.Contains(pair.Value)))))
+					&& (!mappingEnabled || !roles.Any(role => role.Id == GuildRoleSettings.Format(pair.Key)) || !validLibraries.Contains(pair.Value)))))
 				return Error(400, "Choose roles in this server and libraries from the catalog.");
 
 			if (input.AutoAssignApplicationRole == true && input.ApplicationRoleId is null)
@@ -114,6 +118,7 @@ internal static class ActivityGuildSettingsRoutes
 			row.ApplicationRoleId = input.ApplicationRoleId;
 			row.AutoAssignApplicationRole = input.ApplicationRoleId is not null && (input.AutoAssignApplicationRole ?? row.AutoAssignApplicationRole);
 			row.LibraryDeveloperRoleId = input.LibraryDeveloperRoleId;
+			row.LibraryRoleMappingsEnabled = mappingEnabled;
 			row.BotDeveloperRoleId = input.BotDeveloperRoleId;
 			row.UserRoleId = input.UserRoleId;
 			row.LibraryRolesJson = JsonSerializer.Serialize(mappings);

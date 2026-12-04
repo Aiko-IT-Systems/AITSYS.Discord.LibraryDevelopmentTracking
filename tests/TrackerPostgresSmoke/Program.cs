@@ -43,13 +43,13 @@ try
 		""", cancellationToken);
 	await setup.Database.MigrateAsync("20261204104810_AddGuildRoleSettings", cancellationToken);
 	await setup.Database.ExecuteSqlRawAsync("""
-		INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryRolesJson")
-		VALUES ('995010', '995011', jsonb_build_object()), ('995020', NULL, jsonb_build_object())
+		INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "LibraryRolesJson")
+		VALUES ('995010', '995011', '995012', jsonb_build_object('995013', 'Legacy library')), ('995020', NULL, NULL, jsonb_build_object())
 		""", cancellationToken);
 	await setup.Database.MigrateAsync(cancellationToken);
-	Expect(await GuildRoleSettings.FindAsync(setup, 995010, cancellationToken) is { AutoAssignApplicationRole: true }
-		&& await GuildRoleSettings.FindAsync(setup, 995020, cancellationToken) is { AutoAssignApplicationRole: false },
-		"the auto-assign upgrade preserves assignments only where an Application role was selected");
+	Expect(await GuildRoleSettings.FindAsync(setup, 995010, cancellationToken) is { AutoAssignApplicationRole: true, LibraryRoleMappingsEnabled: true }
+		&& await GuildRoleSettings.FindAsync(setup, 995020, cancellationToken) is { AutoAssignApplicationRole: false, LibraryRoleMappingsEnabled: false },
+		"the role settings upgrades preserve existing automatic application assignments and library mappings");
 	var migratedBot = await setup.Set<TestBotRegistryEntry>().AsNoTracking()
 		.SingleAsync(row => row.GuildId == "401" && row.BotId == "402", cancellationToken);
 	Expect(migratedBot.MaintainerIds.SequenceEqual(["403"]) && migratedBot.Purpose == "Keep registry metadata" && migratedBot.RetiredAt is not null,
@@ -134,7 +134,14 @@ static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOpt
 		"restarting with legacy config preserves edits, either human role grants local access, and other-server or Application roles never do");
 	Expect(second is not null && second.AllowsUnpublishedTrackers([994203]) && !second.AllowsUnpublishedTrackers([994202, 994103, 994201]),
 		"an explicit Bot Developer grant is limited to that configured role and does not flow to User, Application, or another server role");
-	first!.LibraryDevelopersCanViewUnpublished = true;
+	first!.LibraryRoleMappingsEnabled = false;
+	Expect(first.TestBotsEnabled && first.AllowsTestBots([994102]) && !first.AllowsTestBots([994104])
+		&& first.LibraryRoles().Count is 0 && first.ReadMappings().ContainsKey(994104UL),
+		"turning off mappings disables library assignments without removing them or revoking Library Developer Test Bots access");
+	Expect(new GuildRoleSettings { GuildId = "994100", LibraryDeveloperRoleId = "994102" } is { TestBotsEnabled: true } libraryOnly
+		&& libraryOnly.AllowsTestBots([994102]) && !libraryOnly.AllowsTestBots([994103, 994104]),
+		"a server with only a Library Developer role configured still offers Test Bots exclusively to that role");
+	first.LibraryDevelopersCanViewUnpublished = true;
 	Expect(first.AllowsUnpublishedTrackers([994102]) && !first.AllowsUnpublishedTrackers([994103, 994104]),
 		"Library Developer can independently grant unpublished access without granting it to mapped library roles");
 	Console.WriteLine("Passed: role settings import, default-off unpublished access, independent developer grants, and stale-save protection.");
