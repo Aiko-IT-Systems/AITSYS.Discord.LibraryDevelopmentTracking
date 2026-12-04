@@ -35,6 +35,13 @@ button {
 	color: inherit;
 }
 
+/* Mana uses absolutely positioned native inputs; keep the hidden inputs
+   inside their labels so focusing them cannot scroll the Activity shell. */
+.mana-switch,
+.mana-checkbox {
+	position: relative;
+}
+
 .activity-shell {
 	position: relative;
 	display: flex;
