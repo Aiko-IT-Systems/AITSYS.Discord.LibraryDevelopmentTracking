@@ -10,6 +10,7 @@ using DisCatSharp.Exceptions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
@@ -62,13 +63,14 @@ internal static class ActivityTestBotSelfService
 
 			return Results.Json(new
 			{
-				guilds, requests, claims = claimRows,
-				registered = registered.Select(row => new { row.GuildId, row.BotId, row.Purpose, row.Revision, botName = localPreview && row.BotId == PreviewClaimBot ? "Preview Bot" : MemberName(discord, row.GuildId, row.BotId) })
+				guilds, requests = requests.Select(row => new { row.Id, row.GuildId, row.BotId, row.Decision, row.CreatedAt, row.ReviewedAt,
+					botName = !designPreview ? BotName(discord, row.GuildId, row.BotId) : null }), claims = claimRows,
+				registered = registered.Select(row => new { row.GuildId, row.BotId, row.Purpose, row.Revision, botName = localPreview && row.BotId == PreviewClaimBot ? "Preview Bot" : BotName(discord, row.GuildId, row.BotId) })
 			});
 		});
 
 		members.MapPost("/", async (HttpContext context, ActivityAuthService auth, BotSubmission input, TrackerDbContext db,
-			TestBotRegistryService registry, CancellationToken token) =>
+			TestBotRegistryService registry, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
 		{
 			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
 			var localPreview = designPreview && auth.IsDesignModeActive;
@@ -145,6 +147,8 @@ internal static class ActivityTestBotSelfService
 				requests.Add(new() { GuildId = server, BotId = bot, RequesterId = requester, Purpose = purpose, CreatedAt = now });
 				await db.SaveChangesAsync(token);
 				await transaction.CommitAsync(token);
+				if (!designPreview)
+					await TestBotRegistryRoutes.WarmBotIdentityAsync(discord, new HashSet<ulong> { guildId }, botId, logger, token);
 				return Results.Json(new { claimed = false });
 			}
 			catch (TestBotRegistryException ex)
@@ -176,7 +180,7 @@ internal static class ActivityTestBotSelfService
 			return Results.Json(entries.Select(row => new
 			{
 				row.Id, row.GuildId, row.BotId, row.RequesterId, row.Purpose, row.CreatedAt,
-				botName = MemberName(discord, row.GuildId, row.BotId),
+				botName = !designPreview ? BotName(discord, row.GuildId, row.BotId) : null,
 				requesterName = MemberName(discord, row.GuildId, row.RequesterId),
 				serverName = TryId(row.GuildId, out var guildId) ? designPreview ? PreviewServerName(guildId, config.DiscordGuild) : discord.Guilds.GetValueOrDefault(guildId)?.Name ?? row.GuildId : row.GuildId
 			}));
@@ -292,6 +296,18 @@ internal static class ActivityTestBotSelfService
 
 	private static string PreviewServerName(ulong id, ulong primary)
 		=> id == primary ? "Primary test server (preview)" : "Playground " + Format(id)[^Math.Min(4, Format(id).Length)..] + " (preview)";
+
+	private static string? BotName(DiscordClient discord, string guildId, string botId)
+	{
+		if (!TryId(botId, out var id))
+			return null;
+		if (TryId(guildId, out var guild) && discord.Guilds.TryGetValue(guild, out var server) && !server.IsUnavailable
+			&& server.Members.TryGetValue(id, out var member) && member.IsBot)
+			return member.DisplayName;
+		return discord.UserCache.TryGetValue(id, out var user) && user.IsBot
+			? string.IsNullOrWhiteSpace(user.GlobalName) ? user.Username : user.GlobalName
+			: null;
+	}
 
 	private static string? MemberName(DiscordClient discord, string guildId, string userId)
 		=> TryId(guildId, out var guild) && TryId(userId, out var user) && discord.Guilds.TryGetValue(guild, out var server)

@@ -139,7 +139,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 					<div className="form-stack">
 						<Text variant="heading-lg/semibold" tag="h2">Your requests</Text>
 						{snapshot.requests.map((request) => <Text key={request.id} variant="text-sm/normal">
-							Bot {request.botId} · {guildName(request.guildId)} · {request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}
+							{request.botName ?? "Bot " + request.botId} · {guildName(request.guildId)} · {request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}
 						</Text>)}
 					</div>
 				</Card>}

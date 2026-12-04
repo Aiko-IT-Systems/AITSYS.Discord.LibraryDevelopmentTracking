@@ -212,6 +212,14 @@ internal static class TestBotRegistryRoutes
 			try
 			{
 				var row = await registry.MutateAsync(request, session.UserId.ToString(CultureInfo.InvariantCulture), token);
+				RegistryMember? botProfile = null;
+				if (!designPreview && (request.Action is "restore" || request.Action is "save" && request.ExpectedRevision is null)
+					&& ulong.TryParse(row.BotId, NumberStyles.None, CultureInfo.InvariantCulture, out var identityId))
+				{
+					await WarmBotIdentityAsync(discord, guildIds, identityId, logger, token);
+					botProfile = ReadRegisteredPeople(discord, guildIds, guildId, [row]).People.SingleOrDefault(person => person.Id == row.BotId && person.IsBot);
+				}
+
 				if (!designPreview && row.RetiredAt is null && discord.Guilds.TryGetValue(guildId, out var guild)
 					&& ulong.TryParse(row.BotId, NumberStyles.None, CultureInfo.InvariantCulture, out var botId)
 					&& guild.Members.TryGetValue(botId, out var member) && member.IsBot)
@@ -225,13 +233,41 @@ internal static class TestBotRegistryRoutes
 						logger.LogWarning(ex, "Could not record a cached test-bot observation after a registry update.");
 					}
 				}
-				return Results.Json(row);
+				return Results.Json(new
+				{
+					row.BotId, row.MaintainerIds, row.Purpose, row.LibraryId, row.UpdatedAt,
+					row.RetiredAt, row.LastSeenAt, row.Revision, row.RegistrationGuildId, botProfile
+				});
 			}
 			catch (TestBotRegistryException ex)
 			{
 				return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
 			}
 		});
+	}
+
+	internal static async Task WarmBotIdentityAsync(DiscordClient discord, IReadOnlySet<ulong> allowedGuilds, ulong botId,
+		ILogger logger, CancellationToken token, Func<ulong, CancellationToken, Task<DiscordUser>>? fetchUser = null)
+	{
+		if (discord.UserCache.ContainsKey(botId)
+			|| allowedGuilds.Any(guildId => GetAvailableMembers(discord, guildId)?.GetValueOrDefault(botId) is { IsBot: true }))
+			return;
+
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+		timeout.CancelAfter(TimeSpan.FromSeconds(2));
+		try
+		{
+			var user = fetchUser is null
+				? await discord.GetUserAsync(botId, cancellationToken: timeout.Token)
+				: await fetchUser(botId, timeout.Token);
+			if (user is { IsBot: true } && user.Id == botId)
+				discord.UserCache.TryAdd(botId, user);
+		}
+		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException
+			|| ex is OperationCanceledException && !token.IsCancellationRequested)
+		{
+			logger.LogDebug(ex, "Could not resolve the test bot's Discord profile.");
+		}
 	}
 
 	private const int ImportLimit = 2000;
@@ -330,6 +366,12 @@ internal static class TestBotRegistryRoutes
 				locations.Add(guild);
 			}
 		}
+
+		// Global profiles identify bots without claiming that they were seen in a guild.
+		foreach (var (id, numericId) in relevantIds)
+			if (botIds.Contains(id) && !people.ContainsKey(id)
+				&& discord.UserCache.TryGetValue(numericId, out var user) && user.IsBot)
+				people.Add(id, new(id, user.Username, user.GlobalName, user.AvatarHash, true));
 
 		return new([.. people.Values], botGuilds);
 	}

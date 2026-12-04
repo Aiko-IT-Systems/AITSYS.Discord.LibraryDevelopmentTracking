@@ -9,6 +9,7 @@ import {
 	emptyPeople,
 	type RosterImport,
 	type RegistryBot,
+	type RegistryMember,
 	memberName,
 	validId,
 	emptyDraft,
@@ -180,7 +181,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 		setBusy(true);
 		setDialogError("");
 		try {
-			const updated = await fetchActivityJson<RegistryBot>(endpoint, {
+			const { botProfile, ...updated } = await fetchActivityJson<RegistryBot & { botProfile?: RegistryMember | null }>(endpoint, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
@@ -195,8 +196,9 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 			});
 			setSnapshot((current) => current && ({
 				...current,
-				people: [...profiles.values()].filter((profile) => (current.people ?? emptyPeople).some((person) => person.id === profile.id)
-					|| profile.id === updated.botId || updated.maintainerIds.includes(profile.id)),
+				people: [...profiles.values(), ...(botProfile && !profiles.has(updated.botId) ? [botProfile] : [])]
+					.filter((profile) => (current.people ?? emptyPeople).some((person) => person.id === profile.id)
+						|| profile.id === updated.botId || updated.maintainerIds.includes(profile.id)),
 				bots: [...current.bots.filter((bot) => bot.botId !== updated.botId), updated],
 				botGuilds: { ...current.botGuilds, [updated.botId]: cachedGuildIds(updated.botId) },
 			}));

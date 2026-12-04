@@ -12,10 +12,11 @@ using DisCatSharp;
 using DisCatSharp.Entities;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 internal static class RegistryMemberCacheSmoke
 {
-	internal static void Verify(DiscordClient client, Type routes)
+	internal static async Task VerifyAsync(DiscordClient client, Type routes, CancellationToken token)
 	{
 		const ulong selected = 123456789012345678;
 		const ulong other = 123456789012345679;
@@ -63,7 +64,28 @@ internal static class RegistryMemberCacheSmoke
 				[client, new HashSet<ulong> { selected, other, unavailable }, selected, selectedMembers.Values.ToArray()])!;
 			if (suggested.Count is not 1 || !suggested[bot.ToString()].SequenceEqual([selected.ToString(), other.ToString()]))
 				throw new InvalidOperationException("The selected cache must suggest only known positive locations for bots.");
-			Console.WriteLine("Passed: cached identities and guild nicknames, positive registered and suggested bot locations, and unavailable cache handling.");
+			var lookups = 0;
+			var allowedGuilds = new HashSet<ulong> { selected, other, unavailable };
+			Task<DiscordUser> FetchAsync(ulong id, CancellationToken _)
+			{
+				lookups++;
+				if (id == unknown)
+					return Task.FromResult<DiscordUser>(MakeMember(id, "restored-bot", "Unused nickname", true));
+				throw new HttpRequestException("Simulated Discord lookup failure.");
+			}
+
+			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, bot, NullLogger.Instance, token, FetchAsync);
+			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, unknown, NullLogger.Instance, token, FetchAsync);
+			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, unknown, NullLogger.Instance, token, FetchAsync);
+			var resolved = JsonSerializer.SerializeToElement(reader.Invoke(null, [client, allowedGuilds, selected, rows]));
+			if (lookups is not 1
+				|| !resolved.GetProperty("People").EnumerateArray().Any(person => person.GetProperty("Id").GetString() == unknown.ToString()
+					&& person.GetProperty("Username").GetString() == "restored-bot")
+				|| resolved.GetProperty("BotGuilds").TryGetProperty(unknown.ToString(), out _))
+				throw new InvalidOperationException("The restored bot should use one fallback lookup without claiming guild presence.");
+
+			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, 123456789012345686, NullLogger.Instance, token, FetchAsync);
+			Console.WriteLine("Passed: cached identities, bot location precedence, and best-effort restore lookup on a cache miss.");
 		}
 		finally
 		{
@@ -71,6 +93,7 @@ internal static class RegistryMemberCacheSmoke
 			caches.TryRemove(other, out _);
 			caches.TryRemove(unconfigured, out _);
 			caches.TryRemove(unavailable, out _);
+			client.UserCache.TryRemove(unknown, out _);
 		}
 	}
 
