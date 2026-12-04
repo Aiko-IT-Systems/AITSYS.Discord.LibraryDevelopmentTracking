@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { Button, Card, Checkbox, Chip, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Select, Switch, TagGroup, Text, TextInput } from "@discord/mana";
 import { ActionTooltipButton } from "./action-tooltip-button";
 import { describeActivityError } from "./auth";
@@ -110,6 +110,8 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 	const [guildId, setGuildId] = useState("");
 	const [query, setQuery] = useState("");
 	const [showRetired, setShowRetired] = useState(false);
+	const [expandedBot, setExpandedBot] = useState<{ guildId: string; botId: string } | null>(null);
+	const registryId = useId();
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 	const [directory, setDirectory] = useState<MemberDirectory | null>(null);
@@ -258,9 +260,9 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 			type: "avatar" as const, src: "https://cdn.discordapp.com/avatars/" + encodeURIComponent(id) + "/" + encodeURIComponent(hash) + ".webp?size=32",
 		} : undefined };
 	};
-	const renderMaintainers = (ids: string[]) => (
+	const renderMaintainers = (ids: string[], showLabel = true) => (
 		<div className="test-bot-maintainers">
-			<Text variant="text-sm/normal" tag="span">Maintainers:</Text>
+			{showLabel && <Text variant="text-sm/normal" tag="span">Maintainers:</Text>}
 			{ids.map((id) => <span className="test-bot-identity" key={id}>
 				{avatar(id, "Discord user " + id)} <Text variant="text-sm/normal" tag="span">{personLabel(id)}</Text>
 			</span>)}
@@ -303,7 +305,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 						<div className="admin-list-tools test-bot-toolbar">
 							<Select<string> label="Registry server" value={guildId} disabled={busy || !!draft || !!confirmation}
 								options={snapshot.guilds.map((guild) => ({ label: guild.name, value: guild.id }))}
-								onChange={(value) => { setQuery(""); void load(value); }} />
+								onChange={(value) => { setQuery(""); setExpandedBot(null); void load(value); }} />
 							<div className="admin-feature-search">
 								<SearchBar query={query} size="md" placeholder="Search bots, maintainers or libraries"
 									aria-label="Search test bots" onChange={setQuery} />
@@ -313,45 +315,87 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 							<Button text="Register bot" size="md" variant={draft || confirmation ? "secondary" : "primary"}
 								disabled={busy || !guildId || !!draft || !!confirmation} onClick={() => openEditor(emptyDraft)} />
 						</div>
-						<Switch label="Show retired bots" checked={showRetired} onChange={setShowRetired} />
+						<Switch label="Show retired bots" checked={showRetired} onChange={(value) => { setShowRetired(value); setExpandedBot(null); }} />
 						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : showRetired ? "No retired bots listed here." : "No active bots listed here."}</Text>}
-						<div className="test-bot-list">
+						<div key={guildId + ":" + showRetired} className="test-bot-list" role="region" aria-label="Test bot results" tabIndex={0}>
 							{visibleBots.map((bot) => {
 								const name = botDisplayName(bot.botId);
-								const registeredElsewhere = !!bot.registrationGuildId && bot.registrationGuildId !== guildId;
+								const registrationGuildId = bot.registrationGuildId;
+								const registeredElsewhere = !!registrationGuildId && registrationGuildId !== guildId;
 								const registrationServer = snapshot.guilds.find((guild) => guild.id === bot.registrationGuildId)?.name;
+								const isExpanded = expandedBot?.guildId === guildId && expandedBot.botId === bot.botId;
+								const detailsId = registryId + "-details-" + bot.botId;
+								const locations = guildLocations(bot.botId);
+								const shownMaintainers = bot.maintainerIds.slice(0, 4);
+								const moreMaintainers = bot.maintainerIds.length - shownMaintainers.length;
 								return (
-									<Card key={bot.botId} padding={16} className="test-bot-row">
-										<div className="test-bot-title">
-											<span className="test-bot-identity">
-												{avatar(bot.botId, name)}
+									<Card key={bot.botId} padding={12} className="test-bot-row">
+										<div className="test-bot-row-header">
+											{avatar(bot.botId, name)}
+											<button type="button" className="test-bot-disclosure" aria-label={"Details for " + name}
+												aria-expanded={isExpanded} aria-controls={detailsId}
+												onClick={() => setExpandedBot(isExpanded ? null : { guildId, botId: bot.botId })}>
 												<Text variant="text-md/semibold" tag="span">{name}</Text>
-											</span>
-											{bot.retiredAt && <Chip text="Retired" />}
+											</button>
+											<div className="test-bot-maintainer-preview" role="group" aria-label="Maintainers">
+												{shownMaintainers.map((id) => avatar(id, "Discord user " + id))}
+												{moreMaintainers > 0 && <span title={moreMaintainers + " more maintainers"}>+{moreMaintainers}</span>}
+											</div>
+											<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
 										</div>
-										<Text variant="text-sm/normal" color="text-secondary">Bot ID: {bot.botId}</Text>
-										{renderMaintainers(bot.maintainerIds)}
-										<Text variant="text-sm/normal">Library: {libraryName(bot.libraryId)}</Text>
-										{bot.purpose && <Text variant="text-sm/normal">{bot.purpose}</Text>}
-										{renderLocations(bot.botId)}
-										{registeredElsewhere && registrationServer && <Text variant="text-sm/normal" color="text-secondary">Registered in {registrationServer}</Text>}
-										<Text variant="text-sm/normal" color="text-secondary">Last observed: {bot.lastSeenAt ? new Date(bot.lastSeenAt).toLocaleString() : "Not observed yet"}</Text>
-										{registeredElsewhere ? (
-											<div className="test-bot-actions">
-												<Button text="Open registration server" variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
-													onClick={() => { setQuery(bot.botId); void load(bot.registrationGuildId); }} />
-											</div>
-										) : (
-											<div className="test-bot-actions">
-												{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit test bot" icon={EditIcon}
-													variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
-												<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
-													onClick={() => {
-														setDialogError("");
-														setConfirmation({ draft: toDraft(bot), action: bot.retiredAt ? "restore" : "retire" });
-													}} />
-											</div>
-										)}
+										<div id={detailsId} className="test-bot-row-details" hidden={!isExpanded}>
+											{bot.retiredAt && <div><Chip text="Retired" /></div>}
+											<dl className="test-bot-facts">
+												<div>
+													<dt>Library</dt>
+													<dd>{libraryName(bot.libraryId)}</dd>
+												</div>
+												<div>
+													<dt>Bot ID</dt>
+													<dd className="test-bot-snowflake">{bot.botId}</dd>
+												</div>
+												<div>
+													<dt>Last observed</dt>
+													<dd>{bot.lastSeenAt ? new Date(bot.lastSeenAt).toLocaleString() : "Not observed yet"}</dd>
+												</div>
+												<div>
+													<dt>Seen in</dt>
+													<dd>{locations.length ? locations.join(", ") : "No match in member cache"}</dd>
+												</div>
+												{registeredElsewhere && registrationServer && <div>
+													<dt>Registered in</dt>
+													<dd>{registrationServer}</dd>
+												</div>}
+												<div className="test-bot-fact-wide">
+													<dt>Maintainers</dt>
+													<dd>{renderMaintainers(bot.maintainerIds, false)}</dd>
+												</div>
+												{bot.purpose && <div className="test-bot-fact-wide">
+													<dt>Purpose</dt>
+													<dd className="test-bot-purpose">{bot.purpose}</dd>
+												</div>}
+											</dl>
+											{registeredElsewhere ? (
+												<div className="test-bot-actions">
+													<Button text="Open registration server" variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
+														onClick={() => {
+															setQuery(bot.botId);
+															setExpandedBot({ guildId: registrationGuildId, botId: bot.botId });
+															void load(registrationGuildId);
+														}} />
+												</div>
+											) : (
+												<div className="test-bot-actions">
+													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit test bot" icon={EditIcon}
+														variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
+													<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
+														onClick={() => {
+															setDialogError("");
+															setConfirmation({ draft: toDraft(bot), action: bot.retiredAt ? "restore" : "retire" });
+														}} />
+												</div>
+											)}
+										</div>
 									</Card>
 								);
 							})}
