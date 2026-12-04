@@ -51,7 +51,43 @@ internal static class TestBotJoinDiscovery
 		=> database.Set<TestBotJoinEvidence>().AsNoTracking().SingleOrDefaultAsync(join =>
 			join.GuildId == guildId && join.BotId == botId && join.JoinedAt == joinedAt.ToUniversalTime(), token);
 
-	internal static Task<int> StoreAsync(TrackerDbContext database, string guildId, IReadOnlyCollection<TestBotJoinEvidence> evidence,
+	internal static async Task<(bool Recorded, bool Restored, bool HasMaintainers)> RecordLiveJoinAsync(TrackerDbContext database,
+		TestBotJoinEvidence join, CancellationToken token)
+	{
+		await using var transaction = await database.Database.BeginTransactionAsync(token);
+		if (await StoreAsync(database, join.GuildId, [join], token) is 0)
+			return default;
+
+		// Only restore the registration in the server the bot actually rejoined.
+		var entry = database.Set<TestBotRegistryEntry>().Where(row => row.GuildId == join.GuildId && row.BotId == join.BotId);
+		var joinedAt = join.JoinedAt.ToUniversalTime();
+		var now = DateTimeOffset.UtcNow;
+		var restored = await entry.Where(row => row.RetiredAt < joinedAt).ExecuteUpdateAsync(setters => setters
+			.SetProperty(row => row.RetiredAt, (DateTimeOffset?)null)
+			.SetProperty(row => row.UpdatedAt, now), token) is not 0;
+
+		var hasMaintainers = false;
+		if (restored)
+		{
+			var maintainers = await entry.Select(row => row.MaintainerIds).SingleAsync(token);
+			hasMaintainers = maintainers.Length is not 0;
+			database.Add(new TestBotRegistryAuditEntry
+			{
+				GuildId = join.GuildId,
+				BotId = join.BotId,
+				ActorId = join.InstallerId,
+				Action = "auto-restore",
+				OccurredAt = now
+			});
+			await database.SaveChangesAsync(token);
+			await new TestBotRegistryService(database).RecordObservedAsync(join.GuildId, [join.BotId], token);
+		}
+
+		await transaction.CommitAsync(token);
+		return (true, restored, hasMaintainers);
+	}
+
+	private static Task<int> StoreAsync(TrackerDbContext database, string guildId, IReadOnlyCollection<TestBotJoinEvidence> evidence,
 		CancellationToken token)
 	{
 		if (evidence.Count is 0)

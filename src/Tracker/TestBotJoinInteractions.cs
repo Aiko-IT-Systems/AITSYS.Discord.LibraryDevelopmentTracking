@@ -28,13 +28,17 @@ internal static class TestBotJoinInteractions
 			|| TestBotJoinDiscovery.Read(guild.Id, message) is not { } join)
 			return;
 
+		bool restored, hasMaintainers;
 		try
 		{
 			await using var scope = scopeFactory.CreateAsyncScope();
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
-			// Only the replica that records the new join sends the reply. Replays affect no rows.
-			if (await TestBotJoinDiscovery.StoreAsync(db, join.GuildId, [join], token) is 0)
+			// Only the replica that records the new join sends the reply.
+			var (recorded, wasRestored, alreadyAssigned) = await TestBotJoinDiscovery.RecordLiveJoinAsync(db, join, token);
+			if (!recorded)
 				return;
+			restored = wasRestored;
+			hasMaintainers = alreadyAssigned;
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
@@ -44,14 +48,14 @@ internal static class TestBotJoinInteractions
 
 		try
 		{
-			await message.RespondAsync(BuildAnnouncement(join, message.Id), mention: false, cancellationToken: token);
+			await message.RespondAsync(BuildAnnouncement(join, message.Id, null, restored, hasMaintainers), mention: false, cancellationToken: token);
 		}
 		catch (BadRequestException ex) when (ex.Code is 50021 or 160002)
 		{
 			// A system message may not be replyable. Keep the notice in that channel and link to it.
 			try
 			{
-				await message.Channel.SendMessageAsync(BuildAnnouncement(join, message.Id, message.ChannelId), token);
+				await message.Channel.SendMessageAsync(BuildAnnouncement(join, message.Id, message.ChannelId, restored, hasMaintainers), token);
 			}
 			catch (Exception fallback) when (fallback is not OperationCanceledException)
 			{
@@ -64,19 +68,20 @@ internal static class TestBotJoinInteractions
 		}
 	}
 
-	internal static DiscordMessageBuilder BuildAnnouncement(TestBotJoinEvidence join, ulong messageId, ulong? fallbackChannelId = null)
+	internal static DiscordMessageBuilder BuildAnnouncement(TestBotJoinEvidence join, ulong messageId, ulong? fallbackChannelId,
+		bool restored, bool hasMaintainers)
 	{
 		var joinId = TestBotJoinDiscovery.FormatId(messageId);
-		var text = $"## Test bot added\nBot: <@{join.BotId}> (`{join.BotId}`)\nAdded by: <@{join.InstallerId}>";
+		var title = restored ? "Test bot restored" : "Test bot added";
+		var text = $"## {title}\nBot: <@{join.BotId}> (`{join.BotId}`)\nAdded by: <@{join.InstallerId}>";
 		if (fallbackChannelId is ulong channelId)
 			text += $"\n[View the join message](https://discord.com/channels/{join.GuildId}/{TestBotJoinDiscovery.FormatId(channelId)}/{joinId})";
 
+		List<DiscordComponent> components = [new DiscordTextDisplayComponent(text)];
+		if (!hasMaintainers)
+			components.Add(new DiscordActionRowComponent([new DiscordButtonComponent(ButtonStyle.Primary, AssignButton + join.BotId + ":" + joinId, "Assign owner")]));
 		return new DiscordMessageBuilder().WithV2Components().WithAllowedMentions(Mentions.None)
-			.WithNonce(joinId).WithEnforceNonce(true)
-			.AddComponents(new DiscordContainerComponent([
-				new DiscordTextDisplayComponent(text),
-				new DiscordActionRowComponent([new DiscordButtonComponent(ButtonStyle.Primary, AssignButton + join.BotId + ":" + joinId, "Assign owner")])
-			]));
+			.WithNonce(joinId).WithEnforceNonce(true).AddComponents(new DiscordContainerComponent(components));
 	}
 
 	internal static bool CanAssign(bool administrator, bool allowSelfAssignment, ulong actor, ulong installer, ulong owner)

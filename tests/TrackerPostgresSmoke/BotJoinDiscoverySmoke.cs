@@ -77,6 +77,7 @@ internal static class BotJoinDiscoverySmoke
 		Expect(updated.Purpose == "Keep unassigned" && updated.MaintainerIds.Length is 0, "an imported bot can be edited without assigning an owner");
 		Console.WriteLine("Passed: bulk import preview, replay safety, cross-server protection, audit and blank maintainers.");
 		await VerifyOwnerAssignmentAsync(join, Write, options, token);
+		await VerifyAutoRestoreAsync(options, token);
 	}
 
 	private static async Task VerifyOwnerAssignmentAsync(TestBotJoinEvidence join, Func<TestBotJoinEvidence[], Task<int>> write,
@@ -84,7 +85,7 @@ internal static class BotJoinDiscoverySmoke
 	{
 		var handlers = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinInteractions", true)!;
 		var build = handlers.GetMethod("BuildAnnouncement", BindingFlags.Static | BindingFlags.NonPublic)!;
-		var notice = (DiscordMessageBuilder)build.Invoke(null, [join, 1446400000000000000UL, 555UL])!;
+		var notice = (DiscordMessageBuilder)build.Invoke(null, [join, 1446400000000000000UL, 555UL, false, false])!;
 		var components = (IEnumerable<DiscordComponent>)typeof(DiscordMessageBuilder).GetProperty("Components",
 			BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(notice)!;
 		var card = (DiscordContainerComponent)components.Single();
@@ -160,6 +161,77 @@ internal static class BotJoinDiscoverySmoke
 		{
 		}
 		Console.WriteLine("Passed: Discord join card, owner permission checks, stale joins, race safety, durable assignments and clearing maintainers.");
+	}
+
+	private static async Task VerifyAutoRestoreAsync(DbContextOptions<TrackerDbContext> options, CancellationToken token)
+	{
+		await using var db = new TrackerDbContext(options);
+		var library = new TrackedLibrary { Key = "auto-restore-fixture", Name = "Auto-restore fixture", Language = "C#" };
+		var retiredAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 3000);
+		var owned = new TestBotRegistryEntry
+		{
+			GuildId = "498", BotId = "422", LibraryId = library.Id, MaintainerIds = ["403", "406"],
+			Purpose = "Keep the original details", UpdatedAt = retiredAt, RetiredAt = retiredAt
+		};
+		var unassigned = new TestBotRegistryEntry
+		{
+			GuildId = "498", BotId = "423", MaintainerIds = [], UpdatedAt = retiredAt, RetiredAt = retiredAt
+		};
+		db.AddRange(library, owned, unassigned);
+		await db.SaveChangesAsync(token);
+		var originalRevision = owned.Revision;
+
+		var discovery = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinDiscovery", true)!;
+		var record = discovery.GetMethod("RecordLiveJoinAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+		async Task<(bool, bool, bool)> RecordAsync(TestBotJoinEvidence join)
+		{
+			await using var context = new TrackerDbContext(options);
+			return await (Task<(bool, bool, bool)>)record.Invoke(null, [context, join, token])!;
+		}
+
+		var joinedAt = retiredAt.AddSeconds(1);
+		var join = new TestBotJoinEvidence { GuildId = "498", BotId = "422", InstallerId = "405", JoinedAt = joinedAt };
+		Expect(await RecordAsync(new() { GuildId = "401", BotId = "422", InstallerId = "405", JoinedAt = joinedAt }) == (true, false, false)
+			&& await RecordAsync(new() { GuildId = "498", BotId = "422", InstallerId = "405", JoinedAt = retiredAt.AddSeconds(-1) }) == (true, false, false)
+			&& await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.GuildId == "498" && row.BotId == "422" && row.RetiredAt != null, token),
+			"joins in another server or before retirement do not restore the registration");
+
+		var results = await Task.WhenAll(RecordAsync(join), RecordAsync(join));
+		Expect(results.Count(result => result == (true, true, true)) is 1 && results.Count(result => result == default) is 1,
+			"only one replica restores and announces a fresh join");
+		var restored = await db.Set<TestBotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
+			.SingleAsync(row => row.GuildId == "498" && row.BotId == "422", token);
+		Expect(restored.RetiredAt is null && restored.Revision != originalRevision && restored.Observation is not null
+			&& restored.LibraryId == library.Id && restored.Purpose == owned.Purpose && restored.MaintainerIds.SequenceEqual(owned.MaintainerIds),
+			"the original record is active and observed with all existing details");
+		var audit = await db.Set<TestBotRegistryAuditEntry>().AsNoTracking()
+			.SingleAsync(row => row.GuildId == "498" && row.BotId == "422", token);
+		Expect(audit.Action == "auto-restore" && audit.ActorId == "405"
+			&& !await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.GuildId == "401" && row.BotId == "422", token),
+			"restoration is attributed to the installer without duplicating registration");
+
+		var registry = new TestBotRegistryService(db);
+		// Use a fresh context for the manual retirement so it sees the new revision from the live event.
+		await using (var admin = new TrackerDbContext(options))
+			await new TestBotRegistryService(admin).MutateAsync(new("498", "422", null, null, null, restored.Revision, "retire"), "406", token);
+		Expect(await RecordAsync(join) == default && (await registry.ListAsync("498", token)).Single(row => row.BotId == "422").RetiredAt is not null,
+			"replaying the same join after manual retirement cannot restore the record again");
+		Expect(await RecordAsync(new() { GuildId = "498", BotId = "423", InstallerId = "405", JoinedAt = joinedAt }) == (true, true, false),
+			"an unassigned bot is restored without inferring an owner");
+
+		var handlers = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinInteractions", true)!;
+		var build = handlers.GetMethod("BuildAnnouncement", BindingFlags.Static | BindingFlags.NonPublic)!;
+		var property = typeof(DiscordMessageBuilder).GetProperty("Components", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
+		DiscordContainerComponent Card(bool hasMaintainers)
+		{
+			var notice = build.Invoke(null, [join, 1446400000000000000UL, null, true, hasMaintainers]);
+			return ((IEnumerable<DiscordComponent>)property.GetValue(notice)!).OfType<DiscordContainerComponent>().Single();
+		}
+		var noticeWithOwner = Card(true);
+		Expect(noticeWithOwner.Components.OfType<DiscordTextDisplayComponent>().Single().Content.Contains("Test bot restored")
+			&& !noticeWithOwner.Components.OfType<DiscordActionRowComponent>().Any()
+			&& Card(false).Components.OfType<DiscordActionRowComponent>().Any(), "the restoration notice offers assignment only when unassigned");
+		Console.WriteLine("Passed: live rejoin restores the original bot once, preserves its details, and respects later retirement.");
 	}
 
 	private static void Expect(bool condition, string detail)
