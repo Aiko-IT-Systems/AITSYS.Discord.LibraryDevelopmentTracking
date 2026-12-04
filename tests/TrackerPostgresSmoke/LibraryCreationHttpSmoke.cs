@@ -1,0 +1,124 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
+
+using AITSYS.Discord.LibraryDevelopmentTracking;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+using DisCatSharp;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+using Npgsql;
+
+using Octokit;
+
+internal static class LibraryCreationHttpSmoke
+{
+	internal static async Task VerifyAsync(string connectionString, CancellationToken cancellationToken)
+	{
+		var builder = WebApplication.CreateBuilder();
+		builder.WebHost.UseUrls("http://127.0.0.1:0");
+		builder.Logging.ClearProviders();
+		var config = new Config { DiscordConfig = new() };
+		using var discord = new DiscordClient(new DiscordConfiguration
+		{
+			Token = "tracker-smoke",
+			Diagnostics = { UpdateChecks = new() { Disabled = true } },
+			Telemetry = { EnableSentry = false }
+		});
+		builder.Services.AddSingleton(discord);
+		builder.Services.AddSingleton(config);
+		builder.Services.AddSingleton(new GitHubClient(new ProductHeaderValue("tracker-smoke")));
+		builder.Services.AddSingleton<GitHubPullRequestClient>();
+		builder.Services.AddDistributedMemoryCache();
+		builder.Services.AddSingleton<TrackerReadCache>();
+		builder.Services.AddSingleton<TrackerUpdates>();
+		builder.Services.AddSingleton<FeatureMediaStore>();
+		builder.Services.AddScoped<TrackerService>();
+		builder.Services.AddScoped<TestBotRegistryService>();
+		builder.Services.AddDbContext<TrackerDbContext>(options => options.UseNpgsql(connectionString).AddInterceptors(new SaveFailure()));
+
+		var assembly = typeof(DiscordBot).Assembly;
+		var authType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Entities.ActivityAuthService", throwOnError: true)!;
+		builder.Services.AddSingleton(authType);
+		await using var app = builder.Build();
+		var middleware = typeof(DiscordBot).GetMethod("HandleTrackerWriteConflictsAsync", BindingFlags.Static | BindingFlags.NonPublic)!
+			.CreateDelegate<Func<HttpContext, RequestDelegate, Task>>();
+		app.Use(middleware);
+
+		var authorize = typeof(LibraryCreationHttpSmoke).GetMethod(nameof(AuthorizeFixture), BindingFlags.Static | BindingFlags.NonPublic)!
+			.MakeGenericMethod(authType).Invoke(null, null);
+		var routesType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ActivityAdminCatalogRoutes", throwOnError: true)!;
+		routesType.GetMethod("Map", BindingFlags.Static | BindingFlags.NonPublic)!
+			.Invoke(null, [app, discord, config.DiscordConfig, true, authorize]);
+
+		await app.StartAsync(cancellationToken);
+		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+		var replies = await Task.WhenAll(
+			AddAsync(client, "Concurrent A", "SmokeConcurrent", cancellationToken),
+			AddAsync(client, "Concurrent B", "smokeconcurrent", cancellationToken));
+		using var first = replies[0];
+		using var second = replies[1];
+		if (!replies.Select(reply => reply.StatusCode).Order().SequenceEqual([HttpStatusCode.Created, HttpStatusCode.Conflict]))
+			throw new InvalidOperationException("Concurrent adds should return one 201 and one 409.");
+
+		await using var scope = app.Services.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		if (await db.Libraries.CountAsync(library => library.RepositoryUrl != null
+			&& library.RepositoryUrl.ToLower() == "https://github.com/testorg/smokeconcurrent", cancellationToken) != 1)
+			throw new InvalidOperationException("Concurrent adds should persist exactly one library.");
+
+		await ExpectAsync(client, "Inject repository conflict", HttpStatusCode.Conflict, "Another update changed this tracker", cancellationToken);
+		await ExpectAsync(client, "Inject row conflict", HttpStatusCode.Conflict, "Another update changed this tracker", cancellationToken);
+		await ExpectAsync(client, "Inject unrelated conflict", HttpStatusCode.InternalServerError, "Could not add that library", cancellationToken);
+		Console.WriteLine("Passed: library create HTTP conflicts return 409 and unrelated database failures still return 500.");
+	}
+
+	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (_, _) => Task.FromResult(true);
+
+	private static Task<HttpResponseMessage> AddAsync(HttpClient client, string name, string repo, CancellationToken cancellationToken)
+		=> client.PostAsJsonAsync("/api/admin/tracker/libraries", new { name, repositoryUrl = $"https://github.com/TestOrg/{repo}" }, cancellationToken);
+
+	private static async Task ExpectAsync(HttpClient client, string name, HttpStatusCode expected, string messagePrefix, CancellationToken cancellationToken)
+	{
+		using var response = await AddAsync(client, name, name.Replace(" ", ""), cancellationToken);
+		using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+		var field = expected is HttpStatusCode.Conflict ? "message" : "detail";
+		if (response.StatusCode != expected || body.RootElement.GetProperty(field).GetString()?.StartsWith(messagePrefix, StringComparison.Ordinal) != true)
+			throw new InvalidOperationException($"{name}: expected HTTP {(int)expected} from the correct handler.");
+	}
+
+	// The catalog lock serializes ordinary creates. Inject a save failure to
+	// deterministically cover constraint and stale-row exceptions at the route.
+	private sealed class SaveFailure : SaveChangesInterceptor
+	{
+		public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result,
+			CancellationToken cancellationToken = default)
+		{
+			var name = eventData.Context?.ChangeTracker.Entries<TrackedLibrary>().SingleOrDefault(entry => entry.State is EntityState.Added)?.Entity.Name;
+			return name switch
+			{
+				"Inject repository conflict" => throw UniqueViolation("IX_Libraries_NormalizedRepositoryUrl"),
+				"Inject row conflict" => throw new DbUpdateConcurrencyException("Fixture stale row"),
+				"Inject unrelated conflict" => throw UniqueViolation("unrelated_unique_constraint"),
+				_ => ValueTask.FromResult(result)
+			};
+		}
+
+		private static DbUpdateException UniqueViolation(string constraint)
+			=> new("Fixture save conflict", new PostgresException("Fixture unique violation", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: constraint));
+	}
+}

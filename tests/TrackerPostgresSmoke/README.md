@@ -11,4 +11,4 @@ dotnet run --project tests/TrackerPostgresSmoke -- <printed-port>
 docker stop tracker-postgres-smoke
 ```
 
-Wait until `pg_isready` reports that it is accepting connections. The check applies the actual EF migrations from a fresh database and uses separate connections/contexts to exercise PostgreSQL row versions, rejection of a lost update, rollback of related audit and status events, the transaction-scoped catalogue lock, and the case-insensitive repository index.
+Wait until `pg_isready` reports that it is accepting connections. The check applies the actual EF migrations from a fresh database and uses separate connections/contexts to exercise PostgreSQL row versions, rejection of a lost update, rollback of related audit and status events, the transaction-scoped catalogue lock, and the case-insensitive repository index. It also starts a loopback-only HTTP fixture with the real library creation route and conflict middleware. Two concurrent requests for the same repository must create one library (201 and 409); injected save failures verify that known conflicts return 409 and unrelated database failures still return 500.

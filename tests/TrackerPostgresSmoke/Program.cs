@@ -50,6 +50,7 @@ try
 	await VerifyCatalogueLockAsync(options, connection.ConnectionString, cancellationToken);
 	await VerifyRepositoryConstraintAsync(options, cancellationToken);
 	await VerifyGitHubSyncOverviewAsync(options, implementation.Id, otherImplementation.Id, cancellationToken);
+	await LibraryCreationHttpSmoke.VerifyAsync(connection.ConnectionString, cancellationToken);
 	Console.WriteLine("Passed: clean migrations, competing writes, atomic audit rollback, catalogue advisory lock, and case-insensitive repository uniqueness.");
 }
 finally

@@ -334,18 +334,7 @@ public sealed class DiscordBot
 		this.WebApplication.UseForwardedHeaders();
 		this.WebApplication.UseRouting();
 		this.WebApplication.UseRateLimiter();
-		this.WebApplication.Use(async (context, next) =>
-		{
-			try
-			{
-				await next();
-			}
-			catch (DbUpdateException ex) when (IsTrackerWriteConflict(ex) && !context.Response.HasStarted)
-			{
-				context.Response.StatusCode = StatusCodes.Status409Conflict;
-				await context.Response.WriteAsJsonAsync(new { message = "Another update changed this tracker while you were editing. Refresh and try again." }, context.RequestAborted);
-			}
-		});
+		this.WebApplication.Use(HandleTrackerWriteConflictsAsync);
 		this.WebApplication.Use(async (context, next) =>
 		{
 			if (PublicSiteRoutes.IsRateLimitedApiPath(context.Request.Path))
@@ -1684,6 +1673,19 @@ public sealed class DiscordBot
 
 	private static string SanitizeActivityFileName(string value)
 		=> new([.. value.Where(character => char.IsLetterOrDigit(character) || character is '-' or '_')]);
+
+	internal static async Task HandleTrackerWriteConflictsAsync(HttpContext context, RequestDelegate next)
+	{
+		try
+		{
+			await next(context);
+		}
+		catch (DbUpdateException ex) when (IsTrackerWriteConflict(ex) && !context.Response.HasStarted)
+		{
+			context.Response.StatusCode = StatusCodes.Status409Conflict;
+			await context.Response.WriteAsJsonAsync(new { message = "Another update changed this tracker while you were editing. Refresh and try again." }, context.RequestAborted);
+		}
+	}
 
 	internal static bool IsTrackerWriteConflict(DbUpdateException exception)
 		=> exception is DbUpdateConcurrencyException

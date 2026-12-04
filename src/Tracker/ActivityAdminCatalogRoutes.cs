@@ -72,7 +72,8 @@ internal static class ActivityAdminCatalogRoutes
 			{
 				return Results.Conflict(new { message = ex.Message });
 			}
-			catch (Exception ex) when (ex is not OperationCanceledException)
+			catch (Exception ex) when (ex is not OperationCanceledException
+				&& (ex is not DbUpdateException dbException || !DiscordBot.IsTrackerWriteConflict(dbException)))
 			{
 				logger.LogError(ex, "Activity library creation failed.");
 				return Results.Problem("Could not add that library. Verify the GitHub repository is accessible and try again.");
