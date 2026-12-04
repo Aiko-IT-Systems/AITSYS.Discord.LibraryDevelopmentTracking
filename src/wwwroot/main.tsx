@@ -49,6 +49,7 @@ import {
 	type SessionResponse,
 } from "./auth";
 import { useLibraryEditPresence } from "./edit-presence";
+import { useEditPresenceDemo } from "./edit-presence-demo";
 import { subscribeToTrackerUpdates } from "./tracker-updates";
 import {
 	DiscordAnnouncementIcon,
@@ -126,6 +127,7 @@ function App() {
 	const [authFailed, setAuthFailed] = useState(false);
 	const [session, setSession] = useState<SessionResponse | null>(null);
 	const [localPendingPreview, setLocalPendingPreview] = useState(false);
+	const [designPresencePreview, setDesignPresencePreview] = useState(false);
 	const localPendingPreviewRef = useRef(false);
 	const [liveUpdatesReady, setLiveUpdatesReady] = useState(false);
 	const [trackers, setTrackers] = useState<TrackerListItem[]>([]);
@@ -463,6 +465,7 @@ function App() {
 					(config.designModeActive && config.previewPendingWork);
 				localPendingPreviewRef.current = previewPendingWork;
 				setLocalPendingPreview(previewPendingWork);
+				setDesignPresencePreview(config.designModeActive);
 				if (!config.localDevActive && config.activityRequired)
 					await setActivityPresence({
 						activity: {
@@ -583,6 +586,14 @@ function App() {
 		fetchActivityJson,
 		reloadTrackers: () => loadTrackers(true),
 	});
+	const demoEditors = useEditPresenceDemo(
+		designPresencePreview && observesLibraryPresence,
+		currentTracker?.id ?? null,
+		currentTracker?.libraries.filter((library) => library.isLibraryActive !== false && seesOwnLibrary(library)).map((library) => library.id) ?? [],
+		viewer ?? null,
+		libraryEditor.editLibrary?.id ?? libraryEditor.openingLibraryId,
+		editPresence.busyEditors,
+	);
 	const canViewDiscordAnnouncement =
 		!!viewer &&
 		["Admin", "Bot Developer", "Library Developer", "Employee"].includes(
@@ -1233,7 +1244,7 @@ function App() {
 											tracker={currentTracker}
 											canEditLibrary={canEditLibrary}
 											onEditLibrary={(library) => void libraryEditor.openLibraryEditor(library)}
-											busyEditors={editPresence.busyEditors}
+											busyEditors={demoEditors}
 											openingLibraryId={libraryEditor.openingLibraryId}
 											onOpenLibraryAudit={(library) =>
 												void openLibraryAudit(library)
