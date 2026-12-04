@@ -233,7 +233,11 @@ internal static class ActivityAdminCatalogRoutes
 			}));
 			var libraries = await db.Libraries.AsNoTracking().Where(item => item.IsActive).OrderBy(item => item.Name)
 				.Select(item => new { item.Id, item.Name }).ToArrayAsync(token);
-			var bots = guildId is not null ? await registry.ListAsync(guildId, token) : [];
+			var memberCache = designPreview || guildId is null ? null : GetAvailableMembers(discord, selectedGuildId);
+			var visibleBotIds = memberCache?.Values.Where(member => member.IsBot)
+				.Select(member => member.Id.ToString(CultureInfo.InvariantCulture)).ToArray();
+			var bots = guildId is not null ? await registry.ListAsync(guildId, token, visibleBotIds,
+				[.. guildIds.Select(id => id.ToString(CultureInfo.InvariantCulture))]) : [];
 			var directory = designPreview || guildId is null
 				? new RegistryPeople([], [])
 				: ReadRegisteredPeople(discord, guildIds, selectedGuildId, bots);

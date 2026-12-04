@@ -108,6 +108,7 @@ internal static class LibraryCreationHttpSmoke
 
 		await using var scope = app.Services.CreateAsyncScope();
 		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		await RegistryMemberCacheSmoke.VerifyListingsAsync(db, cancellationToken);
 		if (await db.Libraries.CountAsync(library => library.RepositoryUrl != null
 			&& library.RepositoryUrl.ToLower() == "https://github.com/testorg/smokeconcurrent", cancellationToken) != 1)
 			throw new InvalidOperationException("Concurrent adds should persist exactly one library.");

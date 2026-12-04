@@ -11,6 +11,8 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 using DisCatSharp;
 using DisCatSharp.Entities;
 
+using Microsoft.EntityFrameworkCore;
+
 internal static class RegistryMemberCacheSmoke
 {
 	internal static void Verify(DiscordClient client, Type routes)
@@ -36,8 +38,8 @@ internal static class RegistryMemberCacheSmoke
 			var reader = routes.GetMethod("ReadRegisteredPeople", BindingFlags.Static | BindingFlags.NonPublic)!;
 			var rows = new TestBotRegistryRow[]
 			{
-				new(bot.ToString(), "Registry label", [human.ToString(), unknown.ToString()], null, null, DateTimeOffset.UtcNow, null, null, 1),
-				new(unknown.ToString(), "Missing bot", [], null, null, DateTimeOffset.UtcNow, null, null, 1)
+				new(bot.ToString(), [human.ToString(), unknown.ToString()], null, null, DateTimeOffset.UtcNow, null, null, 1),
+				new(unknown.ToString(), [], null, null, DateTimeOffset.UtcNow, null, null, 1)
 			};
 			var result = JsonSerializer.SerializeToElement(reader.Invoke(null, [client, new HashSet<ulong> { selected, other, unavailable }, selected, rows]));
 			var people = result.GetProperty("People").EnumerateArray().ToDictionary(person => person.GetProperty("Id").GetString()!);
@@ -70,6 +72,63 @@ internal static class RegistryMemberCacheSmoke
 			caches.TryRemove(unconfigured, out _);
 			caches.TryRemove(unavailable, out _);
 		}
+	}
+
+	internal static async Task VerifyListingsAsync(TrackerDbContext database, CancellationToken token)
+	{
+		const string local = "100000000000000011";
+		const string remote = "100000000000000012";
+		const string secondRemote = "100000000000000013";
+		const string excluded = "100000000000000014";
+		var now = DateTimeOffset.UtcNow;
+		var entries = new TestBotRegistryEntry[]
+		{
+			new() { GuildId = local, BotId = "101", MaintainerIds = ["106"], UpdatedAt = now },
+			new() { GuildId = remote, BotId = "101", MaintainerIds = ["106"], UpdatedAt = now },
+			new() { GuildId = remote, BotId = "102", MaintainerIds = ["106"], UpdatedAt = now, RetiredAt = now },
+			new() { GuildId = secondRemote, BotId = "102", MaintainerIds = ["106"], UpdatedAt = now },
+			new() { GuildId = remote, BotId = "103", MaintainerIds = ["106"], UpdatedAt = now },
+			new() { GuildId = excluded, BotId = "104", MaintainerIds = ["106"], UpdatedAt = now },
+			new() { GuildId = remote, BotId = "105", MaintainerIds = ["106"], UpdatedAt = now, RetiredAt = now }
+		};
+		database.AddRange(entries);
+		await database.SaveChangesAsync(token);
+		var service = new TestBotRegistryService(database);
+		var offline = await service.ListAsync(local, token);
+		var crossListed = await service.ListAsync(local, token, ["101", "102", "104", "105"], [local, remote, secondRemote]);
+		if (offline.Count is not 1 || offline[0].RegistrationGuildId != local
+			|| crossListed.Count is not 3
+			|| !crossListed.Any(row => row.BotId == "101" && row.RegistrationGuildId == local)
+			|| !crossListed.Any(row => row.BotId == "102" && row.RegistrationGuildId == secondRemote && row.RetiredAt is null)
+			|| !crossListed.Any(row => row.BotId == "105" && row.RegistrationGuildId == remote && row.RetiredAt is not null)
+			|| await database.Set<TestBotRegistryEntry>().CountAsync(row => row.GuildId == local, token) is not 1)
+			throw new InvalidOperationException("Cross-listed bots must be seen locally and retain one original registration.");
+		database.RemoveRange(entries);
+		await database.SaveChangesAsync(token);
+		Console.WriteLine("Passed: local and cache-backed cross-server registry listings, source precedence, and no copied registrations.");
+		await VerifyRestoreAsync(database, service, local, token);
+	}
+
+	private static async Task VerifyRestoreAsync(TrackerDbContext database, TestBotRegistryService service, string guildId, CancellationToken token)
+	{
+		const string botId = "201";
+		const string actor = "202";
+		var created = await service.MutateAsync(new(guildId, botId, ["203"], "Keep this purpose", null, null, "save"), actor, token);
+		await service.RecordObservedAsync(guildId, [botId], token);
+		var retired = await service.MutateAsync(new(guildId, botId, null, null, null, created.Revision, "retire"), actor, token);
+		try
+		{
+			await service.MutateAsync(new(guildId, botId, null, null, null, created.Revision, "restore"), actor, token);
+			throw new InvalidOperationException("Stale bot restore should be rejected.");
+		}
+		catch (TestBotRegistryException ex) when (ex.StatusCode is 409) { }
+
+		var restored = await service.MutateAsync(new(guildId, botId, null, null, null, retired.Revision, "restore"), actor, token);
+		if (retired.RetiredAt is null || restored.RetiredAt is not null || restored.Revision == retired.Revision
+			|| !restored.MaintainerIds.SequenceEqual(["203"]) || restored.Purpose != "Keep this purpose" || restored.LastSeenAt is null
+			|| !await database.Set<TestBotRegistryAuditEntry>().AnyAsync(row => row.GuildId == guildId && row.BotId == botId && row.Action == "restore", token))
+			throw new InvalidOperationException("Restore should change only the bot status and retain the metadata, observation, and audit history.");
+		Console.WriteLine("Passed: label-free registration, stale restore rejection, and audited restore with metadata intact.");
 	}
 
 	private static DiscordGuild MakeGuild(ulong id, bool unavailable, params DiscordMember[] members)

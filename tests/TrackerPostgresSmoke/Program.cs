@@ -34,7 +34,22 @@ var options = new DbContextOptionsBuilder<TrackerDbContext>().UseNpgsql(connecti
 await using var setup = new TrackerDbContext(options);
 try
 {
+	const string previousMigration = "20261204001857_AddTestBotRegistry";
+	await setup.Database.MigrateAsync(previousMigration, cancellationToken);
+	await setup.Database.ExecuteSqlAsync($"""
+		INSERT INTO "TestBotRegistry" ("GuildId", "BotId", "BotName", "MaintainerIds", "Purpose", "UpdatedAt", "RetiredAt")
+		VALUES ('401', '402', 'Legacy label', ARRAY['403']::text[], 'Keep registry metadata', now(), now())
+		""", cancellationToken);
 	await setup.Database.MigrateAsync(cancellationToken);
+	var migratedBot = await setup.Set<TestBotRegistryEntry>().AsNoTracking()
+		.SingleAsync(row => row.GuildId == "401" && row.BotId == "402", cancellationToken);
+	Expect(migratedBot.MaintainerIds.SequenceEqual(["403"]) && migratedBot.Purpose == "Keep registry metadata" && migratedBot.RetiredAt is not null,
+		"removing the legacy label preserves existing bot registrations and metadata");
+	Expect(!await setup.Database.SqlQuery<bool>($"""
+		SELECT EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'TestBotRegistry' AND column_name = 'BotName') AS "Value"
+		""").SingleAsync(cancellationToken), "the legacy bot label column is removed");
+	Console.WriteLine("Passed: legacy registration upgrades without losing its retained metadata.");
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
 	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
 

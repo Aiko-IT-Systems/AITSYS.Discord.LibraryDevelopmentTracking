@@ -24,7 +24,7 @@ internal static class LibraryLifecycleHttpSmoke
 		db.Implementations.Add(implementation);
 		var bot = new TestBotRegistryEntry
 		{
-			GuildId = "123456789012345678", BotId = "123456789012345679", BotName = "Fixture bot",
+			GuildId = "123456789012345678", BotId = "123456789012345679",
 			MaintainerIds = ["123456789012345680"], LibraryId = library.Id, UpdatedAt = DateTimeOffset.UtcNow
 		};
 		db.Set<TestBotRegistryEntry>().Add(bot);

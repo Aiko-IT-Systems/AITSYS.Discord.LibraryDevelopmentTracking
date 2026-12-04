@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { Button, Card, Checkbox, Chip, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Select, Text, TextInput } from "@discord/mana";
+import { Button, Card, Checkbox, Chip, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Select, Switch, TagGroup, Text, TextInput } from "@discord/mana";
 import { ActionTooltipButton } from "./action-tooltip-button";
 import { describeActivityError } from "./auth";
 import { ViewerAvatar } from "./functions";
@@ -10,7 +10,7 @@ type RegistryMember = { id: string; username: string; displayName?: string | nul
 type MemberDirectory = { members: RegistryMember[]; available: boolean; botGuilds?: Record<string, string[]> };
 type RegistryBot = {
 	botId: string;
-	botName: string;
+	registrationGuildId?: string;
 	maintainerIds: string[];
 	purpose: string | null;
 	libraryId: string | null;
@@ -28,21 +28,19 @@ type RegistrySnapshot = {
 };
 type Draft = {
 	botId: string;
-	botName: string;
 	maintainers: string[];
 	purpose: string;
 	libraryId: string;
 	revision: number | null;
 };
-type Confirmation = { draft: Draft; action: "save" | "retire" };
+type Confirmation = { draft: Draft; action: "save" | "retire" | "restore" };
 type ActivityFetch = <T>(input: RequestInfo | URL, init?: RequestInit) => Promise<T>;
 
 const endpoint = "/api/admin/tracker/test-bots";
-const emptyDraft: Draft = { botId: "", botName: "", maintainers: [], purpose: "", libraryId: "", revision: null };
+const emptyDraft: Draft = { botId: "", maintainers: [], purpose: "", libraryId: "", revision: null };
 const emptyPeople: RegistryMember[] = [];
 const toDraft = (bot: RegistryBot): Draft => ({
 	botId: bot.botId,
-	botName: bot.botName,
 	maintainers: bot.maintainerIds,
 	purpose: bot.purpose ?? "",
 	libraryId: bot.libraryId ?? "",
@@ -52,31 +50,32 @@ const memberName = (member: RegistryMember) => member.displayName?.trim() || mem
 const parseIds = (input: string) => [...new Set(input.trim().split(/[\s,]+/).filter(Boolean))];
 const validId = (id: string) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
 
-function MemberPicker({ label, members, selected, multiple = false, onChange }: {
+function MemberPicker({ label, members, selected = "", excluded = [], disabled = false, onChange }: {
 	label: string;
 	members: RegistryMember[];
-	selected: string[];
-	multiple?: boolean;
-	onChange: (selected: string[]) => void;
+	selected?: string;
+	excluded?: string[];
+	disabled?: boolean;
+	onChange: (id: string) => void;
 }) {
 	const [query, setQuery] = useState("");
 	const options = useMemo(() => {
 		const term = query.toLowerCase();
-		const chosen = new Set(selected);
-		const results: { value: string; label: string; disabled?: boolean }[] = [];
-		let count = 0;
+		const excludedIds = new Set(excluded);
+		const results: { value: string; label: string }[] = [];
 		for (const person of members) {
+			if (person.id !== selected && excludedIds.has(person.id)) continue;
 			const name = memberName(person);
-			const label = (name === person.username ? name : name + " (@" + person.username + ")") + " · " + person.id;
-			const isSelected = chosen.delete(person.id);
-			if (isSelected || (count < 30 && label.toLowerCase().includes(term))) {
-				results.push({ value: person.id, label, disabled: multiple && selected.length >= 10 && !isSelected });
-				if (!isSelected) count++;
-			}
+			const username = person.username && name !== person.username ? " (@" + person.username + ")" : "";
+			const named = name + username;
+			const matchesName = named.toLowerCase().includes(term);
+			const matchesId = !!term && person.id.includes(term);
+			if (person.id === selected || (results.length < 30 && (matchesName || matchesId)))
+				results.push({ value: person.id, label: matchesId && !matchesName ? named + " · " + person.id : named });
 		}
-		for (const id of chosen) results.push({ value: id, label: id });
+		if (selected && !results.some((option) => option.value === selected)) results.push({ value: selected, label: selected });
 		return results;
-	}, [members, multiple, query, selected]);
+	}, [excluded, members, query, selected]);
 
 	return (
 		<div className="test-bot-picker"
@@ -87,17 +86,16 @@ function MemberPicker({ label, members, selected, multiple = false, onChange }: 
 				if (!event.currentTarget.contains(event.relatedTarget)) setQuery("");
 			}}
 			onKeyDown={(event) => {
-				// Mana's combobox handles Escape before the surrounding modal sees it.
+				// Mana’s combobox handles Escape before the surrounding modal sees it.
 				if (event.key === "Escape" && event.defaultPrevented) {
 					event.stopPropagation();
 					setQuery("");
 				}
 			}}>
-			<Text variant="text-sm/medium" tag="span">{label}</Text>
-			<Combobox aria-label={label} multiple={multiple} value={multiple ? selected : selected[0] ?? ""}
-				placeholder="Search by name, username or ID" options={options} onChange={(value) => {
+			<Combobox aria-label={label} value={selected} disabled={disabled}
+				placeholder={disabled ? "10 maintainers selected" : "Search by name, username or ID"} options={options} onChange={(value) => {
 					setQuery("");
-					onChange(typeof value === "string" ? (value ? [value] : []) : value);
+					if (typeof value === "string" && value) onChange(value);
 				}} />
 		</div>
 	);
@@ -197,7 +195,6 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 				body: JSON.stringify({
 					guildId,
 					botId: pending.botId.trim(),
-					botName: pending.botName.trim(),
 					maintainerIds: pending.maintainers,
 					purpose: pending.purpose.trim(),
 					libraryId: pending.libraryId || null,
@@ -215,7 +212,8 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 			setDraft(null);
 			setConfirmation(null);
 			setDirectory(null);
-			onSuccess?.(action === "retire" ? "Test bot retired." : pending.revision === null ? "Test bot registered." : "Test bot updated.");
+			onSuccess?.(action === "restore" ? "Test bot restored." : action === "retire" ? "Test bot retired."
+				: pending.revision === null ? "Test bot registered." : "Test bot updated.");
 		} catch (cause) {
 			setDialogError(describeActivityError(cause, "Couldn't apply the test bot change."));
 		} finally {
@@ -226,14 +224,18 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 
 	const guildName = snapshot?.guilds.find((guild) => guild.id === guildId)?.name ?? guildId;
 	const libraryName = (id: string | null) => snapshot?.libraries.find((library) => library.id === id)?.name ?? (id ? "Unavailable library" : "No library");
+	const botDisplayName = (id: string) => {
+		const person = profiles.get(id);
+		return (person?.isBot && memberName(person)) || (id ? "Bot " + id : "Unknown bot");
+	};
 	const term = query.trim().toLowerCase();
-	const visibleBots = snapshot?.bots.filter((bot) => (showRetired || !bot.retiredAt)
-		&& [bot.botName, bot.botId, ...bot.maintainerIds, bot.purpose ?? "", libraryName(bot.libraryId),
+	const visibleBots = snapshot?.bots.filter((bot) => (showRetired === !!bot.retiredAt)
+		&& [botDisplayName(bot.botId), bot.botId, ...bot.maintainerIds, bot.purpose ?? "", libraryName(bot.libraryId),
 			...[bot.botId, ...bot.maintainerIds].flatMap((id) => {
 				const person = profiles.get(id);
 				return person ? [person.username, memberName(person)] : [];
 			})].some((value) => value.toLowerCase().includes(term)))
-		.sort((left, right) => Number(!!left.retiredAt) - Number(!!right.retiredAt) || left.botName.localeCompare(right.botName)) ?? [];
+		.sort((left, right) => Number(!!left.retiredAt) - Number(!!right.retiredAt) || botDisplayName(left.botId).localeCompare(botDisplayName(right.botId))) ?? [];
 
 	const cachedGuildIds = (id: string) => [...new Set([
 		...(snapshot?.botGuilds?.[id] ?? []),
@@ -250,6 +252,12 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 		const member = profiles.get(id);
 		return member ? memberName(member) : id;
 	};
+	const maintainerTag = (id: string) => {
+		const hash = profiles.get(id)?.avatarHash;
+		return { id, label: personLabel(id), accessibilityHint: "Delete to remove", icon: hash ? {
+			type: "avatar" as const, src: "https://cdn.discordapp.com/avatars/" + encodeURIComponent(id) + "/" + encodeURIComponent(hash) + ".webp?size=32",
+		} : undefined };
+	};
 	const renderMaintainers = (ids: string[]) => (
 		<div className="test-bot-maintainers">
 			<Text variant="text-sm/normal" tag="span">Maintainers:</Text>
@@ -265,14 +273,14 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 		</Text>;
 	};
 
-	const canReview = draft && validId(draft.botId.trim()) && draft.botName.trim().length > 0
+	const canReview = draft && validId(draft.botId.trim())
 		&& draft.maintainers.length > 0 && draft.maintainers.length <= 10 && draft.maintainers.every(validId);
 	const modalTitle = confirmation
-		? confirmation.action === "retire" ? "Retire test bot?" : "Confirm test bot details"
+		? confirmation.action === "retire" ? "Retire test bot?" : confirmation.action === "restore" ? "Restore test bot?" : "Confirm test bot details"
 		: draft?.revision === null ? "Register a test bot" : "Edit test bot";
 	const closeConfirmation = () => {
 		if (activeRequest.current) return;
-		if (confirmation?.action === "retire") closeEditor();
+		if (confirmation?.action !== "save") closeEditor();
 		else {
 			setConfirmation(null);
 			setDialogError("");
@@ -305,41 +313,48 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 							<Button text="Register bot" size="sm" variant={draft || confirmation ? "secondary" : "primary"}
 								disabled={busy || !guildId || !!draft || !!confirmation} onClick={() => openEditor(emptyDraft)} />
 						</div>
-						<div className="test-bot-filters">
-							<Checkbox label="Show retired bots" checked={showRetired} onChange={setShowRetired} />
-						</div>
-						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : "No bots listed here yet."}</Text>}
+						<Switch label="Show retired bots" checked={showRetired} onChange={setShowRetired} />
+						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : showRetired ? "No retired bots listed here." : "No active bots listed here."}</Text>}
 						<div className="test-bot-list">
-							{visibleBots.map((bot) => (
-								<Card key={bot.botId} padding={16} className="test-bot-row">
-									<div className="test-bot-title">
-										<span className="test-bot-identity">
-											{avatar(bot.botId, bot.botName)}
-											<Text variant="text-md/semibold" tag="span">{bot.botName}</Text>
-											{profiles.get(bot.botId)?.username && profiles.get(bot.botId)?.username !== bot.botName
-												&& <Text variant="text-sm/normal" color="text-secondary" tag="span">{"@" + profiles.get(bot.botId)?.username}</Text>}
-										</span>
-										{bot.retiredAt && <Chip text="Retired" />}
-									</div>
-									<Text variant="text-sm/normal" color="text-secondary">Bot ID: {bot.botId}</Text>
-									{renderMaintainers(bot.maintainerIds)}
-									<Text variant="text-sm/normal">Library: {libraryName(bot.libraryId)}</Text>
-									{bot.purpose && <Text variant="text-sm/normal">{bot.purpose}</Text>}
-									{renderLocations(bot.botId)}
-									<Text variant="text-sm/normal" color="text-secondary">Last observed: {bot.lastSeenAt ? new Date(bot.lastSeenAt).toLocaleString() : "Not observed yet"}</Text>
-									{!bot.retiredAt && (
-										<div className="test-bot-actions">
-											<ActionTooltipButton aria-label={"Edit " + bot.botName} tooltip="Edit test bot" icon={EditIcon}
-												variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />
-											<Button text="Retire" variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
-												onClick={() => {
-													setDialogError("");
-													setConfirmation({ draft: toDraft(bot), action: "retire" });
-												}} />
+							{visibleBots.map((bot) => {
+								const name = botDisplayName(bot.botId);
+								const registeredElsewhere = !!bot.registrationGuildId && bot.registrationGuildId !== guildId;
+								const registrationServer = snapshot.guilds.find((guild) => guild.id === bot.registrationGuildId)?.name;
+								return (
+									<Card key={bot.botId} padding={16} className="test-bot-row">
+										<div className="test-bot-title">
+											<span className="test-bot-identity">
+												{avatar(bot.botId, name)}
+												<Text variant="text-md/semibold" tag="span">{name}</Text>
+											</span>
+											{bot.retiredAt && <Chip text="Retired" />}
 										</div>
-									)}
-								</Card>
-							))}
+										<Text variant="text-sm/normal" color="text-secondary">Bot ID: {bot.botId}</Text>
+										{renderMaintainers(bot.maintainerIds)}
+										<Text variant="text-sm/normal">Library: {libraryName(bot.libraryId)}</Text>
+										{bot.purpose && <Text variant="text-sm/normal">{bot.purpose}</Text>}
+										{renderLocations(bot.botId)}
+										{registeredElsewhere && registrationServer && <Text variant="text-sm/normal" color="text-secondary">Registered in {registrationServer}</Text>}
+										<Text variant="text-sm/normal" color="text-secondary">Last observed: {bot.lastSeenAt ? new Date(bot.lastSeenAt).toLocaleString() : "Not observed yet"}</Text>
+										{registeredElsewhere ? (
+											<div className="test-bot-actions">
+												<Button text="Open registration server" variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
+													onClick={() => { setQuery(bot.botId); void load(bot.registrationGuildId); }} />
+											</div>
+										) : (
+											<div className="test-bot-actions">
+												{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit test bot" icon={EditIcon}
+													variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
+												<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
+													onClick={() => {
+														setDialogError("");
+														setConfirmation({ draft: toDraft(bot), action: bot.retiredAt ? "restore" : "retire" });
+													}} />
+											</div>
+										)}
+									</Card>
+								);
+							})}
 						</div>
 						<Modal open={!!(draft || confirmation)} onClose={closeEditor} dismissable={!busy} size="md">
 							<ModalHeader title={modalTitle} subtitle={guildName} />
@@ -347,11 +362,14 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								{confirmation ? (
 									<div className="form-stack">
 										<div className="test-bot-identity">
-											{avatar(confirmation.draft.botId.trim(), confirmation.draft.botName)}
-											<Text variant="text-sm/semibold">{confirmation.draft.botName} ({confirmation.draft.botId})</Text>
+											{avatar(confirmation.draft.botId.trim(), botDisplayName(confirmation.draft.botId.trim()))}
+											<Text variant="text-sm/semibold">{botDisplayName(confirmation.draft.botId.trim())}</Text>
 										</div>
+										<Text variant="text-sm/normal" color="text-subtle">Bot ID: {confirmation.draft.botId}</Text>
 										{confirmation.action === "retire" ? (
 											<Text variant="text-sm/normal">This hides the bot from the active registry without deleting its record or changing Discord.</Text>
+										) : confirmation.action === "restore" ? (
+											<Text variant="text-sm/normal">This returns the bot to the active registry and keeps its existing details and history.</Text>
 										) : (
 											<>
 												{renderMaintainers(confirmation.draft.maintainers)}
@@ -364,9 +382,9 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 									<div className="form-stack">
 										{draft.revision !== null ? (
 											<div className="test-bot-identity">
-												{avatar(draft.botId, draft.botName)}
+												{avatar(draft.botId, botDisplayName(draft.botId))}
 												<div>
-													<Text variant="text-sm/semibold">{profiles.has(draft.botId) ? personLabel(draft.botId) : draft.botName}</Text>
+													<Text variant="text-sm/semibold">{botDisplayName(draft.botId)}</Text>
 													<Text variant="text-sm/normal" color="text-subtle">Bot ID: {draft.botId}</Text>
 												</div>
 											</div>
@@ -374,18 +392,13 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 											<TextInput label="Bot user ID" value={draft.botId} maxLength={20} required
 												onChange={(botId) => setDraft({ ...draft, botId })} />
 										) : (
-											<MemberPicker label="Bot account" members={botCandidates} selected={draft.botId ? [draft.botId] : []}
-												onChange={([botId]) => {
-													const profile = botId ? profiles.get(botId) : undefined;
-													const previous = profiles.get(draft.botId);
-													const label = draft.botName;
-													setDraft({ ...draft, botId: botId ?? "", botName: profile && (!label || (previous && label === memberName(previous)))
-														? memberName(profile).slice(0, 100) : label });
-												}} />
+											<div className="test-bot-picker">
+												<Text variant="text-sm/medium" tag="span">Bot account</Text>
+												<MemberPicker label="Bot account" members={botCandidates} selected={draft.botId}
+													onChange={(botId) => setDraft({ ...draft, botId })} />
+											</div>
 										)}
 										{draft.botId && renderLocations(draft.botId)}
-										<TextInput label="Bot label" value={draft.botName} maxLength={100}
-											onChange={(botName) => setDraft({ ...draft, botName })} required />
 										{manualIds ? (
 											<TextInput label="Maintainer user IDs" value={manualMaintainers} placeholder="Separate IDs with commas or spaces"
 												onChange={(value) => {
@@ -393,13 +406,22 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 													setDraft({ ...draft, maintainers: parseIds(value) });
 												}} required />
 										) : (
-											<MemberPicker label="Maintainers" members={humanCandidates} selected={draft.maintainers} multiple
-												onChange={(maintainers) => {
-													setDraft({ ...draft, maintainers });
-													setManualMaintainers(maintainers.join(", "));
-												}} />
+											<div className="test-bot-picker">
+												<Text variant="text-sm/medium" tag="span">Maintainers</Text>
+												{draft.maintainers.length > 0 && <TagGroup label="Selected maintainers" layout="inline" className="test-bot-tags"
+													items={draft.maintainers.map(maintainerTag)} onRemove={(ids) => {
+														const maintainers = draft.maintainers.filter((id) => !ids.includes(id));
+														setDraft({ ...draft, maintainers });
+														setManualMaintainers(maintainers.join(", "));
+													}} />}
+												<MemberPicker label="Add maintainer" members={humanCandidates} excluded={draft.maintainers}
+													disabled={draft.maintainers.length >= 10} onChange={(id) => {
+														const maintainers = [...new Set([...draft.maintainers, id])];
+														setDraft({ ...draft, maintainers });
+														setManualMaintainers(maintainers.join(", "));
+													}} />
+											</div>
 										)}
-										{draft.maintainers.length > 0 && renderMaintainers(draft.maintainers)}
 										{!directory && <Text variant="text-sm/normal" color="text-subtle" role="status">Loading member suggestions…</Text>}
 										{directory && !directory.available && <Text variant="text-sm/normal" color="text-subtle">Member suggestions aren’t available for this server. You can enter IDs instead.</Text>}
 										<Checkbox label="Enter Discord IDs manually" checked={manualIds} onChange={setManualIds} />
@@ -415,8 +437,8 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								{dialogError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{dialogError}</Text>}
 							</ModalBody>
 							<ModalActionBar actions={confirmation ? [
-								{ text: confirmation.action === "retire" ? "Cancel" : "Back", variant: "secondary", disabled: busy, onClick: closeConfirmation },
-								{ text: confirmation.action === "retire" ? "Retire bot" : "Save bot",
+								{ text: confirmation.action === "save" ? "Back" : "Cancel", variant: "secondary", disabled: busy, onClick: closeConfirmation },
+								{ text: confirmation.action === "retire" ? "Retire bot" : confirmation.action === "restore" ? "Restore bot" : "Save bot",
 									variant: confirmation.action === "retire" ? "critical-primary" : "primary", disabled: busy, loading: busy, onClick: () => void apply() },
 							] : [
 								{ text: "Cancel", variant: "secondary", onClick: closeEditor },

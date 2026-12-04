@@ -12,7 +12,6 @@ public sealed class TestBotRegistryEntry
 {
 	public required string GuildId { get; set; }
 	public required string BotId { get; set; }
-	public required string BotName { get; set; }
 	public required string[] MaintainerIds { get; set; }
 	public string? Purpose { get; set; }
 	public Guid? LibraryId { get; set; }
@@ -48,7 +47,6 @@ public static class TestBotRegistryModel
 		bots.HasKey(entity => new { entity.GuildId, entity.BotId });
 		bots.Property(entity => entity.GuildId).HasMaxLength(20);
 		bots.Property(entity => entity.BotId).HasMaxLength(20);
-		bots.Property(entity => entity.BotName).HasMaxLength(100);
 		bots.Property(entity => entity.MaintainerIds).HasColumnType("text[]").IsRequired();
 		bots.Property(entity => entity.Purpose).HasMaxLength(500);
 		bots.Property(entity => entity.Revision).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
@@ -73,10 +71,10 @@ public static class TestBotRegistryModel
 	}
 }
 
-public sealed record TestBotRegistryRow(string BotId, string BotName, string[] MaintainerIds, string? Purpose,
-	Guid? LibraryId, DateTimeOffset UpdatedAt, DateTimeOffset? RetiredAt, DateTimeOffset? LastSeenAt, uint Revision);
+public sealed record TestBotRegistryRow(string BotId, string[] MaintainerIds, string? Purpose,
+	Guid? LibraryId, DateTimeOffset UpdatedAt, DateTimeOffset? RetiredAt, DateTimeOffset? LastSeenAt, uint Revision, string? RegistrationGuildId = null);
 
-public sealed record TestBotRegistryMutation(string? GuildId, string? BotId, string? BotName, string?[]? MaintainerIds,
+public sealed record TestBotRegistryMutation(string? GuildId, string? BotId, string?[]? MaintainerIds,
 	string? Purpose, Guid? LibraryId, uint? ExpectedRevision, string? Action);
 
 public sealed class TestBotRegistryException(int statusCode, string message) : Exception(message)
@@ -86,14 +84,26 @@ public sealed class TestBotRegistryException(int statusCode, string message) : E
 
 public sealed class TestBotRegistryService(TrackerDbContext database)
 {
-	public async Task<IReadOnlyList<TestBotRegistryRow>> ListAsync(string guildId, CancellationToken cancellationToken)
-		=> await database.Set<TestBotRegistryEntry>().AsNoTracking()
-			.Where(entity => entity.GuildId == guildId)
-			.OrderBy(entity => entity.RetiredAt != null)
-			.ThenBy(entity => entity.BotName).ThenBy(entity => entity.BotId)
-			.Select(entity => new TestBotRegistryRow(entity.BotId, entity.BotName, entity.MaintainerIds, entity.Purpose,
-				entity.LibraryId, entity.UpdatedAt, entity.RetiredAt, entity.Observation == null ? null : entity.Observation.LastSeenAt, entity.Revision))
+	public async Task<IReadOnlyList<TestBotRegistryRow>> ListAsync(string guildId, CancellationToken cancellationToken,
+		string[]? visibleBotIds = null, string[]? configuredGuildIds = null)
+	{
+		var query = database.Set<TestBotRegistryEntry>().AsNoTracking();
+		query = visibleBotIds is { Length: > 0 } && configuredGuildIds is { Length: > 0 }
+			? query.Where(entity => entity.GuildId == guildId
+				|| configuredGuildIds.Contains(entity.GuildId) && visibleBotIds.Contains(entity.BotId))
+			: query.Where(entity => entity.GuildId == guildId);
+
+		var candidates = await query.OrderByDescending(entity => entity.GuildId == guildId)
+			.ThenBy(entity => entity.RetiredAt != null).ThenBy(entity => entity.GuildId)
+			.Select(entity => new TestBotRegistryRow(entity.BotId, entity.MaintainerIds, entity.Purpose,
+				entity.LibraryId, entity.UpdatedAt, entity.RetiredAt, entity.Observation == null ? null : entity.Observation.LastSeenAt,
+				entity.Revision, entity.GuildId))
 			.ToListAsync(cancellationToken);
+
+		// A local registration wins; otherwise prefer an active source and never copy it.
+		return candidates.DistinctBy(entity => entity.BotId).OrderBy(entity => entity.RetiredAt != null)
+			.ThenBy(entity => entity.BotId).ToArray();
+	}
 
 	public async Task<TestBotRegistryRow> MutateAsync(TestBotRegistryMutation request, string actorId, CancellationToken cancellationToken)
 	{
@@ -101,8 +111,8 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		var botId = ValidateSnowflake(request.BotId, "Bot ID");
 		actorId = ValidateSnowflake(actorId, "Actor ID");
 		var action = request.Action;
-		if (action is not ("save" or "retire"))
-			throw new TestBotRegistryException(400, "Choose whether to save or retire the bot.");
+		if (action is not ("save" or "retire" or "restore"))
+			throw new TestBotRegistryException(400, "Choose whether to save, retire, or restore the bot.");
 
 		var entry = await database.Set<TestBotRegistryEntry>().Include(entity => entity.Observation)
 			.SingleOrDefaultAsync(entity => entity.GuildId == guildId && entity.BotId == botId, cancellationToken);
@@ -112,25 +122,24 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		{
 			if (entry is not null)
 				throw new TestBotRegistryException(409, "That bot is already registered in this server.");
-			entry = new() { GuildId = guildId, BotId = botId, BotName = string.Empty, MaintainerIds = [] };
+			entry = new() { GuildId = guildId, BotId = botId, MaintainerIds = [] };
 		}
 		else
 		{
 			if (request.ExpectedRevision is null)
-				throw new TestBotRegistryException(400, "Reload the bot before retiring it.");
+				throw new TestBotRegistryException(400, "Reload the bot before changing its status.");
 			if (entry is null)
 				throw new TestBotRegistryException(404, "That bot isn't registered in this server.");
-			if (entry.Revision != request.ExpectedRevision || entry.RetiredAt is not null)
-				throw new TestBotRegistryException(409, "This bot has changed or was retired. Reload the registry before trying again.");
+			if (entry.Revision != request.ExpectedRevision || (action is "restore") != (entry.RetiredAt is not null))
+				throw new TestBotRegistryException(409, "This bot or its status changed. Reload the registry before trying again.");
 		}
 
 		if (action is "retire")
 			entry.RetiredAt = now;
+		else if (action is "restore")
+			entry.RetiredAt = null;
 		else
 		{
-			var name = request.BotName?.Trim();
-			if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl))
-				throw new TestBotRegistryException(400, "Enter a bot label between 1 and 100 characters, without control characters.");
 			if (request.MaintainerIds is not { Length: >= 1 and <= 10 })
 				throw new TestBotRegistryException(400, "Enter between 1 and 10 maintainer IDs.");
 			var maintainers = request.MaintainerIds.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
@@ -141,7 +150,6 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 				&& !await database.Libraries.AnyAsync(entity => entity.Id == libraryId && entity.IsActive, cancellationToken))
 				throw new TestBotRegistryException(400, "Choose an active library.");
 
-			entry.BotName = name;
 			entry.MaintainerIds = maintainers;
 			entry.Purpose = string.IsNullOrEmpty(purpose) ? null : purpose;
 			entry.LibraryId = request.LibraryId;
@@ -155,7 +163,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			GuildId = guildId,
 			BotId = botId,
 			ActorId = actorId,
-			Action = creating ? "register" : action is "retire" ? "retire" : "update",
+			Action = creating ? "register" : action is "save" ? "update" : action,
 			OccurredAt = now
 		});
 
@@ -172,8 +180,8 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			throw new TestBotRegistryException(409, "The bot or linked library changed. Reload the registry before trying again.");
 		}
 
-		return new(entry.BotId, entry.BotName, entry.MaintainerIds, entry.Purpose, entry.LibraryId,
-			entry.UpdatedAt, entry.RetiredAt, entry.Observation?.LastSeenAt, entry.Revision);
+		return new(entry.BotId, entry.MaintainerIds, entry.Purpose, entry.LibraryId,
+			entry.UpdatedAt, entry.RetiredAt, entry.Observation?.LastSeenAt, entry.Revision, entry.GuildId);
 	}
 
 	public Task<int> RecordObservedAsync(string guildId, IReadOnlyCollection<string> seenBotIds, CancellationToken cancellationToken)

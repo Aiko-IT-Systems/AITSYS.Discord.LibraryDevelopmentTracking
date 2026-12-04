@@ -1479,8 +1479,9 @@ button {
 	min-width: 0;
 }
 
-.test-bot-filters {
-	justify-self: start;
+.test-bot-picker .test-bot-tags[data-layout="inline"] {
+	display: flex;
+	gap: 6px;
 }
 
 .test-bot-list {
