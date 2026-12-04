@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { Button, Card, Chip, ExternalLinkIcon, IconButton, SearchBar, Text, TextInput } from "@discord/mana";
-import { openActivityLink } from "./auth";
+import { Button, Card, Chip, ExternalLinkIcon, IconButton, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Text, TextInput, TrashIcon } from "@discord/mana";
+import { describeActivityError, openActivityLink } from "./auth";
 import { getLanguageIcon, RefreshIcon } from "./icons";
 
 type Library = {
@@ -29,7 +29,7 @@ export type LibraryUsage = {
 	trackers: { id: string; title: string; isActive: boolean; status: keyof typeof statusLabels }[];
 };
 export type LibraryCreateRequest = { name: string; repositoryUrl: string };
-export type LibraryArchiveRequest = {
+export type LibraryChangeRequest = {
 	expectedVersion: number;
 	expectedTrackedFeatureCount: number;
 	expectedActiveFeatureCount: number;
@@ -43,18 +43,28 @@ function repositoryLink(value: string | null) {
 	return value && /^https:\/\/github\.com\/[a-z\d-]+\/[a-z\d_.-]+$/i.test(value) ? value : null;
 }
 
-export function LibraryManagementPanel({ load, loadUsage, createLibrary, archiveLibrary, onError, onSuccess }: {
+type LibraryAction = "archive" | "restore" | "delete";
+const libraryActionLabel = { archive: "Archive", restore: "Restore", delete: "Delete" };
+const libraryActionSuccess = {
+	archive: "was archived. Its history was kept.",
+	restore: "was restored to tracking.",
+	delete: "was permanently deleted from tracking.",
+};
+
+export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeLibrary, onError, onSuccess }: {
 	load: (search: string) => Promise<LibraryCatalog>;
 	loadUsage: (id: string) => Promise<LibraryUsage>;
 	createLibrary: (request: LibraryCreateRequest) => Promise<unknown>;
-	archiveLibrary: (id: string, request: LibraryArchiveRequest) => Promise<unknown>;
+	changeLibrary: (id: string, action: LibraryAction, request: LibraryChangeRequest) => Promise<{ featureCount: number }>;
 	onError: (cause: unknown, title: string) => void;
 	onSuccess: (message: string) => void;
 }) {
 	const [catalog, setCatalog] = useState<LibraryCatalog | null>(null);
 	const [search, setSearch] = useState("");
 	const [usage, setUsage] = useState<LibraryUsage | null>(null);
-	const [mode, setMode] = useState<"list" | "usage" | "create" | "archive">("list");
+	const [mode, setMode] = useState<"list" | "usage" | "create">("list");
+	const [changePreview, setChangePreview] = useState<{ library: Library; action: LibraryAction } | null>(null);
+	const [changeError, setChangeError] = useState("");
 	const [name, setName] = useState("");
 	const [repositoryUrl, setRepositoryUrl] = useState("");
 	const [pending, setPending] = useState(false);
@@ -85,12 +95,30 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 		});
 	}
 
-	function previewArchive(id: string) {
-		return run("Couldn't preview library archive", async () => {
-			const latest = await loadUsage(id);
-			setUsage(latest);
-			setMode(latest.library.isActive ? "archive" : "usage");
+	function previewChange(id: string, action: LibraryAction) {
+		return run("Couldn't load library confirmation", async () => {
+			const { library } = await loadUsage(id);
+			if (library.isActive !== (action === "archive")) {
+				updateLibrary(library);
+				onError(library.isActive ? "This library is still active." : "This library is already archived.", "Library state changed");
+				return;
+			}
+
+			setChangeError("");
+			setChangePreview({ library, action });
 		});
+	}
+
+	function updateLibrary(library: Library) {
+		setUsage((current) => current?.library.id === library.id ? { ...current, library } : current);
+		setCatalog((current) => current ? {
+			...current,
+			libraries: current.libraries.map((item) => item.id === library.id ? library : item),
+		} : current);
+	}
+
+	function closeChange() {
+		if (!inFlight.current) setChangePreview(null);
 	}
 
 	function create() {
@@ -111,26 +139,59 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 		});
 	}
 
-	function archive() {
-		if (!usage?.library.isActive) return;
-		const { id, name, version, trackedFeatureCount, activeFeatureCount } = usage.library;
-		return run("Couldn't archive library. Open its usage again to get a fresh preview.", async () => {
-			// A stale or interrupted request should never let us reapply the same preview.
-			setUsage(null);
-			setMode("list");
-			setCatalog(null);
-			await archiveLibrary(id, {
-				expectedVersion: version,
-				expectedTrackedFeatureCount: trackedFeatureCount,
-				expectedActiveFeatureCount: activeFeatureCount,
-			});
-			onSuccess(name + " was archived. Its history was kept.");
+	function confirmChange() {
+		if (!changePreview || changeError) return;
+		const { action, library } = changePreview;
+		const { id, name, version, trackedFeatureCount, activeFeatureCount } = library;
+		return run("Couldn't change this library", async () => {
+			let result: { featureCount: number };
 			try {
-				setCatalog(await load(search.trim()));
+				result = await changeLibrary(id, action, {
+					expectedVersion: version,
+					expectedTrackedFeatureCount: trackedFeatureCount,
+					expectedActiveFeatureCount: activeFeatureCount,
+				});
 			} catch (cause) {
-				onError(cause, "Library archived, but the list couldn't refresh");
+				setChangeError(describeActivityError(cause, "Couldn't change this library.") + " Close this dialog and preview again.");
+				return;
+			}
+
+			if (action === "delete") {
+				setCatalog((current) => current ? { ...current, libraries: current.libraries.filter((item) => item.id !== id) } : current);
+				if (mode === "usage") {
+					setUsage(null);
+					setMode("list");
+				}
+			} else {
+				updateLibrary({ ...library, isActive: action === "restore", trackedFeatureCount: result.featureCount });
+			}
+			setChangePreview(null);
+			onSuccess(name + " " + libraryActionSuccess[action]);
+			try {
+				const [updatedCatalog, updatedUsage] = await Promise.all([
+					load(search.trim()),
+					action !== "delete" && mode === "usage" ? loadUsage(id) : null,
+				]);
+				setCatalog(updatedCatalog);
+				if (updatedUsage) setUsage(updatedUsage);
+			} catch (cause) {
+				onError(cause, "Library changed, but the list couldn't refresh");
 			}
 		});
+	}
+
+	function renderLifecycleActions(library: Library, inUsage = false) {
+		if (library.isActive)
+			return <Button type="button" size="sm" variant="secondary" text={inUsage ? "Archive library" : "Archive"}
+				disabled={pending} aria-label={"Archive " + library.name} onClick={() => void previewChange(library.id, "archive")} />;
+
+		return <>
+			<Button type="button" size="sm" variant="secondary" text="Restore" disabled={pending}
+				aria-label={"Restore " + library.name} onClick={() => void previewChange(library.id, "restore")} />
+			<IconButton type="button" size="sm" variant="critical-primary" icon={TrashIcon} disabled={pending}
+				aria-label={"Permanently delete " + library.name} title={"Permanently delete " + library.name}
+				onClick={() => void previewChange(library.id, "delete")} />
+		</>;
 	}
 
 	const selected = usage?.library;
@@ -183,6 +244,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 														onClick={() => void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open repository"))} />}
 													<Button type="button" size="sm" variant="secondary" text="View usage" disabled={pending}
 														aria-label={"View usage for " + library.name} onClick={() => void showUsage(library.id)} />
+													{renderLifecycleActions(library)}
 												</div>
 											</Card>
 										);
@@ -221,25 +283,34 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, archive
 							</ul>
 						)}
 						<div className="library-management-actions">
-							{selected.isActive && <Button type="button" size="sm" variant="primary" text="Preview archive" loading={pending}
-								onClick={() => void previewArchive(selected.id)} />}
+							{renderLifecycleActions(selected, true)}
 							<Button type="button" size="sm" variant="secondary" text="Back to libraries" disabled={pending} onClick={() => setMode("list")} />
 						</div>
 					</Card>
 				)}
-				{selected && mode === "archive" && (
-					<Card padding={16} className="library-management-detail">
-						<Text variant="text-md/semibold" tag="p">Archive {selected.name}?</Text>
-						<p className="muted">
-							This removes the library from active tracking in {selected.activeFeatureCount} {selected.activeFeatureCount === 1 ? "tracker" : "trackers"}.
-							{" "}All {selected.trackedFeatureCount} {selected.trackedFeatureCount === 1 ? "tracker entry and its history are" : "tracker entries and their history are"} kept.
-						</p>
-						<div className="library-management-actions">
-							<Button type="button" size="sm" variant="critical-primary" text="Archive library" loading={pending} onClick={() => void archive()} />
-							<Button type="button" size="sm" variant="secondary" text="Cancel" disabled={pending} onClick={() => setMode("usage")} />
-						</div>
-					</Card>
-				)}
+				<Modal open={changePreview !== null} onClose={closeChange} dismissable={!pending} role="alertdialog" size="sm">
+					<ModalHeader
+						title={changePreview?.action === "delete" ? "Permanently delete library?" :
+							changePreview?.action === "restore" ? "Restore library?" : "Archive library?"}
+						subtitle={changePreview?.library.name}
+					/>
+					<ModalBody>
+						{changePreview && <Text variant="text-md/normal" tag="p">
+							{changePreview.action === "archive"
+								? `This removes the library from active tracking in ${changePreview.library.activeFeatureCount} ${changePreview.library.activeFeatureCount === 1 ? "tracker" : "trackers"}. Existing tracker entries and history are kept.`
+								: changePreview.action === "restore"
+									? "This brings the library back into active tracking and keeps its history. Trackers added since archiving get a Not Started entry."
+									: `This permanently deletes the library and its ${changePreview.library.trackedFeatureCount} tracker ${changePreview.library.trackedFeatureCount === 1 ? "entry" : "entries"}, including PRs, releases, and history. Trackers and test bots stay, but linked test bots will no longer point to this library. This cannot be undone.`}
+						</Text>}
+						{changeError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{changeError}</Text>}
+					</ModalBody>
+					<ModalActionBar actions={[
+						{ text: "Cancel", variant: "secondary", disabled: pending, onClick: closeChange },
+						{ text: changePreview ? libraryActionLabel[changePreview.action] + " library" : "Confirm",
+							variant: changePreview?.action === "restore" ? "primary" : "critical-primary",
+							loading: pending, disabled: !!changeError, onClick: () => void confirmChange() },
+					]} />
+				</Modal>
 			</div>
 		</details>
 	);

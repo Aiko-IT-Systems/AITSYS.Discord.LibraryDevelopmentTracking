@@ -90,7 +90,7 @@ internal static class LibraryCreationHttpSmoke
 		await ExpectAsync(client, "Inject unrelated conflict", HttpStatusCode.InternalServerError, "Could not add that library", cancellationToken);
 		Console.WriteLine("Passed: library create HTTP conflicts return 409 and unrelated database failures still return 500.");
 		await TrackerLifecycleHttpSmoke.VerifyAsync(client, db, mediaFixture, cancellationToken);
-
+		await LibraryLifecycleHttpSmoke.VerifyAsync(client, db, cancellationToken);
 	}
 
 	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (context, _) => Task.FromResult(context.Request.Host.Host == "127.0.0.1");

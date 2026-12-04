@@ -11,6 +11,7 @@ using DisCatSharp.Entities;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -109,6 +110,44 @@ internal static class ActivityAdminCatalogRoutes
 				return Results.Conflict(new { message = ex.Message });
 			}
 		});
+
+		app.MapPost("/api/admin/tracker/libraries/{id:guid}/restore", (HttpContext context, ActivityAuthService auth,
+			TrackerService tracker, Guid id, ActivityLibraryManagement.ArchiveRequest request, CancellationToken token) =>
+			ChangeArchivedLibraryAsync(context, auth, tracker, id, request, delete: false, token));
+
+		app.MapDelete("/api/admin/tracker/libraries/{id:guid}", (HttpContext context, ActivityAuthService auth,
+			TrackerService tracker, Guid id, [FromBody] ActivityLibraryManagement.ArchiveRequest request, CancellationToken token) =>
+			ChangeArchivedLibraryAsync(context, auth, tracker, id, request, delete: true, token));
+
+		async Task<IResult> ChangeArchivedLibraryAsync(HttpContext context, ActivityAuthService auth, TrackerService tracker,
+			Guid id, ActivityLibraryManagement.ArchiveRequest request, bool delete, CancellationToken token)
+		{
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			try
+			{
+				return Results.Json(await ActivityLibraryManagement.ChangeArchivedAsync(tracker, id, request, delete,
+					checked((long)(session?.UserId ?? 0)), session?.Username ?? "Local development", token));
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (DbUpdateConcurrencyException)
+			{
+				return Results.Conflict(new { message = "Library settings or tracker usage changed. Open a fresh confirmation and try again." });
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+		}
 
 		app.MapGet("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			TestBotRegistryService registry, string? guildId, CancellationToken token) =>

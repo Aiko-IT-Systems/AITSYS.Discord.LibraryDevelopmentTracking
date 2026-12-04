@@ -1,0 +1,97 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+using Microsoft.EntityFrameworkCore;
+
+internal static class LibraryLifecycleHttpSmoke
+{
+	internal static async Task VerifyAsync(HttpClient client, TrackerDbContext db, CancellationToken token)
+	{
+		var existingFeature = new TrackedFeature { Key = "library-lifecycle-existing", Title = "Existing tracker" };
+		var library = new TrackedLibrary { Key = "library-lifecycle-fixture", Name = "Library lifecycle fixture", Language = "C#" };
+		var implementation = new FeatureImplementation { Feature = existingFeature, Library = library, Status = ImplementationStatus.Released };
+		implementation.PullRequest = new() { RepositoryOwner = "TestOrg", RepositoryName = "Lifecycle", Number = 1, Url = "https://github.com/TestOrg/Lifecycle/pull/1" };
+		implementation.Releases.Add(new() { Version = "2.0" });
+		implementation.StatusEvents.Add(new() { Source = "smoke", NewStatus = ImplementationStatus.Released });
+		implementation.AuditEntries.Add(new() { Source = "smoke", EventType = "seed", Summary = "Saved history" });
+		db.Implementations.Add(implementation);
+		var bot = new TestBotRegistryEntry
+		{
+			GuildId = "123456789012345678", BotId = "123456789012345679", BotName = "Fixture bot",
+			MaintainerIds = ["123456789012345680"], LibraryId = library.Id, UpdatedAt = DateTimeOffset.UtcNow
+		};
+		db.Set<TestBotRegistryEntry>().Add(bot);
+		await db.SaveChangesAsync(token);
+
+		var path = $"/api/admin/tracker/libraries/{library.Id:D}";
+		var active = await ReadPreviewAsync(client, path, token);
+		await ChangeAsync(client, HttpMethod.Delete, path, active, HttpStatusCode.Conflict, token);
+		await ChangeAsync(client, HttpMethod.Post, path + "/archive", active, HttpStatusCode.OK, token);
+		var archived = await ReadPreviewAsync(client, path, token);
+		Expect(!archived.Active, "archive preserves a restorable library");
+
+		var newFeature = new TrackedFeature { Key = "library-lifecycle-new", Title = "Added while archived" };
+		db.Features.Add(newFeature);
+		await db.SaveChangesAsync(token);
+		await ChangeAsync(client, HttpMethod.Post, path + "/restore", archived, HttpStatusCode.Forbidden, token, restricted: true);
+		await ChangeAsync(client, HttpMethod.Post, path + "/restore", archived with { Version = archived.Version + 1 }, HttpStatusCode.Conflict, token);
+		await ChangeAsync(client, HttpMethod.Post, path + "/restore", archived, HttpStatusCode.OK, token);
+		var restored = await ReadPreviewAsync(client, path, token);
+		Expect(restored.Active && restored.Tracked > archived.Tracked, "restore fills missing tracker entries");
+		Expect(await db.Implementations.AsNoTracking().AnyAsync(item => item.Id == implementation.Id && item.Status == ImplementationStatus.Released, token)
+			&& await db.Releases.AnyAsync(item => item.ImplementationId == implementation.Id, token)
+			&& await db.AuditEntries.AnyAsync(item => item.ImplementationId == implementation.Id && item.Summary == "Saved history", token)
+			&& await db.Implementations.AnyAsync(item => item.LibraryId == library.Id && item.FeatureId == newFeature.Id && item.Status == ImplementationStatus.NotStarted, token),
+			"existing progress and history stay; added tracker starts Not Started");
+
+		await ChangeAsync(client, HttpMethod.Post, path + "/archive", restored, HttpStatusCode.OK, token);
+		var delete = await ReadPreviewAsync(client, path, token);
+		await ChangeAsync(client, HttpMethod.Delete, path, delete, HttpStatusCode.Forbidden, token, restricted: true);
+		await ChangeAsync(client, HttpMethod.Delete, path, delete with { Tracked = delete.Tracked + 1 }, HttpStatusCode.Conflict, token);
+		await ChangeAsync(client, HttpMethod.Delete, path, delete, HttpStatusCode.OK, token);
+		Expect(!await db.Libraries.AnyAsync(item => item.Id == library.Id, token)
+			&& !await db.Implementations.AnyAsync(item => item.LibraryId == library.Id, token)
+			&& !await db.PullRequests.AnyAsync(item => item.ImplementationId == implementation.Id, token)
+			&& !await db.Releases.AnyAsync(item => item.ImplementationId == implementation.Id, token)
+			&& !await db.StatusEvents.AnyAsync(item => item.ImplementationId == implementation.Id, token)
+			&& !await db.AuditEntries.AnyAsync(item => item.ImplementationId == implementation.Id, token)
+			&& await db.Features.CountAsync(item => item.Id == existingFeature.Id || item.Id == newFeature.Id, token) is 2
+			&& await db.Set<TestBotRegistryEntry>().AnyAsync(item => item.BotId == bot.BotId && item.LibraryId == null, token),
+			"delete removes library-owned data without deleting trackers or registered bots");
+		Console.WriteLine("Passed: archived library restore and permanent deletion, including revision checks, history, and registry links.");
+	}
+
+	private static async Task<Preview> ReadPreviewAsync(HttpClient client, string path, CancellationToken token)
+	{
+		var body = await client.GetFromJsonAsync<JsonElement>(path + "/usage", token);
+		var library = body.GetProperty("library");
+		return new(library.GetProperty("version").GetUInt32(), library.GetProperty("trackedFeatureCount").GetInt32(),
+			library.GetProperty("activeFeatureCount").GetInt32(), library.GetProperty("isActive").GetBoolean());
+	}
+
+	private static async Task ChangeAsync(HttpClient client, HttpMethod method, string path, Preview preview, HttpStatusCode expected,
+		CancellationToken token, bool restricted = false)
+	{
+		using var request = new HttpRequestMessage(method, path)
+		{
+			Content = JsonContent.Create(new { expectedVersion = preview.Version, expectedTrackedFeatureCount = preview.Tracked, expectedActiveFeatureCount = preview.ActiveTrackers })
+		};
+		if (restricted) request.Headers.Host = "tracker-smoke.invalid";
+		using var response = await client.SendAsync(request, token);
+		Expect(response.StatusCode == expected, $"{method} {path}: expected {(int)expected}, got {(int)response.StatusCode}");
+	}
+
+	private static void Expect(bool condition, string message)
+	{
+		if (!condition) throw new InvalidOperationException($"Failed: {message}.");
+	}
+
+	private sealed record Preview(uint Version, int Tracked, int ActiveTrackers, bool Active);
+}

@@ -69,6 +69,16 @@ internal static class ActivityLibraryManagement
 			expectedId: id, expectedVersion: version, expectedTrackedFeatureCount: trackedCount, expectedActiveFeatureCount: activeCount);
 	}
 
+	internal static Task<LibraryRemovalResult> ChangeArchivedAsync(TrackerService tracker, Guid id, ArchiveRequest request, bool delete,
+		long actorId, string actorName, CancellationToken cancellationToken)
+	{
+		if (request.ExpectedVersion is not uint version || version is 0 || request.ExpectedTrackedFeatureCount is not int trackedCount
+			|| request.ExpectedActiveFeatureCount is not int activeCount || activeCount < 0 || trackedCount < activeCount)
+			throw new ArgumentException("Open a fresh library confirmation before applying the change.");
+
+		return tracker.ChangeArchivedLibraryAsync(id, version, trackedCount, activeCount, delete, actorId, actorName, cancellationToken);
+	}
+
 	private static string? SafeRepositoryUrl(string? value)
 		=> GitHubPullRequestClient.TryParseRepositoryUrl(value, out var repository) && repository is not null
 			&& repository.Owner.All(character => char.IsAsciiLetterOrDigit(character) || character is '-')

@@ -300,6 +300,53 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return new LibraryRemovalResult(library.Name, library.Implementations.Count);
 	}
 
+	internal async Task<LibraryRemovalResult> ChangeArchivedLibraryAsync(Guid libraryId, uint expectedVersion, int expectedTrackedCount,
+		int expectedActiveCount, bool delete, long actorId, string actorName, CancellationToken cancellationToken)
+	{
+		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
+		var library = await this._db.Libraries.FirstOrDefaultAsync(item => item.Id == libraryId, cancellationToken)
+			?? throw new KeyNotFoundException("The library was not found.");
+		if (library.IsActive)
+			throw new InvalidOperationException("Archive this library before restoring or deleting it.");
+
+		var implementations = this._db.Implementations.Where(item => item.LibraryId == libraryId);
+		if (library.Version != expectedVersion || await implementations.CountAsync(cancellationToken) != expectedTrackedCount
+			|| await implementations.CountAsync(item => item.Feature.IsActive, cancellationToken) != expectedActiveCount)
+			throw new DbUpdateConcurrencyException("The library preview is stale.");
+
+		var featureCount = expectedTrackedCount;
+		if (delete)
+		{
+			// Tracker rows remain; dependent implementation history cascades, and registry links are cleared by the foreign key.
+			await implementations.ExecuteDeleteAsync(cancellationToken);
+			this._db.Libraries.Remove(library);
+		}
+		else
+		{
+			library.IsActive = true;
+			library.UpdatedAt = DateTimeOffset.UtcNow;
+			var existingIds = await implementations.Select(item => item.Id).ToArrayAsync(cancellationToken);
+			this._db.AuditEntries.AddRange(existingIds.Select(id => CreateAudit(id, "library-restored",
+				"Restored library to active tracking", "Inactive", "Active", "activity", actorId, actorName)));
+
+			// Features created while this library was archived didn't get implementations for it.
+			var missingFeatureIds = await this._db.Features.Where(feature => !feature.Implementations.Any(item => item.LibraryId == libraryId))
+				.Select(feature => feature.Id).ToArrayAsync(cancellationToken);
+			foreach (var featureId in missingFeatureIds)
+			{
+				var implementation = new FeatureImplementation { FeatureId = featureId, LibraryId = libraryId };
+				implementation.StatusEvents.Add(new() { NewStatus = ImplementationStatus.NotStarted, Source = "library-restored", ActorDiscordUserId = actorId });
+				AddAudit(implementation, "library-restored", "Added missing implementation when the library was restored", null, "Not Started", "activity", actorId, actorName);
+				this._db.Implementations.Add(implementation);
+			}
+			featureCount += missingFeatureIds.Length;
+		}
+
+		await this.CommitWriteAsync(transaction, cancellationToken);
+		await this.InvalidateTrackerAsync();
+		return new LibraryRemovalResult(library.Name, featureCount);
+	}
+
 	public async Task<LibraryRepositoryUpdateResult> UpdateLibraryRepositoryUrlAsync(string libraryKey, string? repositoryUrl, long? actorDiscordUserId, string? actorName, CancellationToken cancellationToken = default)
 	{
 		var library = await this._db.Libraries

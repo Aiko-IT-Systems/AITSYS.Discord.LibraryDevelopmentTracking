@@ -825,11 +825,14 @@ function App() {
 											headers: { "Content-Type": "application/json" },
 											body: JSON.stringify(request),
 										})}
-										archiveLibrary={(id, request) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/archive`, {
-											method: "POST",
-											headers: { "Content-Type": "application/json" },
-											body: JSON.stringify(request),
-										})}
+										changeLibrary={(id, action, request) => fetchActivityJson(
+											`/api/admin/tracker/libraries/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`,
+											{
+												method: action === "delete" ? "DELETE" : "POST",
+												headers: { "Content-Type": "application/json" },
+												body: JSON.stringify(request),
+											},
+										)}
 										onError={showError}
 										onSuccess={(message) => {
 											clearError();
