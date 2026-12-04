@@ -1178,6 +1178,100 @@ button {
 	padding-inline: 16px;
 }
 
+.system-health-toolbar,
+.system-health-card-title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.system-health-card-title {
+	flex-wrap: wrap;
+}
+
+.system-health-toolbar {
+	margin-bottom: 12px;
+}
+
+.system-health-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+	align-items: start;
+	gap: 16px;
+}
+
+.system-health-group {
+	display: grid;
+	min-width: 0;
+	gap: 8px;
+}
+
+.system-health-group h3,
+.system-health-history h3 {
+	margin: 0;
+}
+
+.system-health-card p,
+.system-health-history p {
+	margin: 6px 0 0;
+}
+
+.system-health-latency,
+.system-health-metrics dd {
+	color: var(--text-strong, #f2f3f5);
+	font-variant-numeric: tabular-nums;
+}
+
+.system-health-metrics {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr));
+	gap: 8px;
+	margin: 10px 0 0;
+	padding-top: 10px;
+	border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+}
+
+.system-health-metrics dt,
+.system-health-events time,
+.system-health-events li > span {
+	color: var(--text-subtle, #b5bac1);
+	font-size: 12px;
+}
+
+.system-health-metrics dd {
+	margin: 3px 0 0;
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.system-health-history {
+	margin-top: 16px;
+	padding-block: 12px 4px;
+	border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+}
+
+.system-health-events {
+	display: grid;
+	gap: 8px;
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.system-health-events li {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 4px 12px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+}
+
+.system-health-events li > span {
+	flex-basis: 100%;
+}
+
 .admin-access-content {
 	min-width: 0;
 	padding: 0 16px 10px;

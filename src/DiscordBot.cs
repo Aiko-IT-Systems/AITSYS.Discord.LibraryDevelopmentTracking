@@ -284,6 +284,7 @@ public sealed class DiscordBot
 		builder.Services.AddSingleton<ActivityTrackingService>();
 		builder.Services.AddSingleton<NotionManagementService>();
 		builder.Services.AddSingleton<ActivityShareService>();
+		builder.Services.AddSingleton(services => new ActivitySystemHealth(services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<ILogger<ActivitySystemHealth>>(), this.DiscordClient, this._designPreview));
 		builder.Services.AddHealthChecks();
 		builder.Services.ConfigureHttpJsonOptions(o =>
 		{
@@ -310,6 +311,7 @@ public sealed class DiscordBot
 		});
 
 		this.WebApplication = builder.Build();
+		_ = this.WebApplication.Services.GetRequiredService<ActivitySystemHealth>();
 		await this.WebApplication.Services.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>()
 			.GetStringAsync("tracker:startup-check");
 		await using (var scope = this.WebApplication.Services.CreateAsyncScope())
@@ -706,6 +708,19 @@ public sealed class DiscordBot
 				logger.LogError(ex, "Failed to create tracker feature.");
 				return Results.Problem("The feature could not be created right now.", statusCode: StatusCodes.Status500InternalServerError);
 			}
+		});
+
+		this.WebApplication.MapGet("/api/admin/tracker/system-health", async (
+			HttpContext context,
+			ActivityAuthService auth,
+			ActivitySystemHealth health,
+			CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			context.Response.Headers.CacheControl = "no-store";
+			return Results.Json(await health.SampleAsync(cancellationToken));
 		});
 
 		this.WebApplication.MapGet("/api/admin/tracker/features/publication", async (

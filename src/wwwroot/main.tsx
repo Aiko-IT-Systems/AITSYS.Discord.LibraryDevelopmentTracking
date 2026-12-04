@@ -80,6 +80,7 @@ import {
 	TrackerAdminPanel,
 } from "./components";
 import { useFeatureAdmin, useLibraryEditor } from "./hooks";
+import { SystemHealthPanel } from "./system-health";
 
 Chart.register(
 	ArcElement,
@@ -797,7 +798,12 @@ function App() {
 						{!adminView && error && <ActivityNotice type="danger" {...error} onDismiss={clearError} />}
 						{adminView ? (
 							<TabBar.Panel id="admin" aria-label="Administration">
-								<TrackerAdminPanel controller={featureAdmin} />
+								<TrackerAdminPanel controller={featureAdmin}>
+									<SystemHealthPanel
+										load={() => fetchActivityJson("/api/admin/tracker/system-health")}
+										onError={showError}
+									/>
+								</TrackerAdminPanel>
 							</TabBar.Panel>
 						) : (
 							<TrackerPanel id="trackers" aria-label="Trackers">

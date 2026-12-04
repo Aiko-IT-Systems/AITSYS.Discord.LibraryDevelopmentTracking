@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
 	BasePopover,
 	Button,
@@ -345,6 +345,7 @@ export function LibrariesTable({
 
 type TrackerAdminPanelProps = {
 	controller: FeatureAdminController;
+	children?: ReactNode;
 };
 
 const adminTrackerFilters = [
@@ -357,7 +358,7 @@ const adminTrackerFilters = [
 
 type AdminTrackerFilter = (typeof adminTrackerFilters)[number]["value"];
 
-export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
+export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelProps) {
 	const [trackerFilter, setTrackerFilter] = useState<AdminTrackerFilter>("all");
 	const featureMediaInputRef = useRef<HTMLInputElement>(null);
 	const {
@@ -806,6 +807,7 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 					</div>
 				</div>
 			</details>
+			{children}
 		</section>
 	);
 }
