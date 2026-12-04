@@ -13,6 +13,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 using Npgsql;
 
+using StackExchange.Redis;
+
 if (args is not [var portArgument] || !int.TryParse(portArgument, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
 	throw new ArgumentException("Pass the loopback port of a disposable PostgreSQL instance; see README.md.");
 
@@ -64,6 +66,16 @@ try
 	await VerifyGuildRoleSettingsAsync(setup, options, cancellationToken);
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
 	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
+	var storage = await ActivitySystemHealth.ReadPostgresMetricsAsync(setup, cancellationToken);
+	Expect(storage is { Tables: > 0, DatabaseBytes: > 0, UptimeSeconds: >= 0 }, "PostgreSQL health reads catalog size and uptime after migrations");
+	if (int.TryParse(Environment.GetEnvironmentVariable("TRACKER_SMOKE_REDIS_PORT"), out var redisPort))
+	{
+		using var redis = await ConnectionMultiplexer.ConnectAsync($"127.0.0.1:{redisPort}");
+		var redisStorage = await ActivitySystemHealth.ReadRedisMetricsAsync(redis, cancellationToken);
+		Expect(redisStorage is { DatabaseKeys: >= 0, UsedMemoryBytes: > 0, UptimeSeconds: >= 0 },
+			"Redis health reads database keys, instance memory and uptime");
+	}
+	Console.WriteLine("Passed: storage health metrics from real dependency catalogs.");
 
 	var feature = new TrackedFeature { Key = "one-feature", Title = "One feature" };
 	var library = new TrackedLibrary { Key = "one-library", Name = "One library", Language = "C#", RepositoryUrl = "https://github.com/TestOrg/TrackerLib" };

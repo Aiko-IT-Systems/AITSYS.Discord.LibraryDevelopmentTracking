@@ -10,6 +10,10 @@ export type SystemHealthSnapshot = {
 	impairedRestWorkers: number;
 	cachedGuilds: number | null;
 	reportedMembers: number | null;
+	postgres?: { tables: number; databaseBytes: number; uptimeSeconds: number } | null;
+	redis?: { databaseKeys: number | null; usedMemoryBytes: number | null; uptimeSeconds: number | null } | null;
+	lastHeartbeatSecondsAgo?: number | null;
+	rest?: { processed: number; retried: number; timedOut: number; cancelled: number } | null;
 	recent: { observedAt: string; name: string; detail: string }[];
 };
 
@@ -84,17 +88,36 @@ export function SystemHealthPanel({ load, onError }: {
 													{check.latencyMs !== null && <> <span className="system-health-latency">{Math.round(check.latencyMs)} ms</span></>}
 												</Text>
 											)}
+											{check.name === "PostgreSQL" && snapshot.postgres && (
+												<HealthMetrics values={[
+													["Tables", snapshot.postgres.tables],
+													["Database size", formatBytes(snapshot.postgres.databaseBytes)],
+													["Server uptime", formatDuration(snapshot.postgres.uptimeSeconds)],
+												]} />
+											)}
+											{check.name === "Redis" && snapshot.redis && (
+												<HealthMetrics values={[
+													["Database keys", snapshot.redis.databaseKeys],
+													["Server memory", formatBytes(snapshot.redis.usedMemoryBytes)],
+													["Server uptime", formatDuration(snapshot.redis.uptimeSeconds)],
+												]} />
+											)}
 											{check.name === "Discord REST" && (
 												<HealthMetrics values={[
 													["Workers", snapshot.restWorkers],
 													["Queued", snapshot.queuedRestRequests],
 													["Failing workers", snapshot.impairedRestWorkers],
+													["Processed by current workers", snapshot.rest?.processed],
+													["Retry attempts", snapshot.rest?.retried],
+													["Queue timeouts", snapshot.rest?.timedOut],
+													["Cancelled in queue", snapshot.rest?.cancelled],
 												]} />
 											)}
-											{check.name === "Discord Gateway" && snapshot.cachedGuilds !== null && snapshot.reportedMembers !== null && (
+											{check.name === "Discord Gateway" && check.state !== "Disabled" && (
 												<HealthMetrics values={[
 													["Cached guilds", snapshot.cachedGuilds],
 													["Reported memberships", snapshot.reportedMembers],
+													["Last heartbeat", snapshot.lastHeartbeatSecondsAgo == null ? null : formatDuration(snapshot.lastHeartbeatSecondsAgo) + " ago"],
 												]} />
 											)}
 										</Card>
@@ -123,13 +146,36 @@ export function SystemHealthPanel({ load, onError }: {
 	);
 }
 
-function HealthMetrics({ values }: { values: [string, number][] }) {
+function formatBytes(bytes: number | null): string | null {
+	if (bytes === null) return null;
+	const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+	let index = 0;
+	while (bytes >= 1024 && index < units.length - 1) {
+		bytes /= 1024;
+		index++;
+	}
+	return bytes.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " " + units[index];
+}
+
+function formatDuration(seconds: number | null): string | null {
+	if (seconds === null) return null;
+	const days = Math.floor(seconds / 86400);
+	const hours = Math.floor(seconds / 3600) % 24;
+	const minutes = Math.floor(seconds / 60) % 60;
+	return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m`
+		: minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+}
+
+function HealthMetrics({ values }: { values: [string, number | string | null | undefined][] }) {
+	const available = values.filter(([, value]) => value != null);
+	if (!available.length) return null;
+
 	return (
 		<dl className="system-health-metrics">
-			{values.map(([label, value]) => (
+			{available.map(([label, value]) => (
 				<div key={label}>
 					<dt>{label}</dt>
-					<dd>{value.toLocaleString()}</dd>
+					<dd>{value?.toLocaleString()}</dd>
 				</div>
 			))}
 		</dl>

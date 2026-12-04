@@ -24,6 +24,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
+using StackExchange.Redis;
+
 using IPNetwork = System.Net.IPNetwork;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking;
@@ -100,7 +102,20 @@ public sealed partial class DiscordBot
 		PublicSiteRoutes.AddServices(builder.Services);
 		if (string.IsNullOrWhiteSpace(config.TrackerConfig.RedisConnectionString))
 			throw new InvalidOperationException("tracker_config.redis_connection_string or TRACKER_REDIS_CONNECTION_STRING must be configured.");
-		builder.Services.AddStackExchangeRedisCache(options => options.Configuration = config.TrackerConfig.RedisConnectionString);
+		// The cache owns the connection; System health can reuse it without opening another connection.
+		IConnectionMultiplexer? redisConnection = null;
+		builder.Services.AddStackExchangeRedisCache(options =>
+		{
+			options.Configuration = config.TrackerConfig.RedisConnectionString;
+			options.ConnectionMultiplexerFactory = async () =>
+			{
+				var settings = ConfigurationOptions.Parse(options.Configuration);
+				settings.AbortOnConnectFail = false;
+				var connection = await ConnectionMultiplexer.ConnectAsync(settings);
+				Volatile.Write(ref redisConnection, connection);
+				return connection;
+			};
+		});
 		builder.Services.AddSingleton(serviceProvider =>
 		{
 			var githubClient = new Octokit.GitHubClient(new Octokit.ProductHeaderValue("AITSYS-LibraryDevelopmentTracking"));
@@ -123,7 +138,8 @@ public sealed partial class DiscordBot
 		builder.Services.AddSingleton<ActivitySessionStore>();
 		builder.Services.AddSingleton<ActivityAuthService>();
 		builder.Services.AddSingleton<ActivityShareService>();
-		builder.Services.AddSingleton(services => new ActivitySystemHealth(services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<ILogger<ActivitySystemHealth>>(), this.DiscordClient, this._designPreview));
+		builder.Services.AddSingleton(services => new ActivitySystemHealth(services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<ILogger<ActivitySystemHealth>>(), this.DiscordClient, this._designPreview,
+			() => Volatile.Read(ref redisConnection)));
 		builder.Services.AddHealthChecks();
 		builder.Services.ConfigureHttpJsonOptions(o =>
 		{
