@@ -8,6 +8,7 @@ using DisCatSharp.ApplicationCommands.Attributes;
 using DisCatSharp.ApplicationCommands.Context;
 using DisCatSharp.Entities;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
@@ -52,24 +53,26 @@ public class TrackedLibraryListProvider : IAutocompleteProvider
 
 public class DiscordLibraryListProvider : IAutocompleteProvider
 {
-	public Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)
+	public async Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)
 	{
-		IEnumerable<DiscordApplicationCommandAutocompleteChoice> options;
+		if (DiscordBot.TrackerScopeFactory is not { } factory)
+			return [];
 
-		if (ctx.FocusedOption.Value is null || string.IsNullOrWhiteSpace(ctx.FocusedOption.Value.ToString()))
-		{
-			options = DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping.Select(x => new DiscordApplicationCommandAutocompleteChoice(x.Value, x.Key.ToString())).Take(25);
-			return Task.FromResult(options.AsEnumerable());
-		}
-		else
-		{
-			var search = ctx.FocusedOption.Value.ToString()!.ToLowerInvariant();
-			options = DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping
-				.Where(x => x.Value.Contains(search, StringComparison.InvariantCultureIgnoreCase))
-				.Select(x => new DiscordApplicationCommandAutocompleteChoice(x.Value, x.Key.ToString()))
-				.Take(25);
-		}
-		return Task.FromResult(options);
+		await using var scope = factory.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		var config = DiscordBot.Configuration.DiscordConfig;
+		var guildId = ctx.Guild?.Id is ulong id && TestBotRegistryRoutes.GetRegistryGuilds(config).Contains(id) ? id : config.DiscordGuild;
+		var mapping = (await GuildRoleSettings.FindAsync(db, guildId))?.LibraryRoles() ?? [];
+		var libraries = (await db.Libraries.AsNoTracking().ToArrayAsync()).ToDictionary(library => library.Id);
+		var search = ctx.FocusedOption.Value?.ToString();
+		return mapping.Select(pair =>
+			{
+				var parsed = Guid.TryParse(pair.Value, out var libraryId);
+				var label = parsed ? libraries.GetValueOrDefault(libraryId)?.Name : pair.Value;
+				return (Role: pair.Key, Label: label);
+			})
+			.Where(pair => pair.Label is not null && (string.IsNullOrWhiteSpace(search) || pair.Label.Contains(search, StringComparison.OrdinalIgnoreCase)))
+			.Take(25).Select(pair => new DiscordApplicationCommandAutocompleteChoice(pair.Label!, GuildRoleSettings.Format(pair.Role))).ToArray();
 	}
 }
 

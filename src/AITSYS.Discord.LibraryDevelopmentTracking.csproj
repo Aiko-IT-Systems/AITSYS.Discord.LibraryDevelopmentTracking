@@ -60,4 +60,7 @@
 			<CopyToOutputDirectory>Never</CopyToOutputDirectory>
 		</None>
 	</ItemGroup>
+	<ItemGroup>
+		<InternalsVisibleTo Include="TrackerPostgresSmoke" />
+	</ItemGroup>
 </Project>

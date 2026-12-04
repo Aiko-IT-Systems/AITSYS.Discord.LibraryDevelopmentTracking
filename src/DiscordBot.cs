@@ -134,15 +134,17 @@ public sealed partial class DiscordBot
 		};
 		this.DiscordClient.GuildMemberAdded += async (client, args) =>
 		{
-			if (!Configuration.DiscordConfig.GuildAppsMapping.TryGetValue(args.Guild.Id, out var appRoleId))
-				return;
-
 			var member = args.Member;
-			if (member is null || !member.IsBot)
+			if (member is not { IsBot: true } || TrackerScopeFactory is not { } factory || !TestBotRegistryRoutes.GetRegistryGuilds(config.DiscordConfig).Contains(args.Guild.Id))
 				return;
 
-			if (!member.RoleIds.Contains(appRoleId))
-				await member.GrantRoleAsync(args.Guild.GetRole(appRoleId)!, "Automatically granting app role to bot member.");
+			await using var scope = factory.CreateAsyncScope();
+			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+			var settings = await GuildRoleSettings.FindAsync(db, args.Guild.Id, Shutdown.Token);
+			if (ulong.TryParse(settings?.ApplicationRoleId, out var appRoleId) && appRoleId != args.Guild.Id
+				&& !member.RoleIds.Contains(appRoleId) && args.Guild.GetRole(appRoleId) is { } role
+				&& ActivityGuildSettingsRoutes.CanAssignApplicationRole(role))
+				await member.GrantRoleAsync(role, "Automatically granting app role to bot member.");
 		};
 		this.ApplicationCommandsExtension.RegisterGlobalCommands<LibraryTrackingCommands>();
 		this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(1317206872763404478);

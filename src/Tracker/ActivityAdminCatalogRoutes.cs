@@ -75,7 +75,7 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 
-		app.MapPut("/api/admin/tracker/libraries/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerService tracker,
+		app.MapPut("/api/admin/tracker/libraries/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, TrackerDbContext db,
 			Guid id, ActivityLibraryManagement.EditRequest request, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
@@ -84,7 +84,8 @@ internal static class ActivityAdminCatalogRoutes
 			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
 			try
 			{
-				return Results.Json(await ActivityLibraryManagement.EditAsync(tracker, id, request, config.LibraryRoleMapping ?? [],
+				var roleMapping = await GuildRoleSettings.ReadLibraryRolesAsync(db, config, token);
+				return Results.Json(await ActivityLibraryManagement.EditAsync(tracker, id, request, roleMapping,
 					checked((long)(session?.UserId ?? 0)), session?.Username ?? "Local development", token));
 			}
 			catch (ArgumentException ex)

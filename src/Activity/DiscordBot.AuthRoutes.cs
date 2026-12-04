@@ -25,7 +25,7 @@ public sealed partial class DiscordBot
 			context.Response.Headers.Expires = "0";
 
 			if (auth.IsLocalDevAllowed(context.Request))
-				return Results.Json(BuildLocalDevSession());
+				return Results.Json(await BuildLocalDevSessionAsync(auth, context.RequestAborted));
 
 			var requestedChannelId = context.Request.Query["channel_id"].ToString();
 			var sessionCookie = context.Request.Cookies[ActivityAuthService.SessionCookieName];
@@ -107,7 +107,7 @@ public sealed partial class DiscordBot
 		this.WebApplication.MapPost("/api/auth/exchange", async (HttpContext context, AuthExchangeRequest payload, ActivityAuthService auth, ActivitySessionStore sessions) =>
 		{
 			if (auth.IsLocalDevAllowed(context.Request))
-				return Results.Json(new AuthExchangeResponse(BuildLocalDevSession()));
+				return Results.Json(new AuthExchangeResponse(await BuildLocalDevSessionAsync(auth, context.RequestAborted)));
 
 			if (payload is null || string.IsNullOrWhiteSpace(payload.Code))
 				return Results.BadRequest(new { message = "OAuth code is required." });
@@ -202,9 +202,9 @@ public sealed partial class DiscordBot
 		return options;
 	}
 
-	private static SessionResponse BuildLocalDevSession()
+	private static async Task<SessionResponse> BuildLocalDevSessionAsync(ActivityAuthService auth, CancellationToken token)
 		=> new(
-			new ViewerIdentity("856780995629154305", "Lulalaby", "Lala", null, "Admin", [.. Configuration.DiscordConfig.LibraryRoleMapping.Values]),
+			new ViewerIdentity("856780995629154305", "Lulalaby", "Lala", null, "Admin", await auth.ResolveLibraryNamesAsync(await auth.GetDesignLibraryIdsAsync(token), token)),
 			new AuthorizationSnapshot(true, false, true, false, false),
 			true,
 			null,

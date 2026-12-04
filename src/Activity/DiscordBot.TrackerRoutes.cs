@@ -70,6 +70,7 @@ public sealed partial class DiscordBot
 			}
 		});
 
+		ActivityGuildSettingsRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
 		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
 		ActivityTestBotSelfService.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync);
 

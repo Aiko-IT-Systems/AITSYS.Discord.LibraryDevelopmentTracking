@@ -32,7 +32,8 @@ public sealed partial class TrackerService
 		if (await this._db.Libraries.AnyAsync(library => library.Name.ToLower() == normalizedName, cancellationToken))
 			throw new InvalidOperationException("A library with that name is already tracked.");
 
-		var configuredRole = this._config.DiscordConfig.LibraryRoleMapping?.FirstOrDefault(pair => string.Equals(pair.Value, cleanName, StringComparison.OrdinalIgnoreCase)).Key ?? 0;
+		var primarySettings = await GuildRoleSettings.FindAsync(this._db, this._config.DiscordConfig.DiscordGuild, cancellationToken);
+		var configuredRole = primarySettings?.LibraryRoles().FirstOrDefault(pair => string.Equals(pair.Value, cleanName, StringComparison.OrdinalIgnoreCase)).Key ?? 0;
 		var configuredRoleId = configuredRole is 0 ? null : configuredRole.ToString(CultureInfo.InvariantCulture);
 		if (configuredRoleId is not null && await this._db.Libraries.AnyAsync(item => item.DiscordRoleId == configuredRoleId, cancellationToken))
 			throw new InvalidOperationException("That name is reserved for a configured library role already assigned to another library.");

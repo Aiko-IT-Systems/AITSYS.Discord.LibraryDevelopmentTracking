@@ -38,9 +38,11 @@ internal static class LibraryCreationHttpSmoke
 			{
 				AllowLocalDev = true, DiscordGuild = 123456789012345678, DiscordGuilds = [123456789012345679],
 				GuildNames = new() { [123456789012345678] = "Fixture Test Server" },
+				LibraryDeveloperRoleId = 123456789012345682,
 				LibraryRoleMapping = new() { [123456789012345681] = "Library lifecycle fixture" }
 			}
 		};
+		config.DesignMode.IsActive = true;
 		using var discord = new DiscordClient(new DiscordConfiguration
 		{
 			Token = "tracker-smoke",
@@ -78,8 +80,14 @@ internal static class LibraryCreationHttpSmoke
 		typeof(DiscordBot).GetMethod("MapTrackerLifecycleRoutes", BindingFlags.Static | BindingFlags.NonPublic)!
 			.Invoke(null, [app]);
 
+		ActivityGuildSettingsRoutes.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>());
+		await using (var seedScope = app.Services.CreateAsyncScope())
+			await GuildRoleSettings.SeedLegacyAsync(seedScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), config.DiscordConfig, cancellationToken);
+
 		await app.StartAsync(cancellationToken);
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+		await VerifyServerSettingsAsync(client, cancellationToken);
+		config.DesignMode.IsActive = false;
 		var registry = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots", cancellationToken);
 		var guilds = registry.GetProperty("guilds");
 		if (guilds[0].GetProperty("name").GetString() != "Fixture Test Server"
@@ -120,6 +128,37 @@ internal static class LibraryCreationHttpSmoke
 		Console.WriteLine("Passed: library create HTTP conflicts return 409 and unrelated database failures still return 500.");
 		await TrackerLifecycleHttpSmoke.VerifyAsync(client, db, mediaFixture, cancellationToken);
 		await LibraryLifecycleHttpSmoke.VerifyAsync(client, db, cancellationToken);
+	}
+
+	private static async Task VerifyServerSettingsAsync(HttpClient client, CancellationToken token)
+	{
+		const string root = "/api/admin/tracker/server-settings/";
+		const string primary = root + "123456789012345678";
+		const string other = root + "123456789012345679";
+		using var forbidden = new HttpRequestMessage(HttpMethod.Get, other);
+		forbidden.Headers.Host = "tracker-smoke.invalid";
+		using var privateReply = await client.SendAsync(forbidden, token);
+		using var unknown = await client.GetAsync(root + "999", token);
+		if (privateReply.StatusCode != HttpStatusCode.Forbidden || unknown.StatusCode != HttpStatusCode.NotFound)
+			throw new InvalidOperationException("Server Settings must require admin access and an allowlisted server.");
+
+		var initial = await client.GetFromJsonAsync<JsonElement>(other, token);
+		var first = await client.GetFromJsonAsync<JsonElement>(primary, token);
+		var revision = initial.GetProperty("revision").GetUInt32();
+		var role = initial.GetProperty("roles").EnumerateArray().Single(item => item.GetProperty("name").GetString() == "Preview User").GetProperty("id").GetString();
+		var unrelatedRole = first.GetProperty("roles").EnumerateArray().Single(item => item.GetProperty("name").GetString() == "Preview User").GetProperty("id").GetString();
+		if (initial.GetProperty("userRoleId").ValueKind != JsonValueKind.Null || initial.GetProperty("botDeveloperRoleId").ValueKind != JsonValueKind.Null
+			|| first.GetProperty("libraryDeveloperRoleId").GetString() != "123456789012345682")
+			throw new InvalidOperationException("Legacy settings should seed only the primary developer role and leave the other server off.");
+
+		using var crossServer = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = unrelatedRole }, token);
+		using var saved = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
+		using var stale = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
+		var updated = await client.GetFromJsonAsync<JsonElement>(other, token);
+		if (crossServer.StatusCode != HttpStatusCode.BadRequest || saved.StatusCode != HttpStatusCode.OK
+			|| stale.StatusCode != HttpStatusCode.Conflict || updated.GetProperty("userRoleId").GetString() != role)
+			throw new InvalidOperationException("Role changes must validate server scope, persist, and reject stale edits.");
+		Console.WriteLine("Passed: real Server Settings endpoints restrict access, reject cross-server roles, and enforce revisions.");
 	}
 
 	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (context, _) => Task.FromResult(context.Request.Host.Host == "127.0.0.1");

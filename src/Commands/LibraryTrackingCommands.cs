@@ -29,8 +29,8 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, ephemeral ? new DiscordInteractionResponseBuilder().AsEphemeral() : null);
 		try
 		{
-			var (hasAccess, member, allowedLibraries, isAdmin) = await ctx.CheckAccessAsync(DiscordBot.Configuration.DiscordConfig);
-			if (!hasAccess || (member is null && !isAdmin) || allowedLibraries is null)
+			var (hasAccess, allowedLibraries, isAdmin) = await ctx.CheckAccessAsync(DiscordBot.Configuration.DiscordConfig);
+			if (!hasAccess)
 				return;
 
 			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
@@ -40,7 +40,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			{
 				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
 				feature = await tracker.GetFeatureAsync(featureId);
-				allowedNames = (await tracker.ResolveLibrariesAsync(DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping, allowedLibraries.Keys))
+				allowedNames = (await tracker.ResolveLibrariesAsync(allowedLibraries, allowedLibraries.Keys))
 					.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 			}
 			if (feature is null)
@@ -245,7 +245,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 		{
 			await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource);
 
-			if (!ulong.TryParse(library, out var libraryRoleId) || !DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping.TryGetValue(libraryRoleId, out var libraryName) || libraryName is null)
+			if (!ulong.TryParse(library, out var libraryRoleId))
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The selected library is not valid. Please contact a server administrator.")], accentColor: DiscordColor.DarkRed)));
 				return;
@@ -260,7 +260,16 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 
 			await using var scope = scopeFactory.CreateAsyncScope();
 			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-			var currentNames = (await tracker.ResolveLibrariesAsync(DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping, [libraryRoleId]))
+			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+			var config = DiscordBot.Configuration.DiscordConfig;
+			var guildId = ctx.Guild?.Id is ulong guild && TestBotRegistryRoutes.GetRegistryGuilds(config).Contains(guild) ? guild : config.DiscordGuild;
+			var mapping = (await GuildRoleSettings.FindAsync(db, guildId))?.LibraryRoles() ?? [];
+			if (!mapping.TryGetValue(libraryRoleId, out var libraryName))
+			{
+				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("That library role is no longer configured."));
+				return;
+			}
+			var currentNames = (await tracker.ResolveLibrariesAsync(mapping, [libraryRoleId]))
 				.Select(item => item.Name).ToArray();
 			libraryName = currentNames.FirstOrDefault() ?? libraryName;
 			var statuses = currentNames.Length is 0 ? [] : await tracker.GetLibraryStatusesAsync(libraryName);

@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204095050_AddTestBotRegistrationRequests";
+    public override string LastMigrationId => "20261204104810_AddGuildRoleSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -79,6 +79,43 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ManualTracking", "Status");
 
                 b.ToTable("Implementations");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.GuildRoleSettings", b =>
+            {
+                b.Property<string>("GuildId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("ApplicationRoleId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("BotDeveloperRoleId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("LibraryDeveloperRoleId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("LibraryRolesJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<uint>("Revision")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<string>("UserRoleId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.HasKey("GuildId");
+
+                b.ToTable("GuildRoleSettings");
             });
 
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ImplementationAuditEntry", b =>

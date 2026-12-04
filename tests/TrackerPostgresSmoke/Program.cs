@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Reflection;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using Microsoft.EntityFrameworkCore;
@@ -52,6 +53,7 @@ try
 	Console.WriteLine("Passed: legacy registration upgrades without losing its retained metadata.");
 	await BotJoinDiscoverySmoke.VerifyAsync(setup, options, cancellationToken);
 	await VerifyTestBotSelfServiceQueriesAsync(setup, cancellationToken);
+	await VerifyGuildRoleSettingsAsync(setup, options, cancellationToken);
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
 	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
 
@@ -73,6 +75,54 @@ try
 finally
 {
 	await setup.Database.EnsureDeletedAsync(CancellationToken.None);
+}
+
+static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOptions<TrackerDbContext> options, CancellationToken token)
+{
+	const ulong primary = 994100;
+	const ulong secondary = 994200;
+	var config = new DiscordConfig
+	{
+		DiscordGuild = primary,
+		DiscordGuilds = [secondary],
+		GuildAppsMapping = new() { [primary] = 994101, [secondary] = 994201, [994300] = 994301 },
+		LibraryDeveloperRoleId = 994102,
+		BotDeveloperRoleId = 994103,
+		LibraryRoleMapping = new() { [994104] = "Legacy library" }
+	};
+	await GuildRoleSettings.SeedLegacyAsync(db, config, token);
+	var first = await GuildRoleSettings.FindAsync(db, primary, token);
+	var second = await GuildRoleSettings.FindAsync(db, secondary, token);
+	Expect(first is { ApplicationRoleId: "994101", LibraryDeveloperRoleId: "994102", BotDeveloperRoleId: "994103", UserRoleId: null }
+		&& first.LibraryRoles().GetValueOrDefault(994104UL) == "Legacy library", "only the primary server inherits legacy developer and library roles");
+	Expect(second is { ApplicationRoleId: "994201", LibraryDeveloperRoleId: null, BotDeveloperRoleId: null, UserRoleId: null }
+		&& !second.TestBotsEnabled && !second.AllowsTestBots([994103, 994201]), "the other server inherits only its Application role and defaults off");
+	Expect(await GuildRoleSettings.FindAsync(db, 994300, token) is null, "an Application role cannot add a server to the allowlist");
+
+	await using var admin = new TrackerDbContext(options);
+	await using var stale = new TrackerDbContext(options);
+	var current = await admin.Set<GuildRoleSettings>().SingleAsync(row => row.GuildId == "994200", token);
+	var outdated = await stale.Set<GuildRoleSettings>().SingleAsync(row => row.GuildId == "994200", token);
+	current.UserRoleId = "994202";
+	current.BotDeveloperRoleId = "994203";
+	await admin.SaveChangesAsync(token);
+	outdated.UserRoleId = "994299";
+	try
+	{
+		await stale.SaveChangesAsync(token);
+		throw new InvalidOperationException("Stale server settings unexpectedly saved.");
+	}
+	catch (DbUpdateConcurrencyException) { }
+
+	config.GuildAppsMapping[secondary] = 994299;
+	config.BotDeveloperRoleId = 994199;
+	await GuildRoleSettings.SeedLegacyAsync(db, config, token);
+	first = await GuildRoleSettings.FindAsync(db, primary, token);
+	second = await GuildRoleSettings.FindAsync(db, secondary, token);
+	Expect(first is { BotDeveloperRoleId: "994103" } && second is { ApplicationRoleId: "994201", UserRoleId: "994202", BotDeveloperRoleId: "994203" }
+		&& second.AllowsTestBots([994202]) && second.AllowsTestBots([994203]) && !second.AllowsTestBots([994103, 994201]),
+		"restarting with legacy config preserves edits, either human role grants local access, and other-server or Application roles never do");
+	Console.WriteLine("Passed: server role settings import, default-off membership, equivalent user/developer access, and stale-save protection.");
 }
 
 static async Task VerifyTestBotSelfServiceQueriesAsync(TrackerDbContext db, CancellationToken token)

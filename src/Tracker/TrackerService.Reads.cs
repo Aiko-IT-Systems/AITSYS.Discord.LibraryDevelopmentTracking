@@ -47,22 +47,26 @@ public sealed partial class TrackerService
 		CancellationToken cancellationToken = default)
 	{
 		var roles = roleIds.Distinct().Where(roleMapping.ContainsKey)
-			.Select(roleId => (Id: roleId.ToString(CultureInfo.InvariantCulture), Name: roleMapping[roleId])).ToArray();
+			.Select(roleId => (Id: roleId.ToString(CultureInfo.InvariantCulture), Target: roleMapping[roleId])).ToArray();
 		if (roles.Length is 0)
 			return [];
 
-		var ids = roles.Select(role => role.Id).ToArray();
-		var names = roles.Select(role => role.Name.ToLowerInvariant()).ToArray();
+		var legacy = roles.Where(role => !Guid.TryParse(role.Target, out _)).ToArray();
+		var ids = legacy.Select(role => role.Id).ToArray();
+		var names = legacy.Select(role => role.Target.ToLowerInvariant()).ToArray();
+		var explicitIds = roles.Where(role => Guid.TryParse(role.Target, out _)).Select(role => Guid.Parse(role.Target)).Distinct().ToArray();
 		var libraries = await this._db.Libraries.AsNoTracking()
-			.Where(item => item.DiscordRoleId != null ? ids.Contains(item.DiscordRoleId) : names.Contains(item.Name.ToLower()))
+			.Where(item => explicitIds.Contains(item.Id) || (item.DiscordRoleId != null ? ids.Contains(item.DiscordRoleId) : names.Contains(item.Name.ToLower())))
 			.Select(item => new { item.Id, item.Name, item.DiscordRoleId }).ToArrayAsync(cancellationToken);
 
 		// Once a library is bound to the role, its display name is no longer an authorization key.
 		return [.. roles.SelectMany(role =>
 		{
+			if (Guid.TryParse(role.Target, out var target))
+				return libraries.Where(item => item.Id == target).Select(item => (item.Id, item.Name));
 			var bound = libraries.Where(item => item.DiscordRoleId == role.Id).Select(item => (item.Id, item.Name)).ToArray();
 			return bound.Length is not 0 ? bound : libraries.Where(item => item.DiscordRoleId is null
-				&& string.Equals(item.Name, role.Name, StringComparison.OrdinalIgnoreCase)).Select(item => (item.Id, item.Name));
+				&& string.Equals(item.Name, role.Target, StringComparison.OrdinalIgnoreCase)).Select(item => (item.Id, item.Name));
 		}).DistinctBy(item => item.Id)];
 	}
 
@@ -104,6 +108,7 @@ public sealed partial class TrackerService
 		if (feature is null)
 			return null;
 
+		var roleMappings = await GuildRoleSettings.ReadLibraryRolesAsync(this._db, this._config.DiscordConfig, cancellationToken);
 		var libraries = feature.Implementations
 			.OrderBy(implementation => implementation.Library.Name)
 			.Select(implementation => new ImplementationDto(
@@ -126,7 +131,7 @@ public sealed partial class TrackerService
 				implementation.Library.Version,
 				implementation.Library.IsActive,
 				ulong.TryParse(implementation.Library.DiscordRoleId, out var roleId)
-					? this._config.DiscordConfig.LibraryRoleMapping?.GetValueOrDefault(roleId) : null))
+					? (roleMappings.TryGetValue(roleId, out var target) && !Guid.TryParse(target, out _) ? target : null) : null))
 			.ToList();
 
 		var statusCounts = Enum.GetValues<ImplementationStatus>()

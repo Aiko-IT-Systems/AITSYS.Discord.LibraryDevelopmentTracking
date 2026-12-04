@@ -34,13 +34,15 @@ internal static class ActivityTestBotSelfService
 			if (userId is null)
 				return Results.Json(new { guilds = Array.Empty<object>(), claims = Array.Empty<object>(), requests = Array.Empty<object>() });
 
-			var available = (session?.GuildIds ?? []).Where(configured.Contains).Distinct()
+			var settings = (await GuildRoleSettings.ListAsync(db, config, token)).Where(row => row.TestBotsEnabled)
+				.ToDictionary(row => row.GuildId, StringComparer.Ordinal);
+			var available = (session?.GuildIds ?? []).Where(configured.Contains).Distinct().Where(id => settings.ContainsKey(Format(id)))
 				.Select(id => discord.Guilds.GetValueOrDefault(id)).OfType<DiscordGuild>()
 				.Where(guild => !guild.IsUnavailable);
 			var memberships = await Task.WhenAll(available.Select(async guild =>
-				await GetMemberAsync(guild, session!.UserId, token) is { IsBot: false } ? guild : null));
+				await GetMemberAsync(guild, session!.UserId, token) is { IsBot: false } member && settings[Format(guild.Id)].AllowsTestBots(member.RoleIds) ? guild : null));
 			var guilds = localPreview
-				? configured.Order().Select(id => new { id = Format(id), name = PreviewServerName(id, config.DiscordGuild) }).ToArray()
+				? configured.Where(id => settings.ContainsKey(Format(id))).Order().Select(id => new { id = Format(id), name = PreviewServerName(id, config.DiscordGuild) }).ToArray()
 				: memberships.OfType<DiscordGuild>().Select(guild => new { id = Format(guild.Id), name = guild.Name })
 					.OrderBy(guild => guild.name, StringComparer.OrdinalIgnoreCase).ToArray();
 			var eligible = guilds.Select(guild => guild.id).ToArray();
@@ -75,10 +77,14 @@ internal static class ActivityTestBotSelfService
 			if (!TryId(input.GuildId, out var guildId) || !configured.Contains(guildId) || !TryId(input.BotId, out var botId))
 				return Error(400, "Choose an available server and enter a valid bot ID.");
 
+			var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
+			if (settings is not { TestBotsEnabled: true })
+				return Error(403, "Test Bots is not enabled for that server.");
+
 			var guild = discord.Guilds.GetValueOrDefault(guildId);
 			if (!localPreview && (guild is null || guild.IsUnavailable || !session.GuildIds.Contains(guildId)
-				|| await GetMemberAsync(guild, session.UserId, token) is not { IsBot: false }))
-				return Error(403, "You must be a member of that server.");
+				|| await GetMemberAsync(guild, session.UserId, token) is not { IsBot: false } member || !settings.AllowsTestBots(member.RoleIds)))
+				return Error(403, "You must be a member with a Test Bots role in that server.");
 
 			var server = Format(guildId);
 			var bot = Format(botId);
@@ -197,8 +203,10 @@ internal static class ActivityTestBotSelfService
 				if (!TryId(pending.GuildId, out var guildId) || !TryId(pending.BotId, out var botId)
 					|| !TryId(pending.RequesterId, out var requesterId) || !discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
 					return Error(409, "That server is unavailable for approval.");
-				if (await GetMemberAsync(guild, requesterId, token) is not { IsBot: false })
-					return Error(409, "The requester is no longer a member of this server.");
+				var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
+				if (settings is null || await GetMemberAsync(guild, requesterId, token) is not { IsBot: false } requester
+					|| !settings.AllowsTestBots(requester.RoleIds))
+					return Error(409, "The requester no longer has Test Bots access in that server.");
 				if (await GetMemberAsync(guild!, botId, token) is not { IsBot: true })
 					return Error(409, "The bot must be added to the server before its registration can be approved.");
 			}

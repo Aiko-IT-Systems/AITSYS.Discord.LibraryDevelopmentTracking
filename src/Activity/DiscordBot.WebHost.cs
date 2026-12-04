@@ -157,6 +157,7 @@ public sealed partial class DiscordBot
 		{
 			var trackerDb = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			await trackerDb.Database.MigrateAsync();
+			await GuildRoleSettings.SeedLegacyAsync(trackerDb, config.DiscordConfig);
 		}
 		TrackerScopeFactory = this.WebApplication.Services.GetRequiredService<IServiceScopeFactory>();
 		_ = this.WebApplication.Services.GetRequiredService<DiscordClient>();
@@ -267,7 +268,7 @@ public sealed partial class DiscordBot
 
 			if (authService.IsLocalDevAllowed(context.Request))
 			{
-				context.Items[typeof(SessionResponse)] = BuildLocalDevSession();
+				context.Items[typeof(SessionResponse)] = await BuildLocalDevSessionAsync(authService, context.RequestAborted);
 				await next();
 				return;
 			}

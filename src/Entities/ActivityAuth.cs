@@ -13,6 +13,7 @@ using DisCatSharp.Enums;
 using DisCatSharp.Exceptions;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -111,20 +112,11 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			guilds = [];
 		}
 
-		if (!this._config.DesignMode.IsActive
-			&& guilds.Count is not 0
-			&& guilds.Any(guild => guild.Id == this._config.DiscordConfig.DiscordGuild)
-			&& this._discordClient.Guilds.TryGetValue(this._config.DiscordConfig.DiscordGuild, out var guild)
-			&& guild.TryGetMember(user.Id, out var member))
+		if (!this._config.DesignMode.IsActive)
 		{
-			libraries = [];
-			foreach (var library in this._config.DiscordConfig.LibraryRoleMapping)
-				if (member.RoleIds.Contains(library.Key))
-					libraries.Add(library.Value);
-			if (member.RoleIds.Contains(this._config.DiscordConfig.LibraryDeveloperRoleId))
-				type = "Library Developer";
-			else if (member.RoleIds.Contains(this._config.DiscordConfig.BotDeveloperRoleId))
-				type = "Bot Developer";
+			var access = await this.ResolveMemberRolesAsync(user.Id, guilds.Select(guild => guild.Id), default);
+			type = access.Type;
+			libraries = access.Libraries?.ToList();
 		}
 
 		if (user.IsStaff)
@@ -145,7 +137,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		if (this.IsDesignModeAdmin)
 		{
 			type = "Admin";
-			libraries = [.. this._config.DiscordConfig.LibraryRoleMapping.Values];
+			libraries = [.. await this.GetDesignLibraryIdsAsync(default)];
 		}
 		if (!authorization.IsAuthorized)
 		{
@@ -260,42 +252,65 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 	public async Task<(string Type, string[]? Libraries)> RefreshLibraryRolesAsync(ActivitySession session, CancellationToken cancellationToken)
 	{
 		if (this.IsDesignModeAdmin)
-			return ("Admin", [.. this._config.DiscordConfig.LibraryRoleMapping.Values]);
+			return ("Admin", await this.GetDesignLibraryIdsAsync(cancellationToken));
 
-		var type = session.Type is "Admin" or "Employee" ? session.Type : "External";
-		if (!this._discordClient.Guilds.TryGetValue(this._config.DiscordConfig.DiscordGuild, out var guild))
+		var access = await this.ResolveMemberRolesAsync(session.UserId, session.GuildIds, cancellationToken);
+		return (session.Type is "Admin" or "Employee" ? session.Type : access.Type, access.Libraries);
+	}
+
+	internal async Task<string[]> GetDesignLibraryIdsAsync(CancellationToken token)
+	{
+		await using var scope = trackerScopeFactory.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		var mapping = await GuildRoleSettings.ReadLibraryRolesAsync(db, this._config.DiscordConfig, token);
+		var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+		return [.. (await tracker.ResolveLibrariesAsync(mapping, mapping.Keys, token)).Select(library => library.Id.ToString("D"))];
+	}
+
+	private async Task<(string Type, string[]? Libraries)> ResolveMemberRolesAsync(ulong userId, IEnumerable<ulong> guildIds, CancellationToken token)
+	{
+		await using var scope = trackerScopeFactory.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		var settings = (await GuildRoleSettings.ListAsync(db, this._config.DiscordConfig, token))
+			.ToDictionary(row => row.GuildId, StringComparer.Ordinal);
+		var roles = await Task.WhenAll(guildIds.Distinct().Select(async guildId =>
 		{
-			this._logger.LogWarning("Unable to refresh library roles for activity user {UserId}: configured guild {GuildId} is not cached.", session.UserId, this._config.DiscordConfig.DiscordGuild);
-			return (session.Type, session.Libraries);
+			if (!settings.TryGetValue(GuildRoleSettings.Format(guildId), out var row)
+				|| (row.LibraryDeveloperRoleId is null && !row.TestBotsEnabled)
+				|| !this._discordClient.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
+				return (Row: row, Member: (DiscordMember?)null);
+
+			try
+			{
+				return (Row: row, Member: await guild.TryGetMemberAsync(userId, fetch: true, cancellationToken: token));
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				this._logger.LogWarning(ex, "Unable to verify Activity roles for user {UserId} in server {GuildId}.", userId, guildId);
+				return (Row: row, Member: (DiscordMember?)null);
+			}
+		}));
+		var libraryDeveloper = false;
+		var botDeveloper = false;
+		var mapping = new Dictionary<ulong, string>();
+		foreach (var (row, member) in roles)
+		{
+			if (row is null || member is not { IsBot: false })
+				continue;
+			botDeveloper |= row.AllowsTestBots(member.RoleIds);
+			if (!GuildRoleSettings.HasRole(row.LibraryDeveloperRoleId, member.RoleIds))
+				continue;
+
+			libraryDeveloper = true;
+			foreach (var (roleId, target) in row.LibraryRoles())
+				if (member.RoleIds.Contains(roleId))
+					mapping[roleId] = target;
 		}
 
-		DiscordMember? member;
-		try
-		{
-			member = await guild.TryGetMemberAsync(session.UserId, fetch: true, cancellationToken: cancellationToken);
-		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
-		{
-			this._logger.LogWarning(ex, "Unable to refresh library roles for activity user {UserId}; retaining the previous role snapshot.", session.UserId);
-			return (session.Type, session.Libraries);
-		}
-
-		if (member is null)
-			return (type, null);
-
-		var libraries = this._config.DiscordConfig.LibraryRoleMapping
-			.Where(library => member.RoleIds.Contains(library.Key))
-			.Select(library => library.Value)
-			.ToArray();
-
-		if (type is not ("Admin" or "Employee"))
-			type = member.RoleIds.Contains(this._config.DiscordConfig.LibraryDeveloperRoleId)
-				? "Library Developer"
-				: member.RoleIds.Contains(this._config.DiscordConfig.BotDeveloperRoleId)
-					? "Bot Developer"
-					: "External";
-
-		return (type, libraries);
+		var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+		var libraries = await tracker.ResolveLibrariesAsync(mapping, mapping.Keys, token);
+		return (libraryDeveloper ? "Library Developer" : botDeveloper ? "Bot Developer" : "External",
+			libraryDeveloper ? [.. libraries.Select(library => library.Id.ToString("D"))] : null);
 	}
 
 	public async Task<StoredDiscordAccessToken> GetValidAccessTokenAsync(ActivitySessionStore sessions, ActivitySession session, bool forceRefresh = false)
@@ -321,21 +336,27 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			return true;
 
 		var user = await this._discordClient.GetUserAsync(session.UserId, cancellationToken: cancellationToken);
-		return user.IsStaff || session.UserId is 856780995629154305
-			|| (session.Type is "Library Developer" && session.Libraries is { Length: > 0 } configuredNames
-				&& (await this.ResolveTrackerLibrariesAsync(configuredNames, cancellationToken)).Any(item => item.Id == libraryId));
+		if (user.IsStaff || session.UserId is 856780995629154305)
+			return true;
+		var access = await this.ResolveMemberRolesAsync(session.UserId, session.GuildIds, cancellationToken);
+		return access.Type is "Library Developer" && access.Libraries?.Contains(libraryId.ToString("D")) == true;
 	}
 
 	internal async Task<(Guid Id, string Name)[]> ResolveTrackerLibrariesAsync(string[]? configuredNames, CancellationToken cancellationToken)
 	{
-		var mapping = this._config.DiscordConfig.LibraryRoleMapping;
-		if (mapping is null || configuredNames is not { Length: > 0 })
+		if (configuredNames is not { Length: > 0 })
 			return [];
 
-		var roleIds = mapping.Where(pair => configuredNames.Contains(pair.Value, StringComparer.OrdinalIgnoreCase)).Select(pair => pair.Key);
+		var ids = configuredNames.Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty)
+			.Where(id => id != Guid.Empty).Distinct().ToArray();
+		if (ids.Length is 0)
+			return [];
+
 		await using var scope = trackerScopeFactory.CreateAsyncScope();
-		var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-		return await tracker.ResolveLibrariesAsync(mapping, roleIds, cancellationToken);
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		var libraries = await db.Libraries.AsNoTracking().Where(library => ids.Contains(library.Id))
+			.Select(library => new { library.Id, library.Name }).ToArrayAsync(cancellationToken);
+		return [.. libraries.Select(library => (library.Id, library.Name))];
 	}
 
 	public async Task<bool> CanManageTrackersAsync(ActivitySession session)
