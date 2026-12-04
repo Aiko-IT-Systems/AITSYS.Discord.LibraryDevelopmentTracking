@@ -1216,6 +1216,49 @@ button {
 	margin-inline: auto;
 }
 
+.server-settings-panel {
+	container-type: inline-size;
+}
+
+.server-setting-group {
+	display: grid;
+	gap: 8px;
+}
+
+.server-setting-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, min(44%, 22rem));
+	gap: 12px 24px;
+	align-items: center;
+	padding-block: 10px;
+	min-width: 0;
+}
+
+.server-setting-group > .server-setting-row + .server-setting-row {
+	border-top: 1px solid var(--border-subtle);
+}
+
+.server-setting-copy,
+.server-setting-value {
+	min-width: 0;
+}
+
+.server-setting-copy p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.server-setting-copy p + p {
+	margin-top: 4px;
+}
+
+@container (max-width: 520px) {
+	.server-setting-row {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
+	}
+}
+
 .admin-section-surface {
 	min-width: 0;
 	border: 1px solid var(--border-subtle);
