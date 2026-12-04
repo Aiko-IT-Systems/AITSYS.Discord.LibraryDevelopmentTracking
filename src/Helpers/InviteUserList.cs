@@ -11,7 +11,6 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 internal static class InviteUserList
 {
-	private const int MaxFileBytes = 256 * 1024;
 	private static readonly HttpClient s_attachmentClient = new(new SocketsHttpHandler
 	{
 		AllowAutoRedirect = false,
@@ -45,13 +44,8 @@ internal static class InviteUserList
 		if (attachment.Filename?.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) is not true)
 			return (null, "Upload a .txt file with one user ID per line. No changes were made.");
 
-		if (attachment.FileSize is > MaxFileBytes)
-			return (null, "The user ID file must be 256 KiB or smaller. No changes were made.");
-
 		var url = attachment.Url?.ToUri();
-		if (url is not { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0 }
-			|| url.Host is not ("cdn.discordapp.com" or "media.discordapp.net")
-			|| !url.AbsolutePath.StartsWith("/attachments/", StringComparison.Ordinal))
+		if (url is not { IsAbsoluteUri: true, Scheme: "https" })
 			return (null, "Discord did not supply a valid attachment link. Re-upload the file and try again.");
 
 		return await DownloadAsync(s_attachmentClient, url, attachment.FileSize);
@@ -64,19 +58,12 @@ internal static class InviteUserList
 		{
 			using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
 			response.EnsureSuccessStatusCode();
-			if (response.Content.Headers.ContentLength is > MaxFileBytes)
-				return (null, "The user ID file must be 256 KiB or smaller. No changes were made.");
 
-			await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-			var bytes = new byte[MaxFileBytes + 1];
-			var length = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, timeout.Token);
-			if (length > MaxFileBytes)
-				return (null, "The user ID file must be 256 KiB or smaller. No changes were made.");
-
-			if (expectedSize.HasValue && length != expectedSize.Value)
+			var bytes = await response.Content.ReadAsByteArrayAsync(timeout.Token);
+			if (expectedSize.HasValue && bytes.Length != expectedSize.Value)
 				return (null, "The file download was incomplete. Re-upload the file and try again. No changes were made.");
 
-			return (DecodeUtf8(bytes.AsSpan(0, length)), null);
+			return (DecodeUtf8(bytes), null);
 		}
 		catch (DecoderFallbackException)
 		{
