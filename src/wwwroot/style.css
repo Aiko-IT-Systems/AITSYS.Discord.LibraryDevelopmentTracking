@@ -181,15 +181,15 @@ button {
 
 .mana-modal-positioner:has(> .activity-inbox-dialog) {
 	justify-content: flex-end;
-	align-items: stretch;
-	padding: 0;
+	align-items: flex-start;
+	padding: 64px clamp(8px, 2.4vw, 32px) 16px;
 }
 
 .mana-modal.activity-inbox-dialog[data-size] {
-	width: min(100%, 520px);
+	width: min(100%, 560px);
 	max-width: none;
-	border-radius: 0;
-	min-height: 0;
+	border-radius: 12px;
+	min-height: min(380px, 100%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -199,21 +199,35 @@ button {
 }
 
 @keyframes activity-inbox-enter {
-	from { transform: translateX(100%); }
-	to { transform: translateX(0); }
+	from { opacity: 0; transform: translateY(-8px); }
+	to { opacity: 1; transform: translateY(0); }
 }
 
-.activity-inbox-dialog .mana-modal-body {
-	display: grid;
-	align-content: start;
-	gap: 24px;
+.activity-inbox-tabs {
+	padding-inline: 16px;
+	border-bottom: 1px solid var(--border-subtle);
 }
 
-.activity-inbox-section-heading {
-	display: flex;
+.activity-inbox-title {
+	display: inline-flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: 8px;
+}
+
+.activity-inbox-title svg {
+	width: 20px;
+	height: 20px;
+}
+
+@media (max-width: 600px) {
+	.mana-modal-positioner:has(> .activity-inbox-dialog) {
+		align-items: stretch;
+		padding: 0;
+	}
+
+	.mana-modal.activity-inbox-dialog[data-size] {
+		border-radius: 0;
+	}
 }
 
 .activity-inbox-items {
@@ -1228,6 +1242,7 @@ button {
 }
 
 .admin-content-section-heading {
+	margin-bottom: 16px;
 	display: flex;
 	align-items: baseline;
 	flex-wrap: wrap;

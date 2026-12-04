@@ -289,7 +289,8 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 
 	return (
 		<section className="admin-content-section" aria-label="Test Bot Registry">
-			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">Test Bot Registry</Text>
+			<header className="admin-content-section-heading">
+				<Text variant="heading-lg/semibold" tag="h2">Test Bot Registry</Text>
 			</header>
 			<div className="admin-access-content test-bot-registry" aria-busy={busy}>
 				<Text variant="text-sm/normal" color="text-secondary">Keep track of test bots, who maintains them, and what they’re testing.</Text>

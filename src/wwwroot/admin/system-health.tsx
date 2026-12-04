@@ -53,7 +53,8 @@ export function SystemHealthPanel({ load, onError }: {
 
 	return (
 		<section className="admin-content-section" aria-label="System health">
-			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">System health</Text>
+			<header className="admin-content-section-heading">
+				<Text variant="heading-lg/semibold" tag="h2">System health</Text>
 			</header>
 			<div className="admin-access-content" aria-busy={loading}>
 				<div className="system-health-toolbar">

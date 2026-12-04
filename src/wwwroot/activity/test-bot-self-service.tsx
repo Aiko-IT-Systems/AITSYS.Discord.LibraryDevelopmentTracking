@@ -100,7 +100,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				{notice && <Text variant="text-sm/normal" role="status">{notice}</Text>}
 				{snapshot.claims.length > 0 && <Card padding={16}>
 					<div className="form-stack">
-						<Text variant="text-md/semibold" tag="h2">Ready to claim</Text>
+						<Text variant="heading-lg/semibold" tag="h2">Ready to claim</Text>
 						{snapshot.claims.map((claim) => <div className="test-bot-list-tools" key={claim.guildId + ":" + claim.botId}>
 							<Text variant="text-sm/normal">{claim.botName ?? "Bot " + claim.botId} · {guildName(claim.guildId)}</Text>
 							<Button text="Claim as maintainer" size="sm" variant="secondary" disabled={busy}
@@ -113,7 +113,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 						event.preventDefault();
 						if (selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() });
 					}}>
-						<Text variant="text-md/semibold" tag="h2">Request a registration</Text>
+						<Text variant="heading-lg/semibold" tag="h2">Request a registration</Text>
 						<Text variant="text-sm/normal" color="text-secondary">Staff review requests. This doesn’t install the bot or change Discord.</Text>
 						<Select<string> label="Server" fullWidth value={selectedGuild} onChange={setGuild}
 							options={snapshot.guilds.map((entry) => ({ value: entry.id, label: entry.name }))} disabled={busy} />
@@ -124,7 +124,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				</Card>
 				{!!snapshot.registered?.length && <Card padding={16}>
 					<div className="form-stack">
-						<Text variant="text-md/semibold" tag="h2">Your registered bots</Text>
+						<Text variant="heading-lg/semibold" tag="h2">Your registered bots</Text>
 						{snapshot.registered.map((bot) => <div className="test-bot-list-tools" key={bot.guildId + ":" + bot.botId}>
 							<div>
 								<Text variant="text-sm/semibold">{bot.botName ?? "Bot " + bot.botId} · {guildName(bot.guildId)}</Text>
@@ -137,7 +137,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				</Card>}
 				{snapshot.requests.length > 0 && <Card padding={16}>
 					<div className="form-stack">
-						<Text variant="text-md/semibold" tag="h2">Your requests</Text>
+						<Text variant="heading-lg/semibold" tag="h2">Your requests</Text>
 						{snapshot.requests.map((request) => <Text key={request.id} variant="text-sm/normal">
 							Bot {request.botId} · {guildName(request.guildId)} · {request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}
 						</Text>)}
@@ -209,7 +209,8 @@ export function TestBotRequestQueue({ active = true, onReviewed, fetchActivityJs
 
 	return (
 		<section className="admin-content-section" aria-label="Test Bot Requests">
-			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">Test Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
+			<header className="admin-content-section-heading">
+				<Text variant="heading-lg/semibold" tag="h2">Test Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
 			</header>
 			<div className="admin-access-content test-bot-registry">
 				{requests === null ? <Text variant="text-sm/normal">Loading requests…</Text> : !requests.length

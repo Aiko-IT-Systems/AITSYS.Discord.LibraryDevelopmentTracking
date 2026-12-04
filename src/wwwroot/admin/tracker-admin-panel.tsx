@@ -333,7 +333,7 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 		<section className="admin-tracker-settings" aria-label="Tracker settings">
 			<section className="admin-content-section" aria-label="Tracker access">
 				<header className="admin-content-section-heading">					<span className="tracker-media-summary-copy">
-						<Text variant="text-md/semibold" tag="h2">Tracker access</Text>
+						<Text variant="heading-lg/semibold" tag="h2">Tracker access</Text>
 						<Text variant="text-sm/normal" color="text-subtle" tag="span" aria-live="polite">
 							{publicationLoading ? "Refreshing trackers…" : `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
 						</Text>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { TestBotSelfServiceSnapshot } from "./test-bot-self-service";
-import { Button, Modal, ModalBody, ModalHeader, NumberBadge, Text } from "@discord/mana";
+import { Button, Modal, ModalBody, ModalHeader, NumberBadge, TabBar, Text } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { InboxIcon } from "../icons";
 import type { TrackerListItem } from "../tracker/model";
@@ -38,6 +38,7 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 		.sort((left, right) => (right.reviewedAt ?? right.createdAt).localeCompare(left.reviewedAt ?? left.createdAt));
 	const unread = updates.filter((item) => !readIds.includes(item.id)).length;
 	const count = items.length + staffPending + unread;
+	const [selectedTab, setSelectedTab] = useState<"inbox-attention" | "inbox-updates">("inbox-attention");
 
 	function markRead(ids: string[]) {
 		const next = [...new Set([...ids, ...readIds])].slice(0, 100);
@@ -51,16 +52,26 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 				<ActionTooltipButton
 					type="button" aria-label={count ? `Inbox, ${count} new or pending` : "Inbox"} aria-haspopup="dialog"
 					aria-expanded={open} tooltip="Inbox" size="md" icon={InboxIcon} variant="secondary"
-					onClick={() => onOpenChange(true)} />
+					onClick={() => {
+						setSelectedTab(items.length || staffPending || !unread ? "inbox-attention" : "inbox-updates");
+						onOpenChange(true);
+					}} />
 				{count > 0 && <span className="inbox-count-badge" aria-hidden="true">
 					<NumberBadge count={count} color="var(--badge-notification-background)" />
 				</span>}
 			</div>
 			<Modal open={open} onClose={() => onOpenChange(false)} className="activity-inbox-dialog" aria-label="Inbox">
-				<ModalHeader title="Inbox" subtitle={localPreview ? "Local preview" : undefined} />
+				<ModalHeader title={<span className="activity-inbox-title"><InboxIcon />Inbox</span>}
+					subtitle={localPreview ? "Local preview" : undefined}
+					trailing={selectedTab === "inbox-updates" && unread > 0 && <Button text="Mark all read" size="sm" variant="secondary"
+						onClick={() => markRead(updates.map((item) => item.id))} />} />
+				<TabBar type="top" selectedItem={selectedTab} aria-label="Inbox views" className="activity-inbox-tabs"
+					onItemSelect={(id) => { if (id === "inbox-attention" || id === "inbox-updates") setSelectedTab(id); }}>
+					<TabBar.Item id="inbox-attention">Needs attention</TabBar.Item>
+					<TabBar.Item id="inbox-updates">Recent updates{unread > 0 ? ` (${unread})` : ""}</TabBar.Item>
+				</TabBar>
 				<ModalBody>
-					<section className="form-stack" aria-labelledby="inbox-needs-attention">
-						<Text id="inbox-needs-attention" variant="text-md/semibold" tag="h3">Needs attention</Text>
+					<TabBar.Panel id="inbox-attention" aria-label="Needs attention" hidden={selectedTab !== "inbox-attention"}>
 						{items.length || staffPending > 0 ? <ul className="activity-inbox-items">
 							{staffPending > 0 && <li className="activity-inbox-item">
 								<Text tag="p" variant="text-md/semibold">{staffPending} pending test bot {staffPending === 1 ? "request" : "requests"}</Text>
@@ -78,13 +89,8 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 								</li>
 							))}
 						</ul> : <Text tag="p" variant="text-sm/normal" color="text-secondary">Nothing needs attention.</Text>}
-					</section>
-					<section className="form-stack" aria-labelledby="inbox-recent-updates">
-						<div className="activity-inbox-section-heading">
-							<Text id="inbox-recent-updates" variant="text-md/semibold" tag="h3">Recent updates</Text>
-							{unread > 0 && <Button text="Mark all read" size="sm" variant="secondary"
-								onClick={() => markRead(updates.map((item) => item.id))} />}
-						</div>
+					</TabBar.Panel>
+					<TabBar.Panel id="inbox-updates" aria-label="Recent updates" hidden={selectedTab !== "inbox-updates"}>
 						{updates.length ? <ul className="activity-inbox-items">
 							{updates.map((item) => <li key={item.id} className="activity-inbox-item">
 								<div>
@@ -97,7 +103,7 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 									onClick={() => { markRead([item.id]); onOpenChange(false); onOpenTestBots(); }} />
 							</li>)}
 						</ul> : <Text tag="p" variant="text-sm/normal" color="text-secondary">No updates yet.</Text>}
-					</section>
+					</TabBar.Panel>
 				</ModalBody>
 			</Modal>
 		</>

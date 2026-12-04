@@ -295,7 +295,8 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 
 	return (
 		<section className="admin-content-section" aria-label="Library Management">
-			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">Library Management</Text>
+			<header className="admin-content-section-heading">
+				<Text variant="heading-lg/semibold" tag="h2">Library Management</Text>
 			</header>
 			<div className="admin-access-content library-management" aria-busy={pending}>
 				{mode === "list" && (

@@ -72,7 +72,8 @@ export function GitHubSyncPanel({ load, onError }: {
 
 	return (
 		<section className="admin-content-section" aria-label="GitHub Sync">
-			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">GitHub Sync</Text>
+			<header className="admin-content-section-heading">
+				<Text variant="heading-lg/semibold" tag="h2">GitHub Sync</Text>
 			</header>
 			<div className="admin-access-content github-sync" aria-busy={loading}>
 				{snapshot && (
