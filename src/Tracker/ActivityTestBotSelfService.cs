@@ -37,15 +37,19 @@ internal static class ActivityTestBotSelfService
 
 			var settings = (await GuildRoleSettings.ListAsync(db, config, token)).Where(row => row.TestBotsEnabled)
 				.ToDictionary(row => row.GuildId, StringComparer.Ordinal);
-			var available = (session?.GuildIds ?? []).Where(configured.Contains).Distinct().Where(id => settings.ContainsKey(Format(id)))
+			var available = (session?.GuildIds ?? []).Where(configured.Contains).Distinct()
 				.Select(id => discord.Guilds.GetValueOrDefault(id)).OfType<DiscordGuild>()
 				.Where(guild => !guild.IsUnavailable);
-			var memberships = await Task.WhenAll(available.Select(async guild =>
-				await GetMemberAsync(guild, session!.UserId, token) is { IsBot: false } member && settings[Format(guild.Id)].AllowsTestBots(member.RoleIds) ? guild : null));
+			var memberships = localPreview ? [] : await Task.WhenAll(available.Select(async guild =>
+				(guild, member: settings.ContainsKey(Format(guild.Id))
+					? await GetMemberAsync(guild, session!.UserId, token)
+					: guild.Members.GetValueOrDefault(session!.UserId))));
+			var memberServers = memberships.Where(item => item.member is { IsBot: false })
+				.OrderBy(item => item.guild.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 			var guilds = localPreview
 				? configured.Where(id => settings.ContainsKey(Format(id))).Order().Select(id => new { id = Format(id), name = PreviewServerName(id, config.DiscordGuild) }).ToArray()
-				: memberships.OfType<DiscordGuild>().Select(guild => new { id = Format(guild.Id), name = guild.Name })
-					.OrderBy(guild => guild.name, StringComparer.OrdinalIgnoreCase).ToArray();
+				: memberServers.Where(item => settings.TryGetValue(Format(item.guild.Id), out var roles) && roles.AllowsTestBots(item.member!.RoleIds))
+					.Select(item => new { id = Format(item.guild.Id), name = item.guild.Name }).ToArray();
 			var eligible = guilds.Select(guild => guild.id).ToArray();
 			var primary = Format(config.DiscordGuild);
 			var user = userId;
@@ -65,7 +69,16 @@ internal static class ActivityTestBotSelfService
 			{
 				guilds, requests = requests.Select(row => new { row.Id, row.GuildId, row.BotId, row.Decision, row.CreatedAt, row.ReviewedAt,
 					botName = !designPreview ? BotName(discord, row.GuildId, row.BotId) : null }), claims = claimRows,
-				registered = registered.Select(row => new { row.GuildId, row.BotId, row.Purpose, row.Revision, botName = localPreview && row.BotId == PreviewClaimBot ? "Preview Bot" : BotName(discord, row.GuildId, row.BotId) })
+				registered = registered.Select(row => new
+				{
+					row.GuildId, row.BotId, row.Purpose, row.Revision,
+					botName = localPreview && row.BotId == PreviewClaimBot ? "Preview Bot" : BotName(discord, row.GuildId, row.BotId),
+					presentIn = TryId(row.BotId, out var botId)
+						? memberServers.Where(item => discord.CurrentUser?.Id == botId
+							|| item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot)
+							.Select(item => new { id = Format(item.guild.Id), name = item.guild.Name }).ToArray()
+						: []
+				})
 			});
 		});
 
@@ -138,6 +151,11 @@ internal static class ActivityTestBotSelfService
 				await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({requester}, 1948352171))", token);
 				var now = DateTimeOffset.UtcNow;
 				var requests = db.Set<TestBotRegistrationRequest>();
+				var maintainers = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+					.Where(row => row.GuildId == server && row.BotId == bot && row.RetiredAt == null)
+					.Select(row => row.MaintainerIds).SingleOrDefaultAsync(token);
+				if (maintainers?.Contains(requester, StringComparer.Ordinal) == true)
+					return Error(409, "You already maintain this bot in that server.");
 				if (await requests.AnyAsync(row => row.RequesterId == requester && row.GuildId == server && row.BotId == bot && row.Decision == null, token))
 					return Error(409, "You already have a pending request for that bot in this server.");
 				if ((!localPreview && await requests.AnyAsync(row => row.RequesterId == requester && row.CreatedAt > now - s_requestCooldown, token))
@@ -229,11 +247,18 @@ internal static class ActivityTestBotSelfService
 				if (input.Decision == "approved")
 				{
 					var entries = db.Set<TestBotRegistryEntry>();
-					var registered = await entries.AsNoTracking().Where(row => row.BotId == request.BotId && ids.Contains(row.GuildId)).ToArrayAsync(token);
+					// Keep source ownership stable through approval, without modifying any other registration.
+					var registered = await entries.FromSql($"""
+						SELECT bot.*, bot.xmin FROM "TestBotRegistry" AS bot
+						WHERE bot."BotId" = {request.BotId} AND bot."GuildId" = ANY({ids})
+						ORDER BY bot."GuildId"
+						FOR UPDATE
+						""").AsNoTracking().ToArrayAsync(token);
 					var entry = registered.SingleOrDefault(row => row.GuildId == request.GuildId);
-					if (entry is { RetiredAt: not null } || entry?.MaintainerIds.Length > 0
-						|| (entry is null && registered.Length > 0))
-						return Error(409, "This bot already has an owner, is retired, or is registered in another server. Review it in the registry.");
+					if (entry is { RetiredAt: not null } || entry?.MaintainerIds.Length > 0)
+						return Error(409, "This bot already has a maintainer or is retired in the requested server. Review it in the registry.");
+					if (!CanApproveAdditionalServer(registered.Where(row => row.GuildId != request.GuildId).ToArray(), request.RequesterId))
+						return Error(409, "Only a current maintainer can request another server for an already registered bot.");
 					await registry.MutateAsync(new(request.GuildId, request.BotId, [request.RequesterId],
 						entry?.Purpose ?? request.Purpose, entry?.LibraryId, entry?.Revision, "save"), actor, token);
 				}
@@ -248,6 +273,9 @@ internal static class ActivityTestBotSelfService
 			}
 		});
 	}
+
+	internal static bool CanApproveAdditionalServer(TestBotRegistryEntry[] otherEntries, string requester)
+		=> otherEntries.Length is 0 || otherEntries.Any(row => row.RetiredAt is null && row.MaintainerIds.Contains(requester, StringComparer.Ordinal));
 
 	internal static Task<ManagedBot[]> ListRegisteredAsync(TrackerDbContext db, string user, string[] guilds, CancellationToken token)
 		=> db.Set<TestBotRegistryEntry>().FromSql($"""

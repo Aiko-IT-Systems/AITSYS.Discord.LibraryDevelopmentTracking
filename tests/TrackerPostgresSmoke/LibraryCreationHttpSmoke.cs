@@ -31,7 +31,7 @@ internal static class LibraryCreationHttpSmoke
 	{
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseUrls("http://127.0.0.1:0");
-		builder.Logging.ClearProviders();
+		builder.Logging.ClearProviders().AddSimpleConsole().AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.Error).SetMinimumLevel(LogLevel.Critical);
 		var config = new Config
 		{
 			DiscordConfig = new()
@@ -71,6 +71,18 @@ internal static class LibraryCreationHttpSmoke
 		var middleware = typeof(DiscordBot).GetMethod("HandleTrackerWriteConflictsAsync", BindingFlags.Static | BindingFlags.NonPublic)!
 			.CreateDelegate<Func<HttpContext, RequestDelegate, Task>>();
 		app.Use(middleware);
+		app.Use((context, next) =>
+		{
+			if (context.Request.Headers.TryGetValue("X-Smoke-User", out var value) && ulong.TryParse(value, out var userId))
+			{
+				var now = DateTimeOffset.UtcNow;
+				context.Items[typeof(ActivitySession)] = new ActivitySession("smoke-session", userId, "Fixture", null, null,
+					new AuthorizationSnapshot(true, false, false, true, false), [config.DiscordConfig.DiscordGuild, .. config.DiscordConfig.DiscordGuilds],
+					new StoredDiscordAccessToken("fixture", "Bearer", 3600, "fixture", "identify guilds", now.AddHours(1)),
+					new ActivityLaunchContext("fixture", null, null, null, config.DiscordConfig.DiscordGuild, null), now, now.AddHours(1), "Bot Developer");
+			}
+			return next(context);
+		});
 
 		var authorize = typeof(LibraryCreationHttpSmoke).GetMethod(nameof(AuthorizeFixture), BindingFlags.Static | BindingFlags.NonPublic)!
 			.MakeGenericMethod(authType).Invoke(null, null);
@@ -90,6 +102,8 @@ internal static class LibraryCreationHttpSmoke
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 		await VerifyServerSettingsAsync(client, cancellationToken);
 		await VerifyReadOnlyAdminRoutesAsync(client, cancellationToken);
+		await using (var botScope = app.Services.CreateAsyncScope())
+			await VerifyAdditionalBotServerAsync(client, botScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), cancellationToken);
 		await VerifyUnpublishedVisibilityAsync(app.Services.GetRequiredService<ActivityAuthService>());
 		config.DesignMode.IsActive = false;
 		var registry = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots", cancellationToken);
@@ -132,6 +146,66 @@ internal static class LibraryCreationHttpSmoke
 		Console.WriteLine("Passed: library create HTTP conflicts return 409 and unrelated database failures still return 500.");
 		await TrackerLifecycleHttpSmoke.VerifyAsync(client, db, mediaFixture, cancellationToken);
 		await LibraryLifecycleHttpSmoke.VerifyAsync(client, db, cancellationToken);
+	}
+
+	private static async Task VerifyAdditionalBotServerAsync(HttpClient client, TrackerDbContext db, CancellationToken token)
+	{
+		const string primary = "123456789012345678";
+		const string secondary = "123456789012345679";
+		const string owner = "987654321098765430";
+		const string stranger = "987654321098765431";
+		const string bot = "987654321098765432";
+		const string memberPath = "/api/tracking/test-bots/";
+		const string reviewPath = "/api/admin/tracker/test-bot-requests/";
+		db.Add(new TestBotRegistryEntry
+		{
+			GuildId = primary, BotId = bot, MaintainerIds = [owner], UpdatedAt = DateTimeOffset.UtcNow, Purpose = "Leave this note unchanged."
+		});
+		await db.SaveChangesAsync(token);
+
+		using var sameServer = await SubmitAsync(owner, primary);
+		using var unrelated = await SubmitAsync(stranger, secondary);
+		using var extension = await SubmitAsync(owner, secondary);
+		using var duplicate = await SubmitAsync(owner, secondary);
+		if (sameServer.StatusCode is not HttpStatusCode.Conflict || unrelated.StatusCode is not HttpStatusCode.OK
+			|| extension.StatusCode is not HttpStatusCode.OK || duplicate.StatusCode is not HttpStatusCode.Conflict)
+			throw new InvalidOperationException("Unexpected Test Bots submission results: " + string.Join("; ",
+				await Task.WhenAll(new[] { sameServer, unrelated, extension, duplicate }.Select(async reply
+					=> $"{(int)reply.StatusCode} {await reply.Content.ReadAsStringAsync(token)}"))));
+
+		var pending = await client.GetFromJsonAsync<JsonElement>(reviewPath, token);
+		var strangerRequest = pending.EnumerateArray().Single(row => row.GetProperty("requesterId").GetString() == stranger).GetProperty("id").GetGuid();
+		var ownerRequest = pending.EnumerateArray().Single(row => row.GetProperty("requesterId").GetString() == owner).GetProperty("id").GetGuid();
+		using var blocked = await ApproveAsync(strangerRequest);
+		using var approved = await ApproveAsync(ownerRequest);
+		var entries = await db.Set<TestBotRegistryEntry>().AsNoTracking().Where(row => row.BotId == bot).ToArrayAsync(token);
+		if (blocked.StatusCode is not HttpStatusCode.Conflict || approved.StatusCode is not HttpStatusCode.OK || entries.Length is not 2
+			|| entries.Single(row => row.GuildId == primary).Purpose != "Leave this note unchanged."
+			|| !entries.All(row => row.MaintainerIds.SequenceEqual([owner]))
+			|| entries.Single(row => row.GuildId == secondary).Purpose != "Second server test")
+			throw new InvalidOperationException("Approving another server must require an existing maintainer and leave the original registration intact.");
+
+		Console.WriteLine("Passed: real self-service HTTP can add a second server without changing the existing registration.");
+
+		async Task<HttpResponseMessage> ApproveAsync(Guid id)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Post, reviewPath + id)
+			{
+				Content = JsonContent.Create(new { decision = "approved" })
+			};
+			request.Headers.Add("X-Smoke-User", "987654321098765400");
+			return await client.SendAsync(request, token);
+		}
+
+		async Task<HttpResponseMessage> SubmitAsync(string user, string guild)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Post, memberPath)
+			{
+				Content = JsonContent.Create(new { action = "request", guildId = guild, botId = bot, purpose = "Second server test" })
+			};
+			request.Headers.Add("X-Smoke-User", user);
+			return await client.SendAsync(request, token);
+		}
 	}
 
 	private static async Task VerifyUnpublishedVisibilityAsync(ActivityAuthService auth)
