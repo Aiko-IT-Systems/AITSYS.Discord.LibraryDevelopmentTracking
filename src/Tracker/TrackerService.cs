@@ -63,6 +63,29 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return features;
 	}
 
+	internal async Task<(Guid Id, string Name)[]> ResolveLibrariesAsync(IReadOnlyDictionary<ulong, string> roleMapping, IEnumerable<ulong> roleIds,
+		CancellationToken cancellationToken = default)
+	{
+		var roles = roleIds.Distinct().Where(roleMapping.ContainsKey)
+			.Select(roleId => (Id: roleId.ToString(CultureInfo.InvariantCulture), Name: roleMapping[roleId])).ToArray();
+		if (roles.Length is 0)
+			return [];
+
+		var ids = roles.Select(role => role.Id).ToArray();
+		var names = roles.Select(role => role.Name.ToLowerInvariant()).ToArray();
+		var libraries = await this._db.Libraries.AsNoTracking()
+			.Where(item => item.DiscordRoleId != null ? ids.Contains(item.DiscordRoleId) : names.Contains(item.Name.ToLower()))
+			.Select(item => new { item.Id, item.Name, item.DiscordRoleId }).ToArrayAsync(cancellationToken);
+
+		// Once a library is bound to the role, its display name is no longer an authorization key.
+		return roles.SelectMany(role =>
+		{
+			var bound = libraries.Where(item => item.DiscordRoleId == role.Id).Select(item => (item.Id, item.Name)).ToArray();
+			return bound.Length is not 0 ? bound : libraries.Where(item => item.DiscordRoleId is null
+				&& string.Equals(item.Name, role.Name, StringComparison.OrdinalIgnoreCase)).Select(item => (item.Id, item.Name));
+		}).DistinctBy(item => item.Id).ToArray();
+	}
+
 	public async Task<IReadOnlyList<LibraryFeatureStatusDto>> GetLibraryStatusesAsync(string libraryName, CancellationToken cancellationToken = default)
 	{
 		var normalizedName = libraryName.ToLowerInvariant();
@@ -120,7 +143,10 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 					? new PullRequestDto(pullRequest.Url, pullRequest.Title, pullRequest.State, pullRequest.IsDraft, pullRequest.MergedAt)
 					: null,
 				implementation.Version,
-				implementation.Library.Version))
+				implementation.Library.Version,
+				implementation.Library.IsActive,
+				ulong.TryParse(implementation.Library.DiscordRoleId, out var roleId)
+					? this._config.DiscordConfig.LibraryRoleMapping?.GetValueOrDefault(roleId) : null))
 			.ToList();
 
 		var statusCounts = Enum.GetValues<ImplementationStatus>()
@@ -207,6 +233,11 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		if (await this._db.Libraries.AnyAsync(library => library.Name.ToLower() == normalizedName, cancellationToken))
 			throw new InvalidOperationException("A library with that name is already tracked.");
 
+		var configuredRole = this._config.DiscordConfig.LibraryRoleMapping?.FirstOrDefault(pair => string.Equals(pair.Value, cleanName, StringComparison.OrdinalIgnoreCase)).Key ?? 0;
+		var configuredRoleId = configuredRole is 0 ? null : configuredRole.ToString(CultureInfo.InvariantCulture);
+		if (configuredRoleId is not null && await this._db.Libraries.AnyAsync(item => item.DiscordRoleId == configuredRoleId, cancellationToken))
+			throw new InvalidOperationException("That name is reserved for a configured library role already assigned to another library.");
+
 		var normalizedRepositoryUrl = repository.Url.ToLowerInvariant();
 		if (await this._db.Libraries.AnyAsync(library => library.RepositoryUrl != null && library.RepositoryUrl.ToLower() == normalizedRepositoryUrl, cancellationToken))
 			throw new InvalidOperationException("That GitHub repository is already tracked.");
@@ -225,6 +256,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			Id = id,
 			Key = key,
 			Name = cleanName,
+			DiscordRoleId = configuredRoleId,
 			Language = repository.Language,
 			RepositoryUrl = repository.Url,
 			SortOrder = sortOrder
@@ -347,37 +379,80 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		return new LibraryRemovalResult(library.Name, featureCount);
 	}
 
-	public async Task<LibraryRepositoryUpdateResult> UpdateLibraryRepositoryUrlAsync(string libraryKey, string? repositoryUrl, long? actorDiscordUserId, string? actorName, CancellationToken cancellationToken = default)
+	internal async Task<ActivityLibraryManagement.Library> EditLibraryAsync(Guid libraryId, string name, string language,
+		string? repositoryUrl, uint expectedVersion, IReadOnlyDictionary<ulong, string> roleMapping, long actorId, string actorName,
+		CancellationToken cancellationToken)
 	{
-		var library = await this._db.Libraries
-			.Include(item => item.Implementations)
-			.FirstOrDefaultAsync(item => item.Key == libraryKey, cancellationToken)
-			?? throw new KeyNotFoundException("The library was not found.");
+		var cleanName = name.Trim();
+		if (cleanName.Length is 0 or > 160)
+			throw new ArgumentException("A library name of 1–160 characters is required.", nameof(name));
+		var cleanLanguage = language.Trim();
+		if (cleanLanguage.Length is 0 or > 80)
+			throw new ArgumentException("A language of 1–80 characters is required.", nameof(language));
 
-		string? normalizedUrl = null;
-		if (!string.IsNullOrWhiteSpace(repositoryUrl))
+		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
+		var library = await this._db.Libraries.FirstOrDefaultAsync(item => item.Id == libraryId, cancellationToken)
+			?? throw new KeyNotFoundException("The library was not found.");
+		if (library.Version != expectedVersion)
+			throw new DbUpdateConcurrencyException("The library preview is stale.");
+
+		var normalizedName = cleanName.ToLowerInvariant();
+		if (await this._db.Libraries.AnyAsync(item => item.Id != libraryId && item.Name.ToLower() == normalizedName, cancellationToken))
+			throw new InvalidOperationException("A library with that name is already tracked.");
+		if (repositoryUrl is not null)
 		{
-			if (!GitHubPullRequestClient.TryParseRepositoryUrl(repositoryUrl.Trim(), out var parsed) || parsed is null)
-				throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository} URL.", nameof(repositoryUrl));
-			normalizedUrl = $"https://github.com/{parsed.Owner.ToLowerInvariant()}/{parsed.Name.ToLowerInvariant()}";
-			if (await this._db.Libraries.AnyAsync(item => item.Id != library.Id
-				&& item.RepositoryUrl != null
+			var normalizedUrl = repositoryUrl.ToLowerInvariant();
+			if (await this._db.Libraries.AnyAsync(item => item.Id != libraryId && item.RepositoryUrl != null
 				&& item.RepositoryUrl.ToLower() == normalizedUrl, cancellationToken))
 				throw new InvalidOperationException("That GitHub repository is already assigned to another library.");
 		}
 
-		if (string.Equals(library.RepositoryUrl, normalizedUrl, StringComparison.OrdinalIgnoreCase))
-			return new LibraryRepositoryUpdateResult(library.Name, library.RepositoryUrl, library.Implementations.Count, false);
+		var previousName = library.Name;
+		var previousLanguage = library.Language;
+		var previousRepositoryUrl = library.RepositoryUrl;
+		var nameChanged = !string.Equals(previousName, cleanName, StringComparison.Ordinal);
+		var languageChanged = !string.Equals(previousLanguage, cleanLanguage, StringComparison.Ordinal);
+		var repositoryChanged = !string.Equals(previousRepositoryUrl, repositoryUrl, StringComparison.OrdinalIgnoreCase);
+		if (nameChanged)
+		{
+			var previousRoleId = roleMapping.FirstOrDefault(pair => string.Equals(pair.Value, previousName, StringComparison.OrdinalIgnoreCase)).Key;
+			var nextRoleId = roleMapping.FirstOrDefault(pair => string.Equals(pair.Value, cleanName, StringComparison.OrdinalIgnoreCase)).Key;
+			var boundRoleId = library.DiscordRoleId;
+			if (boundRoleId is null && previousRoleId is not 0)
+			{
+				var candidateRoleId = previousRoleId.ToString(CultureInfo.InvariantCulture);
+				if (!await this._db.Libraries.AnyAsync(item => item.DiscordRoleId == candidateRoleId, cancellationToken))
+					boundRoleId = candidateRoleId;
+			}
+			if (nextRoleId is not 0 && nextRoleId.ToString(CultureInfo.InvariantCulture) != boundRoleId)
+				throw new InvalidOperationException("That name is reserved for a different configured library role.");
+			library.DiscordRoleId = boundRoleId;
+		}
 
-		var previousUrl = library.RepositoryUrl;
-		library.RepositoryUrl = normalizedUrl;
-		library.UpdatedAt = DateTimeOffset.UtcNow;
-		foreach (var implementation in library.Implementations)
-			AddAudit(implementation, "library-repository-updated", "Updated library GitHub repository URL", previousUrl, normalizedUrl, "activity", actorDiscordUserId, actorName);
+		var implementations = await this._db.Implementations.AsNoTracking().Where(item => item.LibraryId == libraryId)
+			.Select(item => new { item.Id, item.Feature.IsActive }).ToArrayAsync(cancellationToken);
+		if (nameChanged || languageChanged || repositoryChanged)
+		{
+			library.Name = cleanName;
+			library.Language = cleanLanguage;
+			if (repositoryChanged)
+				library.RepositoryUrl = repositoryUrl;
+			library.UpdatedAt = DateTimeOffset.UtcNow;
+			foreach (var implementation in implementations)
+			{
+				if (nameChanged)
+					this._db.AuditEntries.Add(CreateAudit(implementation.Id, "library-name-updated", "Updated library name", previousName, cleanName, "activity", actorId, actorName));
+				if (languageChanged)
+					this._db.AuditEntries.Add(CreateAudit(implementation.Id, "library-language-updated", "Updated library language", previousLanguage, cleanLanguage, "activity", actorId, actorName));
+				if (repositoryChanged)
+					this._db.AuditEntries.Add(CreateAudit(implementation.Id, "library-repository-updated", "Updated library GitHub repository URL", previousRepositoryUrl, repositoryUrl, "activity", actorId, actorName));
+			}
+			await this.CommitWriteAsync(transaction, cancellationToken);
+			await this.InvalidateTrackerAsync();
+		}
 
-		await this._db.SaveChangesAsync(cancellationToken);
-		await this.InvalidateTrackerAsync();
-		return new LibraryRepositoryUpdateResult(library.Name, library.RepositoryUrl, library.Implementations.Count, true);
+		return new(library.Id, library.Key, library.Name, library.Language, repositoryUrl, library.IsActive, library.Version,
+			implementations.Length, implementations.Count(item => item.IsActive));
 	}
 
 	public async Task<FeatureSummaryDto> CreateFeatureAsync(string title, string? description, DateOnly? discordReleaseDate = null, bool isActive = false, bool isPublic = false, IReadOnlyList<FeatureReferenceInput>? references = null, CancellationToken cancellationToken = default)
@@ -801,7 +876,6 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		string? pullRequestUrl,
 		string? version,
 		string? commitUrl,
-		string? repositoryUrl,
 		string? notes,
 		string? releaseUrl,
 		long? actorDiscordUserId,
@@ -827,14 +901,6 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		string? normalizedCommitUrl = null;
 		if (!autoTrack && !string.IsNullOrWhiteSpace(commitUrl) && !TryParseGitHubCommitUrl(commitUrl, out normalizedCommitUrl))
 			throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/commit/{sha} URL.", nameof(commitUrl));
-
-		string? normalizedRepositoryUrl = null;
-		if (!string.IsNullOrWhiteSpace(repositoryUrl))
-		{
-			if (!GitHubPullRequestClient.TryParseRepositoryUrl(repositoryUrl.Trim(), out var parsedRepository) || parsedRepository is null)
-				throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository} URL.", nameof(repositoryUrl));
-			normalizedRepositoryUrl = $"https://github.com/{parsedRepository.Owner.ToLowerInvariant()}/{parsedRepository.Name.ToLowerInvariant()}";
-		}
 
 		ParsedPullRequestUrl? parsedPullRequest = null;
 		TrackedPullRequest? pullRequestSnapshot = null;
@@ -886,20 +952,11 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			.FirstOrDefaultAsync(item => item.Id == implementationId, cancellationToken)
 			?? throw new KeyNotFoundException("The implementation was not found.");
 		var library = implementation.Library;
+		if (!library.IsActive)
+			throw new InvalidOperationException("Restore this library before editing its tracker entries.");
 		if ((expectedImplementationVersion is { } implementationVersion && implementation.Version != implementationVersion)
 			|| (expectedLibraryVersion is { } libraryVersion && library.Version != libraryVersion))
 			throw new DbUpdateConcurrencyException("This implementation changed while you were editing it.");
-
-		if (!string.Equals(library.RepositoryUrl, normalizedRepositoryUrl, StringComparison.OrdinalIgnoreCase))
-		{
-			var previousRepositoryUrl = library.RepositoryUrl;
-			library.RepositoryUrl = normalizedRepositoryUrl;
-			library.UpdatedAt = DateTimeOffset.UtcNow;
-			var relatedIds = await this._db.Implementations.AsNoTracking().Where(item => item.LibraryId == library.Id)
-				.Select(item => item.Id).ToArrayAsync(cancellationToken);
-			foreach (var relatedId in relatedIds)
-				this._db.AuditEntries.Add(CreateAudit(relatedId, "library-repository-updated", "Updated library GitHub repository URL", previousRepositoryUrl, normalizedRepositoryUrl, source, actorDiscordUserId, actorName));
-		}
 
 		var cleanNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
 		var previousNotes = implementation.Notes;
@@ -1455,7 +1512,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		};
 
 	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
-		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v6";
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v7";
 
 	internal Task InvalidateTrackerAsync()
 		=> this._updates.PublishAsync();
@@ -1565,11 +1622,10 @@ public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status)
 public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media, bool IsActive = true);
 public sealed record StatusCountDto(string Name, int Count);
 public sealed record LanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
-public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, bool ManualTracking, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, PullRequestDto? PullRequest, uint ImplementationRevision, uint LibraryRevision);
+public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, bool ManualTracking, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, PullRequestDto? PullRequest, uint ImplementationRevision, uint LibraryRevision, bool IsLibraryActive = true, string? LibraryRoleName = null);
 public sealed record LibraryCreationResult(string Name, string Language, string RepositoryUrl, int FeatureCount);
 public sealed record TrackedLibraryOptionDto(string Key, string Name);
 public sealed record LibraryRemovalResult(string Name, int FeatureCount);
-public sealed record LibraryRepositoryUpdateResult(string Name, string? RepositoryUrl, int FeatureCount, bool Changed);
 public sealed record ImplementationAuditDto(string EventType, string Summary, string? PreviousValue, string? NewValue, string Source, string? ActorDiscordUserId, string? ActorName, DateTimeOffset OccurredAt, string? ActorAvatarUrl = null);
 public sealed record ReleaseDto(string Version, string? Url, DateTimeOffset ReleasedAt);
 public sealed record PullRequestDto(string Url, string? Title, PullRequestState State, bool IsDraft, DateTimeOffset? MergedAt);

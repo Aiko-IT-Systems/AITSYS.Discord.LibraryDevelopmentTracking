@@ -60,6 +60,8 @@ export type LanguageBreakdown = {
 export type Library = {
 	id: string;
 	implementationRevision?: number;
+	isLibraryActive?: boolean;
+	libraryRoleName?: string | null;
 	libraryRevision?: number;
 	name: string;
 	language: string;
@@ -79,13 +81,21 @@ export type Library = {
 		mergedAt?: string | null;
 	} | null;
 };
+export function isOwnLibrary(library: Library, assignedNames: readonly string[] | undefined) {
+	const currentName = library.name.toLowerCase();
+	const configuredName = library.libraryRoleName?.toLowerCase();
+	return assignedNames?.some((name) => {
+		const match = name.toLowerCase();
+		return match === currentName || match === configuredName;
+	}) === true;
+}
+
 export type LibraryEditField =
 	| "status"
 	| "pullRequestUrl"
 	| "version"
 	| "releaseUrl"
 	| "commitUrl"
-	| "repositoryUrl"
 	| "notes";
 export type TrackerDetails = {
 	id: string;

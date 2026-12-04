@@ -35,10 +35,13 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 
 			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
 			FeatureDetailsDto? feature;
+			HashSet<string> allowedNames;
 			await using (var scope = scopeFactory.CreateAsyncScope())
 			{
 				var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
 				feature = await tracker.GetFeatureAsync(featureId);
+				allowedNames = (await tracker.ResolveLibrariesAsync(DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping, allowedLibraries.Keys))
+					.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 			}
 			if (feature is null)
 			{
@@ -46,8 +49,8 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 				return;
 			}
 
-			var allowedNames = allowedLibraries.Values.Select(role => role.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-			var selectableImplementations = feature.Libraries.Where(library => allowedNames.Contains(library.Name)).ToList();
+			var selectableImplementations = feature.Libraries.Where(library => library.IsLibraryActive
+				&& (isAdmin || allowedNames.Contains(library.Name, StringComparer.OrdinalIgnoreCase))).ToList();
 			if (selectableImplementations.Count is 0)
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("You do not have access to any libraries tracked for this feature.")], accentColor: DiscordColor.DarkRed)));
@@ -257,7 +260,10 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 
 			await using var scope = scopeFactory.CreateAsyncScope();
 			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-			var statuses = await tracker.GetLibraryStatusesAsync(libraryName);
+			var currentNames = (await tracker.ResolveLibrariesAsync(DiscordBot.Configuration.DiscordConfig.LibraryRoleMapping, [libraryRoleId]))
+				.Select(item => item.Name).ToArray();
+			libraryName = currentNames.FirstOrDefault() ?? libraryName;
+			var statuses = currentNames.Length is 0 ? [] : await tracker.GetLibraryStatusesAsync(libraryName);
 			var heading = $"Status for {libraryName.Bold()}".Header2();
 			List<string> statusLines = [heading];
 			if (statuses.Count is 0)

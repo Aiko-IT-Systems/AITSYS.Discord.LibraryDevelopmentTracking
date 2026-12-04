@@ -32,7 +32,7 @@ internal static class LibraryCreationHttpSmoke
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseUrls("http://127.0.0.1:0");
 		builder.Logging.ClearProviders();
-		var config = new Config { DiscordConfig = new() { AllowLocalDev = true } };
+		var config = new Config { DiscordConfig = new() { AllowLocalDev = true, LibraryRoleMapping = new() { [123456789012345681] = "Library lifecycle fixture" } } };
 		using var discord = new DiscordClient(new DiscordConfiguration
 		{
 			Token = "tracker-smoke",

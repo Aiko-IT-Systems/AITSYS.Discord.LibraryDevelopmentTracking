@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Button, Card, Chip, ExternalLinkIcon, IconButton, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Text, TextInput, TrashIcon } from "@discord/mana";
-import { describeActivityError, openActivityLink } from "./auth";
-import { getLanguageIcon, RefreshIcon } from "./icons";
+import { describeActivityError, HttpError, openActivityLink } from "./auth";
+import { EditIcon, getLanguageIcon, RefreshIcon } from "./icons";
 
 type Library = {
 	id: string;
@@ -29,6 +29,7 @@ export type LibraryUsage = {
 	trackers: { id: string; title: string; isActive: boolean; status: keyof typeof statusLabels }[];
 };
 export type LibraryCreateRequest = { name: string; repositoryUrl: string };
+export type LibraryMetadataRequest = { name: string; repositoryUrl: string | null; language: string; expectedVersion: number };
 export type LibraryChangeRequest = {
 	expectedVersion: number;
 	expectedTrackedFeatureCount: number;
@@ -51,10 +52,11 @@ const libraryActionSuccess = {
 	delete: "was permanently deleted from tracking.",
 };
 
-export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeLibrary, onError, onSuccess }: {
+export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeLibrary, editLibrary, onError, onSuccess }: {
 	load: (search: string) => Promise<LibraryCatalog>;
 	loadUsage: (id: string) => Promise<LibraryUsage>;
 	createLibrary: (request: LibraryCreateRequest) => Promise<unknown>;
+	editLibrary: (id: string, request: LibraryMetadataRequest) => Promise<Library>;
 	changeLibrary: (id: string, action: LibraryAction, request: LibraryChangeRequest) => Promise<{ featureCount: number }>;
 	onError: (cause: unknown, title: string) => void;
 	onSuccess: (message: string) => void;
@@ -65,6 +67,10 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 	const [mode, setMode] = useState<"list" | "usage" | "create">("list");
 	const [changePreview, setChangePreview] = useState<{ library: Library; action: LibraryAction } | null>(null);
 	const [changeError, setChangeError] = useState("");
+	const [metadata, setMetadata] = useState<(LibraryMetadataRequest & { id: string; originalName: string }) | null>(null);
+	const [metadataError, setMetadataError] = useState("");
+	const [metadataStale, setMetadataStale] = useState(false);
+	const metadataForm = useRef<HTMLFormElement>(null);
 	const [name, setName] = useState("");
 	const [repositoryUrl, setRepositoryUrl] = useState("");
 	const [pending, setPending] = useState(false);
@@ -93,6 +99,53 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 			setUsage(await loadUsage(id));
 			setMode("usage");
 		});
+	}
+
+	function openMetadata(id: string) {
+		return run("Couldn't load library settings", async () => {
+			const { library } = await loadUsage(id);
+			setMetadata({
+				id: library.id, originalName: library.name, expectedVersion: library.version,
+				name: library.name, repositoryUrl: library.repositoryUrl, language: library.language,
+			});
+			setMetadataError("");
+			setMetadataStale(false);
+		});
+	}
+
+	function closeMetadata() {
+		if (!inFlight.current) setMetadata(null);
+	}
+
+	function updateMetadata(field: "name" | "repositoryUrl" | "language", value: string) {
+		setMetadata((current) => current && { ...current, [field]: value });
+		if (!metadataStale) setMetadataError("");
+	}
+
+	function saveMetadata() {
+		if (!metadata || !metadata.name.trim() || !metadata.language.trim() || metadataStale) return;
+		return run("Couldn't update library settings", async () => {
+			try {
+				const updated = await editLibrary(metadata.id, {
+					name: metadata.name.trim(),
+					repositoryUrl: metadata.repositoryUrl?.trim() || null,
+					language: metadata.language.trim(),
+					expectedVersion: metadata.expectedVersion,
+				});
+				updateLibrary(updated);
+				setMetadata(null);
+				onSuccess(updated.name + " was updated.");
+			} catch (cause) {
+				if (cause instanceof HttpError && (cause.status === 409 || cause.status === 404))
+					setMetadataStale(true);
+				setMetadataError(describeActivityError(cause, "Couldn't update this library."));
+			}
+		});
+	}
+
+	function renderEditButton(library: Library) {
+		return <IconButton type="button" size="sm" variant="secondary" icon={EditIcon} disabled={pending}
+			aria-label={"Edit " + library.name} title={"Edit " + library.name} onClick={() => void openMetadata(library.id)} />;
 	}
 
 	function previewChange(id: string, action: LibraryAction) {
@@ -244,6 +297,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 														onClick={() => void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open repository"))} />}
 													<Button type="button" size="sm" variant="secondary" text="View usage" disabled={pending}
 														aria-label={"View usage for " + library.name} onClick={() => void showUsage(library.id)} />
+													{renderEditButton(library)}
 													{renderLifecycleActions(library)}
 												</div>
 											</Card>
@@ -283,11 +337,32 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 							</ul>
 						)}
 						<div className="library-management-actions">
+							{renderEditButton(selected)}
 							{renderLifecycleActions(selected, true)}
 							<Button type="button" size="sm" variant="secondary" text="Back to libraries" disabled={pending} onClick={() => setMode("list")} />
 						</div>
 					</Card>
 				)}
+				<Modal open={metadata !== null} onClose={closeMetadata} dismissable={!pending} size="sm">
+					<ModalHeader title="Edit library" subtitle={metadata?.originalName} />
+					<ModalBody>
+						{metadata && <form className="form-stack" ref={metadataForm} onSubmit={(event) => { event.preventDefault(); void saveMetadata(); }}>
+							<TextInput label="Library name" required maxLength={160} value={metadata.name}
+								onChange={(value) => updateMetadata("name", value)} disabled={pending} />
+							<TextInput label="GitHub repository" type="url" maxLength={250} value={metadata.repositoryUrl ?? ""}
+								description="Leave blank to remove the repository URL." onChange={(value) => updateMetadata("repositoryUrl", value)} disabled={pending} />
+							<TextInput label="Language" required maxLength={80} value={metadata.language}
+								onChange={(value) => updateMetadata("language", value)} disabled={pending} />
+							{metadataError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{metadataError}</Text>}
+						</form>}
+					</ModalBody>
+					<ModalActionBar actions={[
+						{ text: "Cancel", variant: "secondary", disabled: pending, onClick: closeMetadata },
+						{ text: "Save changes", variant: "primary", loading: pending,
+							disabled: metadataStale || !metadata?.name.trim() || !metadata?.language.trim(),
+							onClick: () => metadataForm.current?.requestSubmit() },
+					]} />
+				</Modal>
 				<Modal open={changePreview !== null} onClose={closeChange} dismissable={!pending} role="alertdialog" size="sm">
 					<ModalHeader
 						title={changePreview?.action === "delete" ? "Permanently delete library?" :

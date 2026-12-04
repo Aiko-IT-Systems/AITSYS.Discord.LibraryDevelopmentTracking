@@ -32,6 +32,23 @@ internal static class LibraryLifecycleHttpSmoke
 
 		var path = $"/api/admin/tracker/libraries/{library.Id:D}";
 		var active = await ReadPreviewAsync(client, path, token);
+		await EditAsync(client, path, "Unauthorized rename", "Go", null, active.Version, HttpStatusCode.Forbidden, token, restricted: true);
+		await EditAsync(client, path, "Renamed fixture", "Go", "https://example.com/a/b", active.Version, HttpStatusCode.BadRequest, token);
+		await EditAsync(client, path, "Renamed fixture", "Go", "https://github.com/TestOrg/TrackerLib", active.Version, HttpStatusCode.Conflict, token);
+		await EditAsync(client, path, "Renamed fixture", "Go", "https://github.com/TestOrg/repo.git", active.Version, HttpStatusCode.OK, token);
+		var edited = await ReadPreviewAsync(client, path, token);
+		Expect(edited.Version != active.Version && await db.Libraries.AsNoTracking().AnyAsync(item => item.Id == library.Id
+			&& item.Key == "library-lifecycle-fixture" && item.Name == "Renamed fixture" && item.Language == "Go"
+			&& item.RepositoryUrl == "https://github.com/TestOrg/repo" && item.DiscordRoleId == "123456789012345681", token),
+			"edit applies metadata, updates the revision, and preserves library key and role binding");
+		Expect(await db.AuditEntries.CountAsync(item => item.ImplementationId == implementation.Id && (item.EventType == "library-name-updated"
+			|| item.EventType == "library-language-updated" || item.EventType == "library-repository-updated"), token) == 3,
+			"the three changed metadata fields are audited without replacing history");
+		await EditAsync(client, path, "Stale edit", "Go", null, active.Version, HttpStatusCode.Conflict, token);
+		await EditAsync(client, path, "Renamed fixture", "Go", null, edited.Version, HttpStatusCode.OK, token);
+		Expect(await db.Libraries.AsNoTracking().AnyAsync(item => item.Id == library.Id && item.RepositoryUrl == null, token),
+			"an authorized edit can clear the library repository");
+		active = await ReadPreviewAsync(client, path, token);
 		await ChangeAsync(client, HttpMethod.Delete, path, active, HttpStatusCode.Conflict, token);
 		await ChangeAsync(client, HttpMethod.Post, path + "/archive", active, HttpStatusCode.OK, token);
 		var archived = await ReadPreviewAsync(client, path, token);
@@ -86,6 +103,15 @@ internal static class LibraryLifecycleHttpSmoke
 		if (restricted) request.Headers.Host = "tracker-smoke.invalid";
 		using var response = await client.SendAsync(request, token);
 		Expect(response.StatusCode == expected, $"{method} {path}: expected {(int)expected}, got {(int)response.StatusCode}");
+	}
+
+	private static async Task EditAsync(HttpClient client, string path, string name, string language, string? repositoryUrl,
+		uint expectedVersion, HttpStatusCode expected, CancellationToken token, bool restricted = false)
+	{
+		using var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(new { name, language, repositoryUrl, expectedVersion }) };
+		if (restricted) request.Headers.Host = "tracker-smoke.invalid";
+		using var response = await client.SendAsync(request, token);
+		Expect(response.StatusCode == expected, $"PUT {path}: expected {(int)expected}, got {(int)response.StatusCode}.");
 	}
 
 	private static void Expect(bool condition, string message)

@@ -70,6 +70,7 @@ import {
 	statusColors,
 	statuses,
 	type ImplementationAudit,
+	isOwnLibrary,
 	type Library,
 	type ShareImageResponse,
 	type TrackerDetails,
@@ -582,10 +583,11 @@ function App() {
 			viewer.type,
 		);
 	const canEditLibrary = (library: Library) =>
+		library.isLibraryActive !== false &&
 		!!viewer &&
 		["Admin", "Library Developer", "Employee"].includes(viewer.type) &&
 		(viewer.type !== "Library Developer" ||
-			!!viewer.libraries?.includes(library.name));
+			isOwnLibrary(library, viewer.libraries));
 	const counts = new Map(
 		(currentTracker?.statusCounts ?? []).map((item) => [
 			item.name,
@@ -800,6 +802,11 @@ function App() {
 										loadUsage={(id) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/usage`)}
 										createLibrary={(request) => fetchActivityJson("/api/admin/tracker/libraries", {
 											method: "POST",
+											headers: { "Content-Type": "application/json" },
+											body: JSON.stringify(request),
+										})}
+										editLibrary={(id, request) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}`, {
+											method: "PUT",
 											headers: { "Content-Type": "application/json" },
 											body: JSON.stringify(request),
 										})}

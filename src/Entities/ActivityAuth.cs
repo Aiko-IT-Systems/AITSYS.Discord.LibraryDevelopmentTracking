@@ -4,6 +4,8 @@
 
 using System.Text.Json;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
 using DisCatSharp;
 using DisCatSharp.Entities;
 using DisCatSharp.Entities.OAuth2;
@@ -11,6 +13,7 @@ using DisCatSharp.Enums;
 using DisCatSharp.Exceptions;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
@@ -20,7 +23,7 @@ internal sealed record ActivityBootState(string BootId)
 	internal const string CookieName = "lib_dev_tracking_dash_boot";
 }
 
-internal sealed class ActivityAuthService(DiscordClient discordClient, Config config, ILogger<ActivityAuthService> logger, ILoggerFactory loggerFactory)
+internal sealed class ActivityAuthService(DiscordClient discordClient, Config config, ILogger<ActivityAuthService> logger, ILoggerFactory loggerFactory, IServiceScopeFactory trackerScopeFactory)
 {
 	internal const string SessionCookieName = "lib_dev_tracking_dash_session";
 	internal const string ApplicationChannelInstanceId = "example-cl-instance";
@@ -307,6 +310,33 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		sessions.UpdateOAuthToken(session.SessionId, storedToken);
 		this._logger.LogInformation("Refreshed Discord OAuth token for activity user {UserId}.", session.UserId);
 		return storedToken;
+	}
+
+	internal async Task<string[]?> ResolveLibraryNamesAsync(string[]? configuredNames, CancellationToken cancellationToken = default)
+		=> configuredNames is null ? null : (await this.ResolveTrackerLibrariesAsync(configuredNames, cancellationToken))
+			.Select(item => item.Name).ToArray();
+
+	internal async Task<bool> CanEditTrackerLibraryAsync(ActivitySession session, Guid libraryId, CancellationToken cancellationToken = default)
+	{
+		if (this.IsDesignModeAdmin)
+			return true;
+
+		var user = await this._discordClient.GetUserAsync(session.UserId);
+		return user.IsStaff || session.UserId is 856780995629154305
+			|| (session.Type is "Library Developer" && session.Libraries is { Length: > 0 } configuredNames
+				&& (await this.ResolveTrackerLibrariesAsync(configuredNames, cancellationToken)).Any(item => item.Id == libraryId));
+	}
+
+	internal async Task<(Guid Id, string Name)[]> ResolveTrackerLibrariesAsync(string[]? configuredNames, CancellationToken cancellationToken)
+	{
+		var mapping = this._config.DiscordConfig.LibraryRoleMapping;
+		if (mapping is null || configuredNames is not { Length: > 0 })
+			return [];
+
+		var roleIds = mapping.Where(pair => configuredNames.Contains(pair.Value, StringComparer.OrdinalIgnoreCase)).Select(pair => pair.Key);
+		await using var scope = trackerScopeFactory.CreateAsyncScope();
+		var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
+		return await tracker.ResolveLibrariesAsync(mapping, roleIds, cancellationToken);
 	}
 
 	public async Task<bool> CanEditLibraryAsync(ActivitySession session, string libraryName)

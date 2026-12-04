@@ -34,6 +34,7 @@ import {
 	ImplementationLink,
 	LibraryNotes,
 	formatDateOnly,
+	isOwnLibrary,
 	librarySortCollator,
 	librarySortOptions,
 	parseDateOnly,
@@ -100,10 +101,6 @@ export function LibrariesTable({
 			// Keep the in-memory toggle usable when browser storage is unavailable.
 		}
 	};
-	const ownLibraryNameSet = useMemo(
-		() => new Set(ownLibraryNames),
-		[ownLibraryNames],
-	);
 	const [librarySortMenuOpen, setLibrarySortMenuOpen] = useState(false);
 	const librarySortButtonRef = useRef<HTMLButtonElement>(null);
 	const libraryQuery = librarySearch.trim().toLocaleLowerCase();
@@ -113,7 +110,7 @@ export function LibrariesTable({
 				.filter(
 					(library) =>
 						(!(canFilterOwn && ownLibrariesFilter) ||
-							ownLibraryNameSet.has(library.name)) &&
+							isOwnLibrary(library, ownLibraryNames)) &&
 						(!libraryQuery ||
 							library.name
 								.toLocaleLowerCase()
@@ -162,7 +159,7 @@ export function LibrariesTable({
 			librarySort,
 			ownLibrariesFilter,
 			canFilterOwn,
-			ownLibraryNameSet,
+			ownLibraryNames,
 		],
 	);
 	return (
@@ -867,8 +864,6 @@ export function LibraryEditorModal({
 		setEditManualStatus,
 		editCommitUrl,
 		setEditCommitUrl,
-		editRepositoryUrl,
-		setEditRepositoryUrl,
 		editNotes,
 		setEditNotes,
 		editReleaseUrl,
@@ -1033,19 +1028,6 @@ export function LibraryEditorModal({
 								clearable={true}
 							/>
 						)}
-						<TextInput
-							label="GitHub repository URL"
-							type="url"
-							value={editRepositoryUrl}
-							onChange={(value) => {
-								setEditRepositoryUrl(value);
-								clearLibraryEditError("repositoryUrl");
-							}}
-							error={editLibraryFieldErrors.repositoryUrl}
-							placeholder="https://github.com/owner/repository"
-							description="This repository URL is shared by this library across every tracked feature. Leave it empty to remove it."
-							required={true}
-						/>
 						<TextArea
 							label="Private implementation note"
 							description="Visible to library developers in the Activity; not shown on the public catalogue."

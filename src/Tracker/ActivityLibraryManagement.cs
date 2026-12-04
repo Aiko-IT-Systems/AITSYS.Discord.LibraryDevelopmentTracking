@@ -79,12 +79,25 @@ internal static class ActivityLibraryManagement
 		return tracker.ChangeArchivedLibraryAsync(id, version, trackedCount, activeCount, delete, actorId, actorName, cancellationToken);
 	}
 
+	internal static Task<Library> EditAsync(TrackerService tracker, Guid id, EditRequest request, IReadOnlyDictionary<ulong, string> roleMapping,
+		long actorId, string actorName, CancellationToken cancellationToken)
+	{
+		if (request.ExpectedVersion is not uint version || version is 0)
+			throw new ArgumentException("Reload the library before editing it.");
+
+		var repositoryUrl = string.IsNullOrWhiteSpace(request.RepositoryUrl) ? null : SafeRepositoryUrl(request.RepositoryUrl.Trim())
+			?? throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository} URL.");
+		return tracker.EditLibraryAsync(id, request.Name ?? string.Empty, request.Language ?? string.Empty, repositoryUrl, version,
+			roleMapping, actorId, actorName, cancellationToken);
+	}
+
 	private static string? SafeRepositoryUrl(string? value)
 		=> GitHubPullRequestClient.TryParseRepositoryUrl(value, out var repository) && repository is not null
 			&& repository.Owner.All(character => char.IsAsciiLetterOrDigit(character) || character is '-')
 			&& repository.Name.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.')
 			&& repository.Name is not "." and not ".." ? repository.Url : null;
 
+	internal sealed record EditRequest(string? Name, string? RepositoryUrl, string? Language, uint? ExpectedVersion);
 	internal sealed record CreateRequest(string? Name, string? RepositoryUrl);
 	internal sealed record ArchiveRequest(uint? ExpectedVersion, int? ExpectedTrackedFeatureCount, int? ExpectedActiveFeatureCount);
 	internal sealed record Catalog(Library[] Libraries, bool Truncated);

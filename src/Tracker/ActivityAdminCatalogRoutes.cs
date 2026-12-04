@@ -81,6 +81,36 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 
+		app.MapPut("/api/admin/tracker/libraries/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerService tracker,
+			Guid id, ActivityLibraryManagement.EditRequest request, CancellationToken token) =>
+		{
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			try
+			{
+				return Results.Json(await ActivityLibraryManagement.EditAsync(tracker, id, request, config.LibraryRoleMapping ?? [],
+					checked((long)(session?.UserId ?? 0)), session?.Username ?? "Local development", token));
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (DbUpdateConcurrencyException)
+			{
+				return Results.Conflict(new { message = "Library settings changed. Reload the library and try again." });
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+		});
+
 		app.MapPost("/api/admin/tracker/libraries/{id:guid}/archive", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			TrackerService tracker, Guid id, ActivityLibraryManagement.ArchiveRequest request, CancellationToken token) =>
 		{

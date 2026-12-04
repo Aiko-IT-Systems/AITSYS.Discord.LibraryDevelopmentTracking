@@ -401,7 +401,6 @@ export function useLibraryEditor({
 	const [editVersion, setEditVersion] = useState("");
 	const [editManualStatus, setEditManualStatus] = useState("Not Started");
 	const [editCommitUrl, setEditCommitUrl] = useState("");
-	const [editRepositoryUrl, setEditRepositoryUrl] = useState("");
 	const [editNotes, setEditNotes] = useState("");
 	const [editReleaseUrl, setEditReleaseUrl] = useState("");
 
@@ -418,7 +417,6 @@ export function useLibraryEditor({
 		setEditVersion(library.version ?? latestRelease?.version ?? "");
 		setEditManualStatus(library.status);
 		setEditCommitUrl(library.commitUrl ?? "");
-		setEditRepositoryUrl(library.repositoryUrl ?? "");
 		setEditNotes(library.notes ?? "");
 		setEditReleaseUrl(latestRelease?.url ?? "");
 	}
@@ -460,7 +458,6 @@ export function useLibraryEditor({
 							editTrackingMode === "manual"
 								? editCommitUrl.trim() || null
 								: null,
-						repositoryUrl: editRepositoryUrl.trim() || null,
 						notes: editNotes.trim() || null,
 						releaseUrl:
 							editTrackingMode === "manual" &&
@@ -484,7 +481,6 @@ export function useLibraryEditor({
 				version: "version",
 				releaseUrl: "releaseUrl",
 				commitUrl: "commitUrl",
-				repositoryUrl: "repositoryUrl",
 				notes: "notes",
 			};
 			const field = parameter
@@ -521,8 +517,6 @@ export function useLibraryEditor({
 		setEditManualStatus,
 		editCommitUrl,
 		setEditCommitUrl,
-		editRepositoryUrl,
-		setEditRepositoryUrl,
 		editNotes,
 		setEditNotes,
 		editReleaseUrl,

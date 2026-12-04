@@ -537,9 +537,9 @@ public sealed class DiscordBot
 				}
 
 				var refreshedRoles = await auth.RefreshLibraryRolesAsync(session, cancellationToken);
-				var updatedSession = sessions.UpdateLibraryRoles(session.SessionId, refreshedRoles.Type, refreshedRoles.Libraries);
-				return Results.Json(updatedSession?.ToResponse(refreshedAuthorization)
-					?? session.ToResponse(refreshedAuthorization, refreshedRoles.Type, refreshedRoles.Libraries));
+				var updatedSession = sessions.UpdateLibraryRoles(session.SessionId, refreshedRoles.Type, refreshedRoles.Libraries) ?? session;
+				var libraryNames = await auth.ResolveLibraryNamesAsync(refreshedRoles.Libraries, cancellationToken);
+				return Results.Json(updatedSession.ToResponse(refreshedAuthorization, refreshedRoles.Type, libraryNames));
 			}
 
 			return session is null
@@ -594,7 +594,8 @@ public sealed class DiscordBot
 				var exchange = await auth.ExchangeCodeAsync(payload.Code, payload.InstanceId, payload.ChannelId);
 				var ttl = TimeSpan.FromMinutes(Math.Max(5, config.DiscordConfig.SessionTtlMinutes));
 				var session = sessions.CreateSession(exchange.User, exchange.Authorization, exchange.Guilds.Select(g => g.Id), exchange.Token, ttl, exchange.LaunchContext, exchange.Type, exchange.Libraries);
-				var sessionResponse = session.ToResponse();
+				var libraryNames = await auth.ResolveLibraryNamesAsync(session.Libraries, context.RequestAborted);
+				var sessionResponse = session.ToResponse(session.Authorization, session.Type, libraryNames);
 				context.Response.Cookies.Append(
 					ActivityAuthService.SessionCookieName,
 					session.SessionId,
@@ -642,7 +643,7 @@ public sealed class DiscordBot
 
 			var authorization = await auth.RefreshLibraryRolesAsync(session, cancellationToken);
 			return !string.Equals(authorization.Type, "Library Developer", StringComparison.Ordinal)
-				|| authorization.Libraries is not { Length: > 0 } libraries
+				|| await auth.ResolveLibraryNamesAsync(authorization.Libraries, cancellationToken) is not { Length: > 0 } libraries
 				? Results.Json(new Dictionary<string, string[]>())
 				: Results.Json(await tracker.GetPendingWorkAsync(libraries, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken));
 		});
@@ -980,7 +981,7 @@ public sealed class DiscordBot
 			var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 			if (library is null)
 				return Results.NotFound(new { message = "The implementation was not found." });
-			if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+			if (!localDev && !await auth.CanEditTrackerLibraryAsync(session!, library.Id, cancellationToken))
 				return Results.Json(new { message = "You are not allowed to view this library's history." }, statusCode: StatusCodes.Status403Forbidden);
 
 			var entries = await tracker.GetImplementationAuditAsync(implementationId, cancellationToken);
@@ -1014,7 +1015,7 @@ public sealed class DiscordBot
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
 					return Results.NotFound(new { message = "The implementation was not found." });
-				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+				if (!localDev && !await auth.CanEditTrackerLibraryAsync(session!, library.Id, cancellationToken))
 					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
 				await tracker.SetManualImplementationAsync(implementationId, status, payload.Version, payload.CommitUrl, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken: cancellationToken);
 				return Results.NoContent();
@@ -1062,7 +1063,7 @@ public sealed class DiscordBot
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
 					return Results.NotFound(new { message = "The implementation was not found." });
-				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+				if (!localDev && !await auth.CanEditTrackerLibraryAsync(session!, library.Id, cancellationToken))
 					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
 
 				await tracker.UpdateImplementationDetailsAsync(
@@ -1072,7 +1073,6 @@ public sealed class DiscordBot
 					payload.PullRequestUrl,
 					payload.Version,
 					payload.CommitUrl,
-					payload.RepositoryUrl,
 					payload.Notes,
 					payload.ReleaseUrl,
 					session is null ? null : checked((long)session.UserId),
@@ -1124,7 +1124,7 @@ public sealed class DiscordBot
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
 					return Results.NotFound(new { message = "The implementation was not found." });
-				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+				if (!localDev && !await auth.CanEditTrackerLibraryAsync(session!, library.Id, cancellationToken))
 					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
 				await tracker.AddPullRequestAsync(implementationId, payload.Url, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken: cancellationToken);
 				return Results.NoContent();
@@ -1171,7 +1171,7 @@ public sealed class DiscordBot
 				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
 				if (library is null)
 					return Results.NotFound(new { message = "The implementation was not found." });
-				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
+				if (!localDev && !await auth.CanEditTrackerLibraryAsync(session!, library.Id, cancellationToken))
 					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
 				await tracker.RecordReleaseAsync(implementationId, payload.Version, payload.ReleaseUrl, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken: cancellationToken);
 				return Results.NoContent();
@@ -1192,54 +1192,6 @@ public sealed class DiscordBot
 			{
 				logger.LogError(ex, "Failed to record release for implementation {ImplementationId}.", implementationId);
 				return Results.Problem("The release could not be recorded right now.", statusCode: StatusCodes.Status500InternalServerError);
-			}
-		});
-
-		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/repository", async (
-			HttpContext context,
-			Guid implementationId,
-			SetLibraryRepositoryRequest payload,
-			TrackerService tracker,
-			ActivityAuthService auth,
-			ILogger<DiscordBot> logger,
-			CancellationToken cancellationToken) =>
-		{
-			var localDev = auth.IsLocalDevAllowed(context.Request);
-			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
-			if (!localDev && session is null)
-				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
-			if (payload is null)
-				return Results.BadRequest(new { message = "A repository URL is required." });
-
-			try
-			{
-				if (!await tracker.IsImplementationVisibleAsync(implementationId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken))
-					return Results.NotFound(new { message = "The implementation was not found." });
-				var library = await tracker.GetLibraryForImplementationAsync(implementationId, cancellationToken);
-				if (library is null)
-					return Results.NotFound(new { message = "The implementation was not found." });
-				if (!localDev && !await auth.CanEditLibraryAsync(session!, library.Name))
-					return Results.Json(new { message = "You are not allowed to edit this library." }, statusCode: StatusCodes.Status403Forbidden);
-
-				var result = await tracker.UpdateLibraryRepositoryUrlAsync(library.Key, payload.RepositoryUrl, session is null ? null : checked((long)session.UserId), session?.Username ?? "Local Development", cancellationToken);
-				return Results.Json(result);
-			}
-			catch (KeyNotFoundException ex)
-			{
-				return Results.NotFound(new { message = ex.Message });
-			}
-			catch (ArgumentException ex)
-			{
-				return Results.BadRequest(new { message = ex.Message });
-			}
-			catch (InvalidOperationException ex)
-			{
-				return Results.Conflict(new { message = ex.Message });
-			}
-			catch (Exception ex) when (ex is not DbUpdateException dbException || !IsTrackerWriteConflict(dbException))
-			{
-				logger.LogError(ex, "Failed to update repository URL for implementation {ImplementationId}.", implementationId);
-				return Results.Problem("The library repository URL could not be updated right now.", statusCode: StatusCodes.Status500InternalServerError);
 			}
 		});
 
@@ -1748,9 +1700,8 @@ public sealed class DiscordBot
 	private sealed record SetFeaturePublicRequest(bool IsPublic);
 	private sealed record SetFeatureActiveRequest(bool IsActive);
 	private sealed record SetManualImplementationRequest(string Status, string? Version, string? CommitUrl);
-	private sealed record UpdateImplementationDetailsRequest(bool AutoTrack, string? Status, string? PullRequestUrl, string? Version, string? CommitUrl, string? RepositoryUrl, string? Notes, string? ReleaseUrl, uint? ImplementationRevision, uint? LibraryRevision);
+	private sealed record UpdateImplementationDetailsRequest(bool AutoTrack, string? Status, string? PullRequestUrl, string? Version, string? CommitUrl, string? Notes, string? ReleaseUrl, uint? ImplementationRevision, uint? LibraryRevision);
 	private sealed record AddPullRequestRequest(string Url);
-	private sealed record SetLibraryRepositoryRequest(string? RepositoryUrl);
 	private sealed record RecordReleaseRequest(string Version, string? ReleaseUrl);
 
 	private static Task WriteErrorPageAsync(HttpContext context, int statusCode, string title, string message)
