@@ -131,7 +131,7 @@ export function GitHubSyncPanel({ load, onError }: {
 														<dl className="github-sync-timestamps">
 															{row.lastAttempt && <div><dt>Last attempt</dt><dd><SyncTime value={row.lastAttempt} /></dd></div>}
 															{row.lastSuccess && <div><dt>Last success</dt><dd><SyncTime value={row.lastSuccess} /></dd></div>}
-															{snapshot.mode === "Enabled" && row.eligibleAt && <div><dt>Eligible from</dt><dd><SyncTime value={row.eligibleAt} /></dd></div>}
+															{snapshot.mode === "Enabled" && row.eligibleAt && <div><dt>Next check after</dt><dd><SyncTime value={row.eligibleAt} /></dd></div>}
 														</dl>
 													)}
 												</div>
