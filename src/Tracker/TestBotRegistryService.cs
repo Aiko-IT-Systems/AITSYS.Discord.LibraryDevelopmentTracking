@@ -85,6 +85,7 @@ public sealed class TestBotRegistryException(int statusCode, string message) : E
 public sealed class TestBotRegistryService(TrackerDbContext database)
 {
 	private const long RosterAssignmentLock = 6983950242685933741L;
+	private const string ClearMaintainersAction = "unassign";
 
 	public async Task<IReadOnlyList<TestBotRegistryRow>> ListAsync(string guildId, CancellationToken cancellationToken,
 		string[]? visibleBotIds = null, string[]? configuredGuildIds = null)
@@ -135,15 +136,15 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 				throw new TestBotRegistryException(409, "This bot or its status changed. Reload the registry before trying again.");
 		}
 
+		var auditAction = action;
 		if (action is "retire")
 			entry.RetiredAt = now;
 		else if (action is "restore")
 			entry.RetiredAt = null;
 		else
 		{
-			if (request.MaintainerIds is not { Length: <= 10 }
-				|| ((creating || entry.MaintainerIds.Length is not 0) && request.MaintainerIds.Length is 0))
-				throw new TestBotRegistryException(400, "Enter between 1 and 10 maintainer IDs.");
+			if (request.MaintainerIds is not { Length: <= 10 } || (creating && request.MaintainerIds.Length is 0))
+				throw new TestBotRegistryException(400, creating ? "Enter between 1 and 10 maintainer IDs." : "Provide a list of up to 10 maintainer IDs.");
 			var maintainers = request.MaintainerIds.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
 			var purpose = request.Purpose?.Trim();
 			if (purpose?.Length > 500 || purpose?.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')) == true)
@@ -152,6 +153,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 				&& !await database.Libraries.AnyAsync(entity => entity.Id == libraryId && entity.IsActive, cancellationToken))
 				throw new TestBotRegistryException(400, "Choose an active library.");
 
+			auditAction = creating ? "register" : (entry.MaintainerIds.Length is not 0 && maintainers.Length is 0) ? ClearMaintainersAction : "update";
 			entry.MaintainerIds = maintainers;
 			entry.Purpose = string.IsNullOrEmpty(purpose) ? null : purpose;
 			entry.LibraryId = request.LibraryId;
@@ -165,7 +167,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			GuildId = guildId,
 			BotId = botId,
 			ActorId = actorId,
-			Action = creating ? "register" : action is "save" ? "update" : action,
+			Action = auditAction,
 			OccurredAt = now
 		});
 
@@ -218,6 +220,11 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		}
 		else if (entry.RetiredAt is not null || entry.MaintainerIds.Length is not 0)
 			throw new TestBotRegistryException(409, "This bot is retired or already has an owner. Manage it in the registry.");
+
+		// A join notice must not undo an intentional unassignment in the registry.
+		if (await database.Set<TestBotRegistryAuditEntry>().AnyAsync(row => row.GuildId == guildId && row.BotId == botId
+			&& row.Action == ClearMaintainersAction && row.OccurredAt >= joinedAt, token))
+			throw new TestBotRegistryException(409, "The maintainers were cleared after this join. Manage the bot in the registry.");
 
 		var now = DateTimeOffset.UtcNow;
 		entry.MaintainerIds = [TestBotJoinDiscovery.FormatId(owner)];

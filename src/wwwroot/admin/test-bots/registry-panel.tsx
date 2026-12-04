@@ -254,7 +254,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 	};
 	const renderMaintainers = (ids: string[], showLabel = true) => (
 		<div className="test-bot-maintainers">
-			{showLabel && <Text variant="text-sm/normal" tag="span">Maintainers:</Text>}
+			{showLabel && <Text variant="text-sm/normal" tag="span">{ids.length ? "Maintainers:" : "Maintainers: None assigned"}</Text>}
 			{ids.map((id) => <span className="test-bot-identity" key={id}>
 				{avatar(id, "Discord user " + id)} <Text variant="text-sm/normal" tag="span">{personLabel(id)}</Text>
 			</span>)}
@@ -268,9 +268,8 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 	};
 
 	const draftSuggestion = draft ? installerHints.get(draft.botId) ?? snapshot?.suggestions?.find((hint) => hint.botId === draft.botId) : undefined;
-	const mayLeaveUnassigned = draft?.revision != null && snapshot?.bots.some((bot) => bot.botId === draft.botId && bot.maintainerIds.length === 0);
 	const canReview = draft && validId(draft.botId.trim())
-		&& (mayLeaveUnassigned || draft.maintainers.length > 0) && draft.maintainers.length <= 10 && draft.maintainers.every(validId);
+		&& (draft.revision !== null || draft.maintainers.length > 0) && draft.maintainers.length <= 10 && draft.maintainers.every(validId);
 	const modalTitle = confirmation
 		? confirmation.action === "retire" ? "Retire test bot?" : confirmation.action === "restore" ? "Restore test bot?" : "Confirm test bot details"
 		: draft?.revision === null ? "Register a test bot" : "Edit test bot";
@@ -516,7 +515,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 												onChange={(value) => {
 													setManualMaintainers(value);
 													setDraft({ ...draft, maintainers: parseIds(value) });
-												}} required />
+												}} required={draft.revision === null} />
 										) : (
 											<div className="test-bot-picker">
 												<Text variant="text-sm/medium" tag="span">Maintainers</Text>

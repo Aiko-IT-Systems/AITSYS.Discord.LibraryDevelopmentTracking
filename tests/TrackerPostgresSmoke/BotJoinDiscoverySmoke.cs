@@ -141,7 +141,25 @@ internal static class BotJoinDiscoverySmoke
 		Expect(assigned.Purpose == "Keep unassigned" && assigned.MaintainerIds.SequenceEqual(["409"])
 			&& assigned.Observation is not null && audit.Length == 3 && audit.Any(row => row.BotId == "407" && row.ActorId == "405"),
 			"existing metadata survives and only successful assignments are audited");
-		Console.WriteLine("Passed: Discord join card, owner permission checks, stale joins, race safety and durable assignments.");
+		var registry = new TestBotRegistryService(verify);
+		var cleared = await registry.MutateAsync(new("401", "407", [], assigned.Purpose, assigned.LibraryId, assigned.Revision, "save"), "405", token);
+		var saved = (await registry.ListAsync("401", token)).Single(row => row.BotId == "407");
+		Expect(saved.MaintainerIds.Length is 0 && saved.Purpose == assigned.Purpose && saved.LastSeenAt == assigned.Observation?.LastSeenAt
+			&& saved.Revision == cleared.Revision && saved.Revision != assigned.Revision, "the last maintainer can be removed without changing other details");
+		Expect(await Assign("401", "407", join.JoinedAt, 409, 409) == 409, "an older join notice cannot undo an intentional unassignment");
+		var rejoinedAt = DateTimeOffset.FromUnixTimeMilliseconds(saved.UpdatedAt.ToUnixTimeMilliseconds() + 1000);
+		await write([new() { GuildId = "401", BotId = "407", InstallerId = "404", JoinedAt = rejoinedAt }]);
+		Expect(await Assign("401", "407", rejoinedAt, 404, 404) == 200, "a newer join notice can assign an owner again");
+
+		try
+		{
+			await registry.MutateAsync(new("401", "414", [], null, null, null, "save"), "405", token);
+			throw new InvalidOperationException("Manual registration still requires a maintainer.");
+		}
+		catch (TestBotRegistryException ex) when (ex.StatusCode is 400)
+		{
+		}
+		Console.WriteLine("Passed: Discord join card, owner permission checks, stale joins, race safety, durable assignments and clearing maintainers.");
 	}
 
 	private static void Expect(bool condition, string detail)
