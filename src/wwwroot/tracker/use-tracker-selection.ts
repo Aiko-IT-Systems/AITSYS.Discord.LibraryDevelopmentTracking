@@ -127,14 +127,12 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 			clearError();
 		}
 		try {
-			const [features, pendingWork] = await Promise.all([
-				fetchActivityJson<
-					Array<{ id: string; customId: string; title: string; isActive?: boolean }>
-				>("/api/tracking/features"),
-				fetchActivityJson<Record<string, string[]>>(
-					"/api/tracking/pending-work",
-				).catch(() => null),
-			]);
+			const pendingWorkRequest = fetchActivityJson<Record<string, string[]>>(
+				"/api/tracking/pending-work",
+			).catch(() => null);
+			const features = await fetchActivityJson<
+				Array<{ id: string; customId: string; title: string; isActive?: boolean }>
+			>("/api/tracking/features");
 			if (listRequest !== trackerListRequestId.current) return true;
 			const loaded: TrackerListItem[] = features.map((feature) => ({
 				id: feature.id,
@@ -145,23 +143,21 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 			setTrackers(loaded);
 			setTrackerDetailsById({});
 			const firstActive = loaded.find((tracker) => tracker.isActive);
-			if (localPendingPreviewRef.current && firstActive) {
-				const firstFeatureId = firstActive.id;
-				const pendingForFirstFeature =
-					pendingWork?.[firstFeatureId] ?? [];
-				setPendingWorkByFeature({
-					...(pendingWork ?? {}),
-					[firstFeatureId]: Array.from(
-						new Set([
-							...pendingForFirstFeature,
-							"DisCatSharp",
-							"Concord",
-						]),
-					),
-				});
-			} else if (pendingWork !== null) {
-				setPendingWorkByFeature(pendingWork);
-			}
+			// Pending-work badges can arrive after the initial tracker is visible.
+			void pendingWorkRequest.then((pendingWork) => {
+				if (listRequest !== trackerListRequestId.current) return;
+				if (localPendingPreviewRef.current && firstActive) {
+					const firstFeatureId = firstActive.id;
+					setPendingWorkByFeature({
+						...(pendingWork ?? {}),
+						[firstFeatureId]: [
+							...new Set([...(pendingWork?.[firstFeatureId] ?? []), "DisCatSharp", "Concord"]),
+						],
+					});
+				} else if (pendingWork !== null) {
+					setPendingWorkByFeature(pendingWork);
+				}
+			});
 			const linked = targetCustomId
 				? loaded.find((tracker) => tracker.customId === targetCustomId)
 				: undefined;

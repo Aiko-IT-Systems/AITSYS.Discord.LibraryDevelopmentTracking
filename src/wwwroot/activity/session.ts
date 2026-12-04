@@ -203,8 +203,10 @@ async function establishActivitySession(onProgress: AuthProgress) {
 	}
 
 	onProgress("Waiting for Discord Activity SDK.", 20);
-	const discordSdk = await getDiscordSdk(config.appId);
-	const existing = await getSession();
+	const [discordSdk, existing] = await Promise.all([
+		getDiscordSdk(config.appId),
+		getSession(),
+	]);
 	if (existing) {
 		try {
 			onProgress("Authenticating Discord client.", 68);
@@ -221,6 +223,8 @@ async function establishActivitySession(onProgress: AuthProgress) {
 	}
 
 	await authorizeWithDiscord(config.appId, discordSdk, onProgress);
+	// Never reuse a previous session’s token after exchanging a new code.
+	setCachedAccessToken(null);
 
 	onProgress("Finalizing Discord session.", 82);
 	const session = await getSession();
@@ -231,7 +235,7 @@ async function establishActivitySession(onProgress: AuthProgress) {
 	}
 
 	onProgress("Authenticating Discord client.", 90);
-	await authenticateDiscordClient(discordSdk, true);
+	await authenticateDiscordClient(discordSdk);
 
 	return { config, session };
 }
@@ -367,9 +371,8 @@ function setCachedAccessToken(
 	};
 }
 
-async function getActivityAccessToken(forceRefresh = false) {
+async function getActivityAccessToken() {
 	if (
-		!forceRefresh &&
 		cachedAccessToken &&
 		cachedAccessToken.expiresAtMs > Date.now() + 30_000
 	) {
@@ -384,18 +387,15 @@ async function getActivityAccessToken(forceRefresh = false) {
 	}
 
 	const tokenResponse = await fetchJson<AccessTokenResponse>(
-		`/api/auth/access-token${forceRefresh ? "?forceRefresh=true" : ""}`,
+		"/api/auth/access-token",
 		{ method: "POST" },
 	);
 	setCachedAccessToken(tokenResponse.accessToken, tokenResponse.expiresAt);
 	return tokenResponse.accessToken;
 }
 
-async function authenticateDiscordClient(
-	discordSdk: DiscordSDK,
-	forceRefresh = false,
-) {
-	const accessToken = await getActivityAccessToken(forceRefresh);
+async function authenticateDiscordClient(discordSdk: DiscordSDK) {
+	const accessToken = await getActivityAccessToken();
 	await discordSdk.commands.authenticate({
 		access_token: accessToken,
 	});
