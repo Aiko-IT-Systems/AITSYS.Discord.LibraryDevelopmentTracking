@@ -1220,9 +1220,26 @@ button {
 	container-type: inline-size;
 }
 
+.server-settings-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px 24px;
+	flex-wrap: wrap;
+}
+
+.server-settings-server-picker {
+	width: min(100%, 22rem);
+}
+
 .server-setting-group {
 	display: grid;
 	gap: 8px;
+}
+
+.server-settings-panel section.server-setting-group + section.server-setting-group {
+	border-top: 1px solid var(--border-subtle);
+	padding-top: 16px;
 }
 
 .server-setting-row {

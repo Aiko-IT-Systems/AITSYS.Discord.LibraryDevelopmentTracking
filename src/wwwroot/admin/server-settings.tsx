@@ -1,12 +1,12 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import { Button, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Switch, Text } from "@discord/mana";
+import { Button, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Switch, Text } from "@discord/mana";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 
 const endpoint = "/api/admin/tracker/server-settings";
 const none = "none";
 type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
-type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean };
+type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean };
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
 type Library = { id: string; name: string; isActive: boolean };
@@ -14,19 +14,25 @@ type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[] 
 type Editor = { snapshot: Snapshot; draft: Draft };
 const roleFields: { key: RoleField; label: string; description: string }[] = [
 	{ key: "applicationRoleId", label: "Application role", description: "Choose the role to use when auto-assigning roles to new bots." },
-	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Lets members update their assigned libraries. This role does not grant Test Bots access." },
+	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Lets members use Test Bots. If library role mappings are on, members can also edit the libraries linked to their other roles." },
 	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Lets members request, claim, and manage their own test bots in this server." },
-	{ key: "userRoleId", label: "User role", description: "Lets general members use the same Test Bots actions as Bot Developers. This setting does not grant access to unpublished trackers." },
+	{ key: "userRoleId", label: "User role", description: "Lets members request, claim, and manage their own test bots. Does not grant tracker editing or unpublished tracker access." },
 ];
 
-function SettingRow({ label, description, children }: { label: string; description: string; children: ReactNode }) {
+function SettingRow({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
 	return <div className="server-setting-row">
 		<div className="server-setting-copy">
 			<Text tag="p" variant="text-md/semibold">{label}</Text>
-			<Text tag="p" variant="text-sm/normal" color="text-secondary">{description}</Text>
+			{description && <Text tag="p" variant="text-sm/normal" color="text-secondary">{description}</Text>}
 		</div>
 		<div className="server-setting-value">{children}</div>
 	</div>;
+}
+
+function disableMappings(draft: Draft): Pick<Draft, "libraryRoleMappingsEnabled" | "libraryMappings"> {
+	return { libraryRoleMappingsEnabled: false, libraryMappings: Object.fromEntries(
+		Object.entries(draft.libraryMappings).filter(([, library]) => !!library),
+	) };
 }
 
 function draftOf(value: Snapshot): Draft {
@@ -34,6 +40,7 @@ function draftOf(value: Snapshot): Draft {
 		applicationRoleId: value.applicationRoleId, autoAssignApplicationRole: value.autoAssignApplicationRole ?? false,
 		libraryDeveloperRoleId: value.libraryDeveloperRoleId, libraryDevelopersCanViewUnpublished: value.libraryDevelopersCanViewUnpublished ?? false,
 		botDevelopersCanViewUnpublished: value.botDevelopersCanViewUnpublished ?? false,
+		libraryRoleMappingsEnabled: value.libraryRoleMappingsEnabled ?? false,
 		botDeveloperRoleId: value.botDeveloperRoleId, userRoleId: value.userRoleId, libraryMappings: { ...value.libraryMappings },
 	};
 }
@@ -97,97 +104,131 @@ export function ServerSettingsPanel({ fetchActivityJson, onSaved }: { fetchActiv
 	}
 
 	const draft = editor?.draft;
+	const testBotsEnabled = !!(draft?.libraryDeveloperRoleId || draft?.botDeveloperRoleId || draft?.userRoleId);
 	const guild = guilds?.find((item) => item.id === guildId);
 	const dirty = !!editor && JSON.stringify(editor.draft) !== JSON.stringify(draftOf(editor.snapshot));
 
+	function renderRoleField(key: RoleField) {
+		if (!editor || !draft) return null;
+		const { label, description } = roleFields.find((role) => role.key === key)!;
+		const options = editor.snapshot.roles.filter((role) => key !== "applicationRoleId" || role.assignableToBots)
+			.map((role) => ({ value: role.id, label: role.name, disabled: false }));
+		const current = draft[key];
+		const privateGrant = key === "libraryDeveloperRoleId" ? "libraryDevelopersCanViewUnpublished"
+			: key === "botDeveloperRoleId" ? "botDevelopersCanViewUnpublished" : null;
+		if (current && !options.some((role) => role.value === current))
+			options.push({ value: current, label: "Unavailable role " + current, disabled: true });
+		return <SettingRow key={key} label={label} description={description}>
+			<Combobox aria-label={label} value={current ?? none} disabled={busy}
+				options={[{ value: none, label: "Off", disabled: false }, ...options]}
+				onChange={(value) => {
+					if (typeof value !== "string") return;
+					updateDraft((previous) => ({
+						...previous, [key]: value === none ? null : value,
+						autoAssignApplicationRole: key === "applicationRoleId" && value === none ? false : previous.autoAssignApplicationRole,
+						...(key === "libraryDeveloperRoleId" && value === none ? disableMappings(previous) : {}),
+						...(privateGrant && previous[key] !== value ? { [privateGrant]: false } : {}),
+					}));
+				}} />
+				{key === "applicationRoleId" && <div className="server-setting-toggle">
+					<Switch label="Auto-assign to new bots" checked={draft.autoAssignApplicationRole} disabled={!draft.applicationRoleId || busy}
+						onChange={(checked) => updateDraft((previous) => ({ ...previous, autoAssignApplicationRole: checked }))} />
+				</div>}
+				{privateGrant && <div className="server-setting-toggle">
+					<Switch label="Can view unpublished trackers" checked={draft[privateGrant]} disabled={!current || busy}
+						onChange={(checked) => updateDraft((previous) => ({ ...previous, [privateGrant]: checked }))} />
+				</div>}
+			</SettingRow>;
+	}
+
 	return <section className="form-stack server-settings-panel" aria-label="Server settings">
-		<Text tag="h2" variant="heading-lg/semibold">Server settings</Text>
-		{!!guilds?.length && <SettingRow label="Server" description="Choose which server to configure. Only servers on the tracker allowlist are shown.">
+		<header className="server-settings-header">
+			<Text tag="h2" variant="heading-lg/semibold">Server settings</Text>
+			{!!guilds?.length && <div className="server-settings-server-picker">
 			<Select<string> label="Server" fullWidth value={guildId} disabled={busy}
 				options={guilds.map(({ id, name, isPrimary }) => ({ value: id, label: isPrimary ? name + " (Primary)" : name }))}
 				onChange={(value) => { setLoadError(""); setGuildId(value); }} />
-		</SettingRow>}
+			</div>}
+		</header>
 		{loadError ? <>
 			<Text tag="p" variant="text-sm/normal" color="text-feedback-critical" role="alert">{loadError}</Text>
 			<div><Button text="Retry" variant="secondary" onClick={() => { setLoadError(""); setReload((value) => value + 1); }} /></div>
 		</> : !guilds || (!editor && guildId) ? <Text tag="p" variant="text-sm/normal" role="status">Loading server settings…</Text> : null}
 		{guilds?.length === 0 && <Text tag="p" variant="text-sm/normal">No servers are configured.</Text>}
 		{editor && draft && <div className="form-stack">
-			<section className="server-setting-group" aria-labelledby="server-roles-heading">
-				<Text id="server-roles-heading" tag="h3" variant="text-md/semibold">Server behavior</Text>
-				{roleFields.map(({ key, label, description }) => {
-				const options = editor.snapshot.roles.filter((role) => key !== "applicationRoleId" || role.assignableToBots)
-					.map((role) => ({ value: role.id, label: role.name, disabled: false }));
-				const current = draft[key];
-				const privateGrant = key === "libraryDeveloperRoleId" ? "libraryDevelopersCanViewUnpublished"
-					: key === "botDeveloperRoleId" ? "botDevelopersCanViewUnpublished" : null;
-				if (current && !options.some((role) => role.value === current))
-					options.push({ value: current, label: "Unavailable role " + current, disabled: true });
-				return <SettingRow key={key} label={label} description={description}>
-					<Select<string> label={label} fullWidth value={current ?? none}
-						options={[{ value: none, label: "Off", disabled: false }, ...options]}
-						onChange={(value) => updateDraft((valueBefore) => ({ ...valueBefore, [key]: value === none ? null : value,
-								autoAssignApplicationRole: key === "applicationRoleId" && value === none ? false : valueBefore.autoAssignApplicationRole,
-								...(privateGrant && valueBefore[key] !== value ? { [privateGrant]: false } : {}) }))} />
-						{key === "applicationRoleId" && <div className="server-setting-toggle">
-							<Switch label="Auto-assign to new bots" checked={draft.autoAssignApplicationRole} disabled={!draft.applicationRoleId || busy}
-								onChange={(checked) => updateDraft((previous) => ({ ...previous, autoAssignApplicationRole: checked }))} />
-						</div>}
-						{privateGrant && <div className="server-setting-toggle">
-							<Switch label="Can view unpublished trackers" checked={draft[privateGrant]} disabled={!current || busy}
-								onChange={(checked) => updateDraft((previous) => ({ ...previous, [privateGrant]: checked }))} />
-						</div>}
-					</SettingRow>;
-				})}
+			<section className="server-setting-group" aria-labelledby="server-bot-setup-heading">
+				<Text id="server-bot-setup-heading" tag="h3" variant="heading-sm/semibold">Bot setup</Text>
+				{renderRoleField("applicationRoleId")}
 			</section>
-			<Text tag="p" variant="text-sm/normal" color="text-secondary">{draft.botDeveloperRoleId || draft.userRoleId
-				? "Test Bots is enabled for members with either role." : "Test Bots is off for this server."}</Text>
-			{draft.libraryDeveloperRoleId && <section className="server-setting-group" aria-labelledby="server-library-mappings-heading">
-				<Text id="server-library-mappings-heading" tag="h3" variant="text-md/semibold">Library role mappings</Text>
-				<Text tag="p" variant="text-sm/normal" color="text-secondary">Pair a Discord role with the library its members can edit.</Text>
-				{editor.snapshot.roles.filter((role) => role.id in draft.libraryMappings).map((role) => {
-					const value = draft.libraryMappings[role.id];
-					const choices = editor.snapshot.libraries.filter((library) => library.isActive)
-						.map((library) => ({ value: library.id, label: library.name }));
-					if (value && !choices.some((library) => library.value === value))
-						choices.push({ value, label: editor.snapshot.libraries.find((library) => library.id === value)?.name ?? value });
-					return <SettingRow key={role.id} label={role.name} description="Library linked to this Discord role.">
-						<Select<string> label={role.name + " library"} fullWidth value={value || none}
-						options={[{ value: none, label: "Remove mapping" }, ...choices]}
-						onChange={(next) => updateDraft((previous) => {
-							const mappings = { ...previous.libraryMappings };
-							if (next === none) delete mappings[role.id]; else mappings[role.id] = next;
-							return { ...previous, libraryMappings: mappings };
-						})} />
-					</SettingRow>;
-				})}
-				{Object.keys(draft.libraryMappings).filter((id) => !editor.snapshot.roles.some((role) => role.id === id)).map((id) =>
-					<div key={id}><Button text={`Remove unavailable role ${id}`} size="sm" variant="secondary"
-						onClick={() => updateDraft((previous) => {
-							const mappings = { ...previous.libraryMappings };
-							delete mappings[id];
-							return { ...previous, libraryMappings: mappings };
-						})} /></div>)}
-				{editor.snapshot.roles.some((role) => !(role.id in draft.libraryMappings)) &&
-					<SettingRow label="Add a mapping" description="Pick a Discord role, then choose its library.">
-					<Select<string> label="Add a library role mapping" fullWidth value={none}
-						options={[{ value: none, label: "Choose a Discord role" }, ...editor.snapshot.roles
-							.filter((role) => !(role.id in draft.libraryMappings)).map((role) => ({ value: role.id, label: role.name }))]}
-						onChange={(role) => { if (role !== none) updateDraft((previous) => ({ ...previous, libraryMappings: { ...previous.libraryMappings, [role]: "" } })); }} />
-					</SettingRow>}
-			</section>}
-			<div><Button text="Review changes" variant="primary" disabled={!dirty || busy || !!draft.libraryDeveloperRoleId
+			<section className="server-setting-group" aria-labelledby="server-library-access-heading">
+				<Text id="server-library-access-heading" tag="h3" variant="heading-sm/semibold">Library access</Text>
+				{renderRoleField("libraryDeveloperRoleId")}
+				<SettingRow label="Library role mappings" description="Link server roles to specific libraries. Turning this off keeps the mappings but stops granting editing access through them.">
+					<Switch label="Enable library role mappings" checked={draft.libraryRoleMappingsEnabled}
+						disabled={!draft.libraryDeveloperRoleId || busy}
+						onChange={(checked) => updateDraft((previous) => ({ ...previous,
+							...(checked ? { libraryRoleMappingsEnabled: true } : disableMappings(previous)),
+						}))} />
+				</SettingRow>
+				{draft.libraryDeveloperRoleId && draft.libraryRoleMappingsEnabled && <details key={guildId} className="tracker-media-details server-library-mappings">
+					<summary className="tracker-media-summary">
+						<Text tag="span" variant="text-sm/semibold">Manage mappings ({Object.keys(draft.libraryMappings).length})</Text>
+						<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+					</summary>
+					<div className="server-setting-group">
+						{editor.snapshot.roles.filter((role) => role.id in draft.libraryMappings).map((role) => {
+							const value = draft.libraryMappings[role.id];
+							const choices = editor.snapshot.libraries.filter((library) => library.isActive)
+								.map((library) => ({ value: library.id, label: library.name }));
+							if (value && !choices.some((library) => library.value === value))
+								choices.push({ value, label: editor.snapshot.libraries.find((library) => library.id === value)?.name ?? value });
+							return <SettingRow key={role.id} label={role.name}>
+								<Select<string> label={role.name + " library"} fullWidth value={value || none}
+								options={[{ value: none, label: "Remove mapping" }, ...choices]}
+								onChange={(next) => updateDraft((previous) => {
+									const mappings = { ...previous.libraryMappings };
+									if (next === none) delete mappings[role.id]; else mappings[role.id] = next;
+									return { ...previous, libraryMappings: mappings };
+								})} />
+							</SettingRow>;
+						})}
+						{Object.keys(draft.libraryMappings).filter((id) => !editor.snapshot.roles.some((role) => role.id === id)).map((id) =>
+							<div key={id}><Button text={`Remove unavailable role ${id}`} size="sm" variant="secondary"
+								onClick={() => updateDraft((previous) => {
+									const mappings = { ...previous.libraryMappings };
+									delete mappings[id];
+									return { ...previous, libraryMappings: mappings };
+								})} /></div>)}
+						{editor.snapshot.roles.some((role) => !(role.id in draft.libraryMappings)) &&
+							<SettingRow label="Add a mapping" description="Pick a Discord role, then choose its library.">
+							<Combobox aria-label="Add a library role mapping" placeholder="Search roles" value="" disabled={busy}
+								options={editor.snapshot.roles.filter((role) => !(role.id in draft.libraryMappings))
+									.map((role) => ({ value: role.id, label: role.name }))}
+								onChange={(role) => { if (typeof role === "string" && role) updateDraft((previous) => ({ ...previous, libraryMappings: { ...previous.libraryMappings, [role]: "" } })); }} />
+							</SettingRow>}
+					</div>
+				</details>}
+			</section>
+			<section className="server-setting-group" aria-labelledby="server-test-bots-heading">
+				<Text id="server-test-bots-heading" tag="h3" variant="heading-sm/semibold">Test Bots access</Text>
+				<Text tag="p" variant="text-sm/normal" color="text-secondary">Members need at least one configured Library Developer, Bot Developer, or User role in this server.</Text>
+				{renderRoleField("botDeveloperRoleId")}
+				{renderRoleField("userRoleId")}
+				{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-secondary">Test Bots is off for this server.</Text>}
+			</section>
+			<div><Button text="Review changes" variant="primary" disabled={!dirty || busy || draft.libraryRoleMappingsEnabled
 				&& Object.values(draft.libraryMappings).some((value) => !value)}
 				onClick={() => { setSaveError(""); setConfirm(true); }} /></div>
 			<Modal open={confirm} onClose={() => setConfirm(false)} dismissable={!busy} size="md">
 				<ModalHeader title="Save server settings?" subtitle={guild?.name} />
 				<ModalBody>
-					<Text tag="p" variant="text-sm/normal">{draft.botDeveloperRoleId || draft.userRoleId
-						? "Test Bots will be available only to members with either configured role." : "Test Bots will be unavailable to members of this server."}</Text>
+					<Text tag="p" variant="text-sm/normal">{testBotsEnabled
+						? "Test Bots will be available to members with at least one configured Library Developer, Bot Developer, or User role." : "Test Bots will be unavailable to members of this server."}</Text>
 					<Text tag="p" variant="text-sm/normal">{[draft.libraryDevelopersCanViewUnpublished ? "Library Developers" : null,
 						draft.botDevelopersCanViewUnpublished ? "Bot Developers" : null].filter(Boolean).join(" and ") || "No developer role"}
 						{draft.libraryDevelopersCanViewUnpublished || draft.botDevelopersCanViewUnpublished
 							? " will be able to view unpublished trackers." : " will grant access to unpublished trackers."}</Text>
+					{editor.snapshot.libraryRoleMappingsEnabled && !draft.libraryRoleMappingsEnabled && <Text tag="p" variant="text-sm/normal">Library role mappings will stop granting edit access. The mappings will be kept.</Text>}
 					{saveError && <Text tag="p" variant="text-sm/normal" color="text-feedback-critical" role="alert">{saveError}</Text>}
 				</ModalBody>
 				<ModalActionBar actions={[
