@@ -667,7 +667,7 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 			<header className="admin-page-header">
 				<Heading level={1} id="admin-page-heading">Administration</Heading>
 				<Text variant="text-md/normal" color="text-subtle" tag="p">
-					Manage settings and access for this Activity.
+					Manage settings and access
 				</Text>
 			</header>
 			<details className="tracker-media-details admin-access-section">
