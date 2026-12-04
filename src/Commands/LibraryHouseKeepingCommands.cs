@@ -302,26 +302,42 @@ public class LibraryHouseKeepingCommands : ApplicationCommandsModule
 			return;
 		}
 
-		DiscordInvite invite;
+		DiscordInvite? invite;
+		try
+		{
+			// A user-locked invite may reject the public lookup even when the bot can manage it.
+			invite = (await guild.GetInvitesAsync()).FirstOrDefault(candidate => candidate.Code.Equals(code, StringComparison.Ordinal));
+		}
+		catch (UnauthorizedException)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Discord denied access to this server’s invite list. No changes were made.", DiscordColor.Red));
+			return;
+		}
+		catch (NotFoundException)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Discord could not find this server’s invite list. No changes were made.", DiscordColor.Red));
+			return;
+		}
+
+		if (invite is null)
+		{
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("That invite was not found in this server. Check the code and server. No changes were made.", DiscordColor.Red));
+			return;
+		}
+
 		HashSet<ulong> current;
 		try
 		{
-			invite = await ctx.Client.GetInviteByCodeAsync(code);
-			if (invite.Guild?.Id != guild.Id)
-			{
-				await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("That invite does not belong to this server. No changes were made.", DiscordColor.Red));
-				return;
-			}
 			current = [.. await invite.GetTargetUsersAsync()];
 		}
 		catch (NotFoundException)
 		{
-			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Discord could not find the invite or its target-user list. No changes were made.", DiscordColor.Red));
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Discord could not find the invite’s target-user list. No changes were made.", DiscordColor.Red));
 			return;
 		}
 		catch (UnauthorizedException)
 		{
-			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("The bot could not access the invite's target-user list. Check its permissions. No changes were made.", DiscordColor.Red));
+			await interaction.EditOriginalResponseAsync(InviteTargetUpdate.Response("Discord denied access to the invite’s target-user list. No changes were made.", DiscordColor.Red));
 			return;
 		}
 
