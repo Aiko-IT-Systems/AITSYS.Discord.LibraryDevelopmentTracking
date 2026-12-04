@@ -1624,6 +1624,22 @@ button {
 	overflow-wrap: anywhere;
 }
 
+.test-bot-list-tools,
+.test-bot-counts {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.test-bot-list-tools {
+	justify-content: space-between;
+}
+
+.test-bot-counts {
+	color: var(--text-secondary);
+}
+
 .test-bot-list {
 	max-height: clamp(240px, 52dvh, 640px);
 	align-content: start;

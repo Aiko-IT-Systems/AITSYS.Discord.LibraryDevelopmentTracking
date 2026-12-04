@@ -223,13 +223,15 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 		return member ? memberName(member) : id;
 	};
 	const term = query.trim().toLowerCase();
-	const visibleBots = snapshot?.bots.filter((bot) => (showRetired === !!bot.retiredAt)
-		&& [botDisplayName(bot.botId), bot.botId, ...bot.maintainerIds, bot.purpose ?? "", libraryName(bot.libraryId),
+	const serverBots = useMemo(() => snapshot?.bots.filter((bot) => showRetired === !!bot.retiredAt) ?? [], [snapshot, showRetired]);
+	const missingMaintainers = serverBots.filter((bot) => bot.maintainerIds.length === 0).length;
+	const visibleBots = serverBots.filter((bot) =>
+		[botDisplayName(bot.botId), bot.botId, ...bot.maintainerIds, bot.purpose ?? "", libraryName(bot.libraryId),
 			...[bot.botId, ...bot.maintainerIds].flatMap((id) => {
 				const person = profiles.get(id);
 				return person ? [person.username, memberName(person)] : [];
 			})].some((value) => value.toLowerCase().includes(term)))
-		.sort((left, right) => Number(!!left.retiredAt) - Number(!!right.retiredAt) || botDisplayName(left.botId).localeCompare(botDisplayName(right.botId))) ?? [];
+		.sort((left, right) => Number(!!left.retiredAt) - Number(!!right.retiredAt) || botDisplayName(left.botId).localeCompare(botDisplayName(right.botId)));
 
 	const installerHints = new Map(snapshot?.recentInstallerHints?.map((hint) => [hint.botId, hint]));
 	const suggestions = (snapshot?.suggestions ?? []).filter((hint) => !snapshot?.bots.some((bot) => bot.botId === hint.botId)
@@ -336,7 +338,16 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								</div>
 							</details>
 						)}
-						<Switch label="Show retired bots" checked={showRetired} onChange={(value) => { setShowRetired(value); setExpandedBot(null); }} />
+						<div className="test-bot-list-tools">
+							<div className="test-bot-counts" role="status">
+								<Text variant="text-sm/semibold" tag="span">
+									{serverBots.length} {showRetired ? "retired" : "active"} {serverBots.length === 1 ? "bot" : "bots"}
+								</Text>
+								<span aria-hidden="true">·</span>
+								<Text variant="text-sm/normal" color="text-secondary" tag="span">{missingMaintainers} without a maintainer</Text>
+							</div>
+							<Switch label="Show retired bots" checked={showRetired} onChange={(value) => { setShowRetired(value); setExpandedBot(null); }} />
+						</div>
 						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : showRetired ? "No retired bots listed here." : "No active bots listed here."}</Text>}
 						<div key={guildId + ":" + showRetired} className="test-bot-list" role="region" aria-label="Test bot results" tabIndex={0}>
 							{visibleBots.map((bot) => {
