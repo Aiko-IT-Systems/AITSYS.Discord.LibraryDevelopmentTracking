@@ -14,7 +14,7 @@ using Newtonsoft.Json;
 
 internal static class BotJoinDiscoverySmoke
 {
-	internal static async Task VerifyAsync(TrackerDbContext database, CancellationToken token)
+	internal static async Task VerifyAsync(TrackerDbContext database, DbContextOptions<TrackerDbContext> options, CancellationToken token)
 	{
 		var discovery = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinDiscovery", true)!;
 		var read = discovery.GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -76,6 +76,72 @@ internal static class BotJoinDiscoverySmoke
 		var updated = await registry.MutateAsync(new("401", "407", [], "Keep unassigned", null, imported[0].Revision, "save"), "404", token);
 		Expect(updated.Purpose == "Keep unassigned" && updated.MaintainerIds.Length is 0, "an imported bot can be edited without assigning an owner");
 		Console.WriteLine("Passed: bulk import preview, replay safety, cross-server protection, audit and blank maintainers.");
+		await VerifyOwnerAssignmentAsync(join, Write, options, token);
+	}
+
+	private static async Task VerifyOwnerAssignmentAsync(TestBotJoinEvidence join, Func<TestBotJoinEvidence[], Task<int>> write,
+		DbContextOptions<TrackerDbContext> options, CancellationToken token)
+	{
+		var handlers = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinInteractions", true)!;
+		var build = handlers.GetMethod("BuildAnnouncement", BindingFlags.Static | BindingFlags.NonPublic)!;
+		var notice = (DiscordMessageBuilder)build.Invoke(null, [join, 1446400000000000000UL, 555UL])!;
+		var components = (IEnumerable<DiscordComponent>)typeof(DiscordMessageBuilder).GetProperty("Components",
+			BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(notice)!;
+		var card = (DiscordContainerComponent)components.Single();
+		var text = card.Components.OfType<DiscordTextDisplayComponent>().Single().Content;
+		var action = card.Components.OfType<DiscordActionRowComponent>().Single().Components.OfType<DiscordButtonComponent>().Single();
+		Expect(text.Contains("Bot: <@402>") && text.Contains("Added by: <@404>")
+			&& text.Contains("/401/555/1446400000000000000") && action.Label == "Assign owner"
+			&& action.CustomId == "test-bot-owner:402:1446400000000000000" && notice.EnforceNonce,
+			"the Discord card binds the action to the original join and shows separate installer info");
+
+		var assign = typeof(TestBotRegistryService).GetMethod("AssignJoinOwnerAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+		var allowed = new[] { "401", "498" };
+		async Task<int> Assign(string guild, string bot, DateTimeOffset when, ulong actor, ulong owner, bool admin = false, bool self = true)
+		{
+			await using var context = new TrackerDbContext(options);
+			try
+			{
+				await (Task)assign.Invoke(new TestBotRegistryService(context), [guild, bot, when, actor, owner, admin, self, allowed, token])!;
+				return 200;
+			}
+			catch (TestBotRegistryException ex)
+			{
+				return ex.StatusCode;
+			}
+		}
+
+		await write([
+			new() { GuildId = "401", BotId = "410", InstallerId = "404", JoinedAt = join.JoinedAt },
+			new() { GuildId = "401", BotId = "412", InstallerId = "404", JoinedAt = join.JoinedAt },
+			new() { GuildId = "401", BotId = "413", InstallerId = "404", JoinedAt = join.JoinedAt.AddSeconds(1) }
+		]);
+		Expect(await Assign("499", "410", join.JoinedAt, 404, 404, admin: true) == 403
+			&& await Assign("401", "410", join.JoinedAt, 405, 405) == 403
+			&& await Assign("401", "410", join.JoinedAt, 404, 405) == 403
+			&& await Assign("401", "410", join.JoinedAt, 404, 404, self: false) == 403,
+			"other users, assigning someone else, and self-assignment in the primary guild are denied");
+		Expect(await Assign("401", "402", join.JoinedAt, 404, 404, admin: true) == 409
+			&& await Assign("401", "413", join.JoinedAt, 404, 404, admin: true) == 409,
+			"retired bots and stale join notices are rejected");
+		Expect(await Assign("401", "410", join.JoinedAt, 404, 404) == 200
+			&& await Assign("401", "410", join.JoinedAt, 405, 405, admin: true) == 409,
+			"an eligible installer can claim a new bot without risking overwrite");
+		var racing = await Task.WhenAll(Assign("401", "412", join.JoinedAt, 404, 404),
+			Assign("401", "412", join.JoinedAt, 405, 405, admin: true));
+		Expect(racing.Order().SequenceEqual([200, 409]), "exactly one concurrent assignment wins");
+		Expect(await Assign("401", "407", join.JoinedAt, 405, 409, admin: true, self: false) == 200,
+			"an admin can choose a different owner for a previously imported bot");
+
+		await using var verify = new TrackerDbContext(options);
+		var assigned = await verify.Set<TestBotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
+			.SingleAsync(row => row.GuildId == "401" && row.BotId == "407", token);
+		var audit = await verify.Set<TestBotRegistryAuditEntry>().AsNoTracking()
+			.Where(row => row.GuildId == "401" && row.Action == "assign-owner").ToArrayAsync(token);
+		Expect(assigned.Purpose == "Keep unassigned" && assigned.MaintainerIds.SequenceEqual(["409"])
+			&& assigned.Observation is not null && audit.Length == 3 && audit.Any(row => row.BotId == "407" && row.ActorId == "405"),
+			"existing metadata survives and only successful assignments are audited");
+		Console.WriteLine("Passed: Discord join card, owner permission checks, stale joins, race safety and durable assignments.");
 	}
 
 	private static void Expect(bool condition, string detail)

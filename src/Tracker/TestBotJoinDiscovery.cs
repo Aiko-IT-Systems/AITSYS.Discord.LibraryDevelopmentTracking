@@ -46,6 +46,11 @@ internal static class TestBotJoinDiscovery
 			}
 			: null;
 
+	internal static Task<TestBotJoinEvidence?> FindAsync(TrackerDbContext database, string guildId, string botId,
+		DateTimeOffset joinedAt, CancellationToken token)
+		=> database.Set<TestBotJoinEvidence>().AsNoTracking().SingleOrDefaultAsync(join =>
+			join.GuildId == guildId && join.BotId == botId && join.JoinedAt == joinedAt.ToUniversalTime(), token);
+
 	internal static Task<int> StoreAsync(TrackerDbContext database, string guildId, IReadOnlyCollection<TestBotJoinEvidence> evidence,
 		CancellationToken token)
 	{

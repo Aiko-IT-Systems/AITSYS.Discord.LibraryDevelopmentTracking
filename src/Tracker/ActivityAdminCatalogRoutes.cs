@@ -511,25 +511,6 @@ internal static class ActivityAdminCatalogRoutes
 		}
 	}
 
-	internal static async Task RecordBotJoinAsync(DiscordGuild? guild, DiscordMessage message, IReadOnlySet<ulong> allowedGuilds,
-		IServiceScopeFactory? scopeFactory, ILogger logger, CancellationToken token)
-	{
-		if (scopeFactory is null || guild is null || !allowedGuilds.Contains(guild.Id)
-			|| TestBotJoinDiscovery.Read(guild.Id, message) is not { } join)
-			return;
-
-		try
-		{
-			await using var scope = scopeFactory.CreateAsyncScope();
-			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
-			await TestBotJoinDiscovery.StoreAsync(db, join.GuildId, [join], token);
-		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
-		{
-			logger.LogWarning(ex, "Could not record a test-bot join in guild {GuildId}.", guild.Id);
-		}
-	}
-
 	private static bool TryGetAllowedGuild(string? value, IReadOnlySet<ulong> allowed, out ulong guildId)
 		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out guildId)
 			&& value == guildId.ToString(CultureInfo.InvariantCulture) && allowed.Contains(guildId);

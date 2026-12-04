@@ -84,6 +84,8 @@ public sealed class TestBotRegistryException(int statusCode, string message) : E
 
 public sealed class TestBotRegistryService(TrackerDbContext database)
 {
+	private const long RosterAssignmentLock = 6983950242685933741L;
+
 	public async Task<IReadOnlyList<TestBotRegistryRow>> ListAsync(string guildId, CancellationToken cancellationToken,
 		string[]? visibleBotIds = null, string[]? configuredGuildIds = null)
 	{
@@ -184,6 +186,67 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			entry.UpdatedAt, entry.RetiredAt, entry.Observation?.LastSeenAt, entry.Revision, entry.GuildId);
 	}
 
+	internal async Task AssignJoinOwnerAsync(string guildId, string botId, DateTimeOffset joinedAt, ulong actor, ulong owner,
+		bool administrator, bool allowSelfAssignment, string[] allowedGuildIds, CancellationToken token)
+	{
+		if (!allowedGuildIds.Contains(guildId, StringComparer.Ordinal))
+			throw new TestBotRegistryException(403, "That server is not configured for the test-bot registry.");
+
+		await using var transaction = await database.Database.BeginTransactionAsync(token);
+		await database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
+
+		// Hold the evidence row so a newer join cannot supersede it between validation and saving.
+		var joins = await database.Set<TestBotJoinEvidence>().FromSql($"""
+			SELECT * FROM "TestBotJoinEvidence"
+			WHERE "GuildId" = {guildId} AND "BotId" = {botId}
+			FOR UPDATE
+			""").AsNoTracking().ToListAsync(token);
+		if (joins.SingleOrDefault() is not { } join || join.JoinedAt != joinedAt)
+			throw new TestBotRegistryException(409, "This is no longer the latest join notice for that bot.");
+		if (!TestBotJoinInteractions.CanAssign(administrator, allowSelfAssignment, actor,
+			ulong.Parse(join.InstallerId, CultureInfo.InvariantCulture), owner))
+			throw new TestBotRegistryException(403, "Only a server admin or the eligible installer can assign an owner here.");
+
+		var bots = database.Set<TestBotRegistryEntry>();
+		var entry = await bots.SingleOrDefaultAsync(row => row.GuildId == guildId && row.BotId == botId, token);
+		if (entry is null)
+		{
+			if (await bots.AnyAsync(row => row.BotId == botId && allowedGuildIds.Contains(row.GuildId), token))
+				throw new TestBotRegistryException(409, "This bot already has a registration in another server. Manage it there.");
+			entry = new() { GuildId = guildId, BotId = botId, MaintainerIds = [] };
+			database.Add(entry);
+		}
+		else if (entry.RetiredAt is not null || entry.MaintainerIds.Length is not 0)
+			throw new TestBotRegistryException(409, "This bot is retired or already has an owner. Manage it in the registry.");
+
+		var now = DateTimeOffset.UtcNow;
+		entry.MaintainerIds = [TestBotJoinDiscovery.FormatId(owner)];
+		entry.UpdatedAt = now;
+		database.Add(new TestBotRegistryAuditEntry
+		{
+			GuildId = guildId,
+			BotId = botId,
+			ActorId = TestBotJoinDiscovery.FormatId(actor),
+			Action = "assign-owner",
+			OccurredAt = now
+		});
+
+		try
+		{
+			await database.SaveChangesAsync(token);
+			await this.RecordObservedAsync(guildId, [botId], token);
+			await transaction.CommitAsync(token);
+		}
+		catch (DbUpdateConcurrencyException)
+		{
+			throw new TestBotRegistryException(409, "This bot changed during assignment. Check the registry before trying again.");
+		}
+		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+		{
+			throw new TestBotRegistryException(409, "This bot was registered while you were assigning an owner. Check the registry.");
+		}
+	}
+
 	internal Task<string[]> ReadRegisteredBotIdsAsync(string[] botIds, string[] guildIds, CancellationToken token)
 		=> database.Set<TestBotRegistryEntry>().AsNoTracking()
 			.Where(entry => botIds.Contains(entry.BotId) && guildIds.Contains(entry.GuildId))
@@ -198,7 +261,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		var now = DateTimeOffset.UtcNow;
 		await using var transaction = await database.Database.BeginTransactionAsync(token);
 		// Serialize roster imports across replicas and servers. Manual registration still uses the per-server unique key.
-		await database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({6983950242685933741L})", token);
+		await database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
 		var added = await database.Database.ExecuteSqlAsync($"""
 			WITH added AS (
 				INSERT INTO "TestBotRegistry" ("GuildId", "BotId", "MaintainerIds", "UpdatedAt")
