@@ -321,20 +321,18 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 										const url = repositoryLink(library.repositoryUrl);
 										const LanguageIcon = getLanguageIcon(library.language);
 										return (
-											<Card key={library.id} padding={16} className="library-management-row">
-												<div className="system-health-card-title">
+											<Card key={library.id} padding={12} className="library-management-row">
+												<div className="library-management-identity">
 													<div className="library-cell library-management-name">
 														<span role="img" aria-label={library.language} title={library.language}>
 															<LanguageIcon size={20} className="library-language-icon" />
 														</span>
 														<Text variant="text-md/semibold" tag="strong">{library.name}</Text>
 													</div>
-													<Chip text={library.isActive ? "Active" : "Archived"} variant={library.isActive ? "blurpleDark" : "grayDark"} />
+													<Text variant="text-sm/normal" color="text-subtle" tag="p"><TrackerCount library={library} /></Text>
 												</div>
-												<Text variant="text-sm/normal" color="text-subtle" tag="p">
-													<TrackerCount library={library} />
-												</Text>
 												<div className="library-management-actions">
+													<Chip text={library.isActive ? "Active" : "Archived"} variant={library.isActive ? "blurpleDark" : "grayDark"} />
 													{url && <ActionTooltipButton type="button" size="sm" variant="secondary" icon={GitHubIcon} tooltip="Open repository"
 														aria-label={"Open repository for " + library.name}
 														onClick={() => void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open repository"))} />}

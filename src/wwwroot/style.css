@@ -1528,7 +1528,6 @@ button {
 	margin-bottom: 0;
 }
 
-.library-management-row,
 .library-management-form>form,
 .library-management-detail,
 .test-bot-list,
@@ -1536,6 +1535,26 @@ button {
 	display: grid;
 	min-width: 0;
 	gap: 12px;
+}
+
+.library-management-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	min-width: 0;
+	gap: 8px 16px;
+}
+
+.library-management-identity {
+	flex: 1 1 160px;
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+}
+
+.library-management-row > .library-management-actions {
+	margin-inline-start: auto;
 }
 
 .library-management-row p,
