@@ -1077,59 +1077,10 @@ button {
 	}
 }
 
-.activity-notices {
-	position: fixed;
-	z-index: 25;
-	inset-inline-end: 16px;
-	inset-block-end: max(16px, env(safe-area-inset-bottom));
-	display: grid;
-	gap: 8px;
-	width: min(390px, calc(100vw - 32px));
-	pointer-events: none;
-}
-
-.activity-notice {
-	display: flex;
-	justify-content: space-between;
-	align-items: start;
-	gap: 12px;
-	box-shadow: 0 4px 16px rgb(0 0 0 / 28%);
-	pointer-events: auto;
-}
-
-.mana-card.activity-notice[data-notice-type] {
-	--activity-notice-accent: var(--text-positive, #57f287);
-	border: 1px solid var(--activity-notice-accent);
-	border-inline-start-width: 4px;
-	background: var(--background-base-lower, #1a1b1e);
-	color: var(--text-default, #dbdee1);
-}
-
-.mana-card.activity-notice[data-notice-type="danger"] {
-	--activity-notice-accent: var(--text-danger, #a10f13);
-}
-
-
 .activity-dialog-error {
 	margin: 12px 0 0;
 	color: var(--text-feedback-critical, var(--text-danger, #a10f13));
 	overflow-wrap: anywhere;
-}
-
-.activity-notice > div {
-	min-width: 0;
-	overflow-wrap: anywhere;
-	display: grid;
-	gap: 3px;
-}
-
-.activity-notice button {
-	align-self: start;
-	border: 0;
-	background: transparent;
-	color: inherit;
-	font-size: 20px;
-	cursor: pointer;
 }
 
 .auth-card {

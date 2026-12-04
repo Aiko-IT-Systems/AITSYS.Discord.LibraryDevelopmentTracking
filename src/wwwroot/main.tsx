@@ -20,7 +20,6 @@ import {
 	Chip,
 	ButtonGroup,
 	Button,
-	XIcon,
 } from "@discord/mana";
 import {
 	ArcElement,
@@ -99,34 +98,22 @@ Chart.register(
 	ChartTooltip,
 );
 
-function ActivityNotice({
-	type,
-	title,
-	message,
-	onDismiss,
-}: {
-	type: "danger" | "success";
+function ActivityFeedbackDialog({ title, message, isError, onAcknowledge }: {
 	title: string;
 	message?: string;
-	onDismiss: () => void;
+	isError: boolean;
+	onAcknowledge: () => void;
 }) {
-	const dismissLabel = type === "danger" ? "Dismiss error" : "Dismiss notification";
-
 	return (
-		<Card type="custom" padding={12} className="activity-notice" data-notice-type={type}>
-			<div role={type === "danger" ? "alert" : "status"}>
-				<Text variant="text-md/semibold" tag="strong">{title}</Text>
-				{message && <Text variant="text-sm/normal" tag="span">{message}</Text>}
-			</div>
-			<IconButton
-				variant="icon-only"
-				size="sm"
-				aria-label={dismissLabel}
-				title={dismissLabel}
-				onClick={onDismiss}
-				icon={XIcon}
-			/>
-		</Card>
+		<Modal open={!!title} onClose={onAcknowledge} dismissable={false} role={isError ? "alertdialog" : "dialog"} size="sm">
+			<ModalHeader title={title} />
+			{message && (
+				<ModalBody>
+					<Text variant="text-md/normal" tag="p" selectable style={{ overflowWrap: "anywhere" }}>{message}</Text>
+				</ModalBody>
+			)}
+			<ModalActionBar actions={[{ text: "Okay", variant: "secondary", autoFocus: true, onClick: onAcknowledge }]} />
+		</Modal>
 	);
 }
 
@@ -789,18 +776,12 @@ function App() {
 							</div>
 						</div>
 					</aside>
-					{(error || featureAdmin.adminStatus) && (
-						<div className="activity-notices">
-							{error && <ActivityNotice type="danger" {...error} onDismiss={clearError} />}
-							{featureAdmin.adminStatus && (
-								<ActivityNotice
-									type="success"
-									title={featureAdmin.adminStatus}
-									onDismiss={featureAdmin.clearAdminStatus}
-								/>
-							)}
-						</div>
-					)}
+					<ActivityFeedbackDialog
+						title={error?.title ?? featureAdmin.adminStatus}
+						message={error?.message}
+						isError={!!error}
+						onAcknowledge={error ? clearError : featureAdmin.clearAdminStatus}
+					/>
 					<main className="main-content" ref={mainContentRef}>
 
 						{adminView ? (
