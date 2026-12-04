@@ -1624,6 +1624,25 @@ button {
 	overflow-wrap: anywhere;
 }
 
+.test-bot-approve-action-bar {
+	--control-primary-background-default: var(--control-connected-background-default);
+	--control-primary-background-hover: var(--control-connected-background-hover);
+	--control-primary-background-active: var(--control-connected-background-active);
+	--control-primary-border-default: var(--control-connected-border-default);
+	--control-primary-border-hover: var(--control-connected-border-hover);
+	--control-primary-border-active: var(--control-connected-border-active);
+	--control-primary-text-default: var(--control-connected-text-default);
+	--control-primary-text-hover: var(--control-connected-text-hover);
+	--control-primary-text-active: var(--control-connected-text-active);
+	--control-primary-icon-default: var(--control-connected-icon-default);
+	--control-primary-icon-hover: var(--control-connected-icon-hover);
+	--control-primary-icon-active: var(--control-connected-icon-active);
+}
+
+.test-bot-request-note {
+	overflow-wrap: anywhere;
+}
+
 .test-bot-list-tools,
 .test-bot-counts {
 	display: flex;

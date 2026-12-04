@@ -7,10 +7,12 @@ import type { ViewerIdentity } from "./session";
 import { ViewerAvatar } from "./viewer-avatar";
 
 export function ActivityNavigation({
-	adminView, canManageTrackers, selectActivityView, trackers, selectedId, loadingTrackers, selectTracker,
+	adminView, testBotView, canUseTestBots, canManageTrackers, selectActivityView, trackers, selectedId, loadingTrackers, selectTracker,
 	inboxOpen, setInboxOpen, localPendingPreview, pendingWorkByFeature, refreshing, loadTrackers, viewer, showError,
 }: {
 	adminView: boolean;
+	testBotView: boolean;
+	canUseTestBots: boolean;
 	canManageTrackers: boolean;
 	selectActivityView: (view: string | number) => void;
 	trackers: TrackerListItem[];
@@ -44,23 +46,24 @@ export function ActivityNavigation({
 			className="sidebar sticky-navigation"
 			aria-label="Activity navigation"
 		>
-			<div className="navigation-primary" data-tracker-view={!adminView}>
+			<div className="navigation-primary" data-tracker-view={!adminView && !testBotView}>
 				<header className="sidebar-header">
 					<AppBrandingIcon className="small" />
-					{canManageTrackers && (
+					{(canManageTrackers || canUseTestBots) && (
 						<TabBar
 							type="top-pill"
-							selectedItem={adminView ? "admin" : "trackers"}
+							selectedItem={adminView ? "admin" : testBotView ? "test-bots" : "trackers"}
 							onItemSelect={selectActivityView}
 							aria-label="Activity view"
 							className="activity-view-tabs"
 						>
 							<TabBar.Item id="trackers">Trackers</TabBar.Item>
-							<TabBar.Item id="admin">Admin</TabBar.Item>
+							{canUseTestBots && <TabBar.Item id="test-bots">Test Bots</TabBar.Item>}
+							{canManageTrackers && <TabBar.Item id="admin">Admin</TabBar.Item>}
 						</TabBar>
 					)}
 				</header>
-				{!adminView && (
+				{!adminView && !testBotView && (
 					<Combobox
 						options={trackerOptions}
 						value={selectedId ?? ""}
@@ -78,7 +81,7 @@ export function ActivityNavigation({
 					/>
 				)}
 				<div className="sidebar-tools">
-					{!adminView && (
+					{!adminView && !testBotView && (
 						<>
 							<div className="inbox-action">
 								<Menu

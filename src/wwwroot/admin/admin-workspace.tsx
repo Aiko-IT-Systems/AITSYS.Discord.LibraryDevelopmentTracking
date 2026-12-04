@@ -1,4 +1,5 @@
 import { TabBar } from "@discord/mana";
+import { TestBotRequestQueue } from "../activity/test-bot-self-service";
 import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-types";
 import { GitHubSyncPanel } from "./github-sync";
 import { LibraryManagementPanel } from "./library-management";
@@ -53,6 +54,7 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 						void loadTrackers(true);
 					}}
 				/>
+				<TestBotRequestQueue fetchActivityJson={fetchActivityJson} onError={showError} />
 				<TestBotRegistryPanel
 					fetchActivityJson={fetchActivityJson}
 					onError={showError}
