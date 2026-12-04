@@ -380,7 +380,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 						<div className="library-management-actions">
 							{renderEditButton(selected)}
 							{renderLifecycleActions(selected)}
-							<Button type="button" size="sm" variant="secondary" text="Back to libraries" disabled={pending} onClick={() => setMode("list")} />
+							<Button type="button" size="sm" variant="primary" text="Back to libraries" disabled={pending} onClick={() => setMode("list")} />
 						</div>
 					</Card>
 				)}
