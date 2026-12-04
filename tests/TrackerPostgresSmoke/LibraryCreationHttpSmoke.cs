@@ -32,7 +32,15 @@ internal static class LibraryCreationHttpSmoke
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseUrls("http://127.0.0.1:0");
 		builder.Logging.ClearProviders();
-		var config = new Config { DiscordConfig = new() { AllowLocalDev = true, LibraryRoleMapping = new() { [123456789012345681] = "Library lifecycle fixture" } } };
+		var config = new Config
+		{
+			DiscordConfig = new()
+			{
+				AllowLocalDev = true, DiscordGuild = 123456789012345678, DiscordGuilds = [123456789012345679],
+				GuildNames = new() { [123456789012345678] = "Fixture Test Server" },
+				LibraryRoleMapping = new() { [123456789012345681] = "Library lifecycle fixture" }
+			}
+		};
 		using var discord = new DiscordClient(new DiscordConfiguration
 		{
 			Token = "tracker-smoke",
@@ -43,6 +51,7 @@ internal static class LibraryCreationHttpSmoke
 		builder.Services.AddSingleton(config);
 		builder.Services.AddSingleton(new GitHubClient(new ProductHeaderValue("tracker-smoke")));
 		builder.Services.AddSingleton<GitHubPullRequestClient>();
+		builder.Services.AddMemoryCache();
 		builder.Services.AddDistributedMemoryCache();
 		builder.Services.AddSingleton<TrackerReadCache>();
 		builder.Services.AddSingleton<TrackerUpdates>();
@@ -71,6 +80,13 @@ internal static class LibraryCreationHttpSmoke
 
 		await app.StartAsync(cancellationToken);
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+		var registry = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots", cancellationToken);
+		var guilds = registry.GetProperty("guilds");
+		if (guilds[0].GetProperty("name").GetString() != "Fixture Test Server"
+			|| guilds[0].GetProperty("id").GetString() != "123456789012345678"
+			|| guilds[1].GetProperty("name").GetString() != "Server 2")
+			throw new InvalidOperationException("The design registry must preserve guild IDs but label servers by name.");
+		Console.WriteLine("Passed: configured guild labels and neutral fallback in the offline test-bot registry.");
 		var replies = await Task.WhenAll(
 			AddAsync(client, "Concurrent A", "SmokeConcurrent", cancellationToken),
 			AddAsync(client, "Concurrent B", "smokeconcurrent", cancellationToken));

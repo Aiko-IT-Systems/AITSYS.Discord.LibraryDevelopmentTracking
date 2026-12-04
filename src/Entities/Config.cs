@@ -64,6 +64,9 @@ public class DiscordConfig
 	[JsonProperty("discord_guilds")]
 	public List<ulong> DiscordGuilds { get; set; }
 
+	[JsonProperty("guild_names")]
+	public Dictionary<ulong, string> GuildNames { get; set; } = [];
+
 	[JsonProperty("library_developer_role_id")]
 	public ulong LibraryDeveloperRoleId { get; set; }
 

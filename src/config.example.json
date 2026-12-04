@@ -5,6 +5,10 @@
 		"discord_guilds": [
 			"ADDITIONAL_ALPHA_SERVER_ID"
 		],
+		"guild_names": {
+			"ALPHA_SERVER_ID": "Alpha Server",
+			"ADDITIONAL_ALPHA_SERVER_ID": "Additional Alpha Server"
+		},
 		"guild_apps_mapping": {
 			"GUILD_ID": "ROLE_ID_FOR_APPS"
 		},

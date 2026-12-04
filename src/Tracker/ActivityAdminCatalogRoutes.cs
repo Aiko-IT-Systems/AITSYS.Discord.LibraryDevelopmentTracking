@@ -8,11 +8,13 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
+using DisCatSharp.Exceptions;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +24,39 @@ internal static class ActivityAdminCatalogRoutes
 {
 	internal static IReadOnlySet<ulong> GetRegistryGuilds(DiscordConfig config)
 		=> (config.DiscordGuilds ?? []).Prepend(config.DiscordGuild).Where(id => id is not 0).ToHashSet();
+
+	private static async Task<string> ResolveRegistryGuildNameAsync(DiscordClient discord, DiscordConfig config, IMemoryCache cache,
+		ulong id, int position, bool designPreview, CancellationToken token)
+	{
+		if (!designPreview && discord.Guilds.TryGetValue(id, out var guild) && !string.IsNullOrWhiteSpace(guild.Name))
+			return guild.Name;
+
+		var configured = config.GuildNames?.GetValueOrDefault(id)?.Trim();
+		var fallback = string.IsNullOrEmpty(configured) ? $"Server {position}" : configured;
+		if (designPreview)
+			return fallback;
+
+		var cacheKey = ("registry-guild-name", id);
+		if (cache.TryGetValue(cacheKey, out string? cached))
+			return cached ?? fallback;
+
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+		timeout.CancelAfter(TimeSpan.FromSeconds(3));
+		try
+		{
+			var name = (await discord.GetGuildAsync(id, cancellationToken: timeout.Token)).Name;
+			if (!string.IsNullOrWhiteSpace(name))
+				return cache.Set(cacheKey, name, TimeSpan.FromMinutes(5));
+		}
+		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException
+			|| ex is OperationCanceledException && !token.IsCancellationRequested)
+		{
+			// The registry remains available if Discord cannot supply a name.
+		}
+
+		cache.Set<string?>(cacheKey, null, TimeSpan.FromSeconds(30));
+		return fallback;
+	}
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize)
@@ -181,7 +216,7 @@ internal static class ActivityAdminCatalogRoutes
 		}
 
 		app.MapGet("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			TestBotRegistryService registry, string? guildId, CancellationToken token) =>
+			TestBotRegistryService registry, IMemoryCache cache, string? guildId, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -190,11 +225,11 @@ internal static class ActivityAdminCatalogRoutes
 				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
 
 			context.Response.Headers.CacheControl = "no-store";
-			var guilds = guildIds.Order().Select(id => new
+			var guilds = await Task.WhenAll(guildIds.Order().Select(async (id, index) => new
 			{
 				id = id.ToString(CultureInfo.InvariantCulture),
-				name = !designPreview && discord.Guilds.TryGetValue(id, out var guild) ? guild.Name : $"Guild {id}"
-			}).ToArray();
+				name = await ResolveRegistryGuildNameAsync(discord, config, cache, id, index + 1, designPreview, token)
+			}));
 			var libraries = await db.Libraries.AsNoTracking().Where(item => item.IsActive).OrderBy(item => item.Name)
 				.Select(item => new { item.Id, item.Name }).ToArrayAsync(token);
 			var bots = guildId is not null ? await registry.ListAsync(guildId, token) : [];
