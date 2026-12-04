@@ -331,16 +331,14 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 
 	return (
 		<section className="admin-tracker-settings" aria-label="Tracker settings">
-			<details className="tracker-media-details admin-access-section">
-				<summary className="tracker-media-summary">
-					<span className="tracker-media-summary-copy">
-						<Text variant="text-md/semibold" tag="span">Tracker access</Text>
+			<section className="admin-content-section" aria-label="Tracker access">
+				<header className="admin-content-section-heading">					<span className="tracker-media-summary-copy">
+						<Text variant="text-md/semibold" tag="h2">Tracker access</Text>
 						<Text variant="text-sm/normal" color="text-subtle" tag="span" aria-live="polite">
 							{publicationLoading ? "Refreshing trackers…" : `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
 						</Text>
 					</span>
-					<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-				</summary>
+				</header>
 				<div className="admin-access-content">
 					<div className="admin-list-tools">
 						<div className="admin-feature-search">
@@ -493,7 +491,7 @@ export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 							)}
 					</div>
 				</div>
-			</details>
+			</section>
 			<Modal open={featureDeleteTarget !== null} onClose={closeFeatureDelete} dismissable={!featureDeleteBusy} role="alertdialog" size="sm">
 				<ModalHeader title="Permanently delete tracker?" subtitle={featureDeleteTarget?.title} />
 				<ModalBody>

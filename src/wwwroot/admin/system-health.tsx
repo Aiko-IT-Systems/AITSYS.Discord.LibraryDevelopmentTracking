@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Card, Chip, IconButton, Text } from "@discord/mana";
 import { RefreshIcon } from "../icons";
 
@@ -48,16 +48,13 @@ export function SystemHealthPanel({ load, onError }: {
 		}
 	}
 
+	const loadInitial = useEffectEvent(refresh);
+	useEffect(() => { void loadInitial(); }, []);
+
 	return (
-		<details className="tracker-media-details admin-access-section"
-			onToggle={(event) => {
-				if (event.currentTarget.open && !snapshot) void refresh();
-			}}
-		>
-			<summary className="tracker-media-summary">
-				<Text variant="text-md/semibold" tag="span">System health</Text>
-				<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-			</summary>
+		<section className="admin-content-section" aria-label="System health">
+			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">System health</Text>
+			</header>
 			<div className="admin-access-content" aria-busy={loading}>
 				<div className="system-health-toolbar">
 					<Text variant="text-sm/normal" color="text-subtle" tag="p" role="status">
@@ -121,7 +118,7 @@ export function SystemHealthPanel({ load, onError }: {
 					</>
 				)}
 			</div>
-		</details>
+		</section>
 	);
 }
 

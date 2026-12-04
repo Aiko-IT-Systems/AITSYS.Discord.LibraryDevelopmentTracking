@@ -58,7 +58,7 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 				/>
 		},
 		{ id: "admin-bots", label: "Test Bots", content: <>
-				<TestBotRequestQueue active={selected === "admin-bots"} openRequestVersion={openRequestsVersion} onReviewed={onRequestsChanged} fetchActivityJson={fetchActivityJson} onError={showError} />
+				<TestBotRequestQueue active={selected === "admin-bots"} onReviewed={onRequestsChanged} fetchActivityJson={fetchActivityJson} onError={showError} />
 				<TestBotRegistryPanel
 					fetchActivityJson={fetchActivityJson}
 					onError={showError}
@@ -86,19 +86,21 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 					<Heading level={1} id="admin-page-heading">Administration</Heading>
 					<Text variant="text-md/normal" color="text-subtle" tag="p">Manage settings and access</Text>
 				</header>
-				<TabBar type="top-pill" selectedItem={selected} onItemSelect={(id) => {
-					if (typeof id !== "string" || !sections.some((section) => section.id === id)) return;
-					setSelected(id);
-					setVisited((previous) => previous.has(id) ? previous : new Set([...previous, id]));
-				}} aria-label="Administration sections" className="admin-section-tabs">
-					{sections.map(({ id, label }) => <TabBar.Item key={id} id={id}>{label}</TabBar.Item>)}
-				</TabBar>
-				<div className="admin-sections">
-					{sections.map(({ id, label, content }) => (
-						<TabBar.Panel key={id} id={id} aria-label={label} hidden={selected !== id} className="admin-section-panel">
-							{visited.has(id) ? content : null}
-						</TabBar.Panel>
-					))}
+				<div className="admin-section-surface">
+					<TabBar type="top-pill" selectedItem={selected} onItemSelect={(id) => {
+						if (typeof id !== "string" || !sections.some((section) => section.id === id)) return;
+						setSelected(id);
+						setVisited((previous) => previous.has(id) ? previous : new Set([...previous, id]));
+					}} aria-label="Administration sections" className="admin-section-tabs">
+						{sections.map(({ id, label }) => <TabBar.Item key={id} id={id}>{label}</TabBar.Item>)}
+					</TabBar>
+					<div className="admin-sections">
+						{sections.map(({ id, label, content }) => (
+							<TabBar.Panel key={id} id={id} aria-label={label} hidden={selected !== id} className="admin-section-panel">
+								{visited.has(id) ? content : null}
+							</TabBar.Panel>
+						))}
+					</div>
 				</div>
 			</section>
 		</TabBar.Panel>

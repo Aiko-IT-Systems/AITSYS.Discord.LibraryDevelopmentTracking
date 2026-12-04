@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useEffectEvent, useState, useRef } from "react";
 import { HttpError, describeActivityError } from "../activity/http";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import {
@@ -290,14 +290,13 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 
 	const selected = usage?.library;
 
+	const loadInitial = useEffectEvent(refresh);
+	useEffect(() => { void loadInitial(); }, []);
+
 	return (
-		<details className="tracker-media-details admin-access-section" onToggle={(event) => {
-			if (event.currentTarget.open && !catalog) void refresh();
-		}}>
-			<summary className="tracker-media-summary">
-				<Text variant="text-md/semibold" tag="span">Library Management</Text>
-				<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-			</summary>
+		<section className="admin-content-section" aria-label="Library Management">
+			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">Library Management</Text>
+			</header>
 			<div className="admin-access-content library-management" aria-busy={pending}>
 				{mode === "list" && (
 					<>
@@ -430,6 +429,6 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 					]} />
 				</Modal>
 			</div>
-		</details>
+		</section>
 	);
 }

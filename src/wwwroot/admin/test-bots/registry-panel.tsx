@@ -284,14 +284,13 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 		}
 	};
 
+	const loadInitial = useEffectEvent(load);
+	useEffect(() => { void loadInitial(); }, []);
+
 	return (
-		<details className="tracker-media-details admin-access-section" onToggle={(event) => {
-			if (event.currentTarget.open && !snapshot) void load();
-		}}>
-			<summary className="tracker-media-summary">
-				<Text variant="text-md/semibold" tag="span">Test Bot Registry</Text>
-				<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-			</summary>
+		<section className="admin-content-section" aria-label="Test Bot Registry">
+			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">Test Bot Registry</Text>
+			</header>
 			<div className="admin-access-content test-bot-registry" aria-busy={busy}>
 				<Text variant="text-sm/normal" color="text-secondary">Keep track of test bots, who maintains them, and what they’re testing.</Text>
 				{snapshot && !snapshot.guilds.length && <Text variant="text-sm/normal">No registry servers are configured.</Text>}
@@ -568,6 +567,6 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 					</>
 				)}
 			</div>
-		</details>
+		</section>
 	);
 }

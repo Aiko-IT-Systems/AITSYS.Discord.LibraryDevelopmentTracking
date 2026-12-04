@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Card, Chip, IconButton, SearchBar, Text } from "@discord/mana";
 import { RefreshIcon } from "../icons";
 
@@ -67,14 +67,13 @@ export function GitHubSyncPanel({ load, onError }: {
 		}
 	}
 
+	const loadInitial = useEffectEvent(refresh);
+	useEffect(() => { void loadInitial(); }, []);
+
 	return (
-		<details className="tracker-media-details admin-access-section" onToggle={(event) => {
-			if (event.currentTarget.open && !snapshot) void refresh();
-		}}>
-			<summary className="tracker-media-summary">
-				<Text variant="text-md/semibold" tag="span">GitHub Sync</Text>
-				<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-			</summary>
+		<section className="admin-content-section" aria-label="GitHub Sync">
+			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">GitHub Sync</Text>
+			</header>
 			<div className="admin-access-content github-sync" aria-busy={loading}>
 				{snapshot && (
 					<Card padding={12}>
@@ -151,6 +150,6 @@ export function GitHubSyncPanel({ load, onError }: {
 					</div>
 				)}
 			</div>
-		</details>
+		</section>
 	);
 }

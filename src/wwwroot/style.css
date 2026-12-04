@@ -1197,9 +1197,51 @@ button {
 
 .admin-page {
 	display: grid;
-	width: min(100%, 1120px);
+	width: 100%;
 	gap: 24px;
 	margin-inline: auto;
+}
+
+.admin-section-surface {
+	min-width: 0;
+	border: 1px solid var(--border-subtle);
+	border-radius: 12px;
+	background: var(--background-base-lower);
+}
+
+.admin-section-surface > .admin-section-tabs {
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--border-subtle);
+}
+
+.admin-sections {
+	padding: clamp(12px, 2vw, 24px);
+}
+
+.admin-content-section {
+	min-width: 0;
+}
+
+.admin-content-section + .admin-content-section {
+	padding-top: 16px;
+	border-top: 1px solid var(--border-subtle);
+}
+
+.admin-content-section-heading {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.admin-content-section .admin-access-content {
+	padding-inline: 0;
+}
+
+.admin-content-section .test-bot-list,
+.admin-content-section .github-sync-list {
+	max-height: none;
+	overflow: visible;
 }
 
 .admin-section-tabs {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
 import { Button, Card, Modal, ModalActionBar, ModalBody, ModalHeader, Select, TabBar, Text, TextInput } from "@discord/mana";
 import { openActivityLink } from "./discord-actions";
@@ -167,19 +167,13 @@ function botAuthorizationUrl({ botId, guildId }: BotReference) {
 	return url.href;
 }
 
-export function TestBotRequestQueue({ active = true, openRequestVersion = 0, onReviewed, fetchActivityJson, onError }: {
+export function TestBotRequestQueue({ active = true, onReviewed, fetchActivityJson, onError }: {
 	active?: boolean;
-	openRequestVersion?: number;
 	onReviewed?: () => void;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 }) {
 	const [requests, setRequests] = useState<StaffRequest[] | null>(null);
-	const [queueOpen, setQueueOpen] = useState(false);
-	const queueRef = useRef<HTMLDetailsElement>(null);
-	useEffect(() => {
-		if (openRequestVersion && queueRef.current) queueRef.current.open = true;
-	}, [openRequestVersion]);
 	const requestRefresh = useRef(0);
 	const [review, setReview] = useState<{ request: StaffRequest; decision: "approved" | "declined" } | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -191,7 +185,7 @@ export function TestBotRequestQueue({ active = true, openRequestVersion = 0, onR
 		if (!signal?.aborted && refresh === requestRefresh.current) setRequests(next);
 	}
 
-	useVisibleRefresh(active && queueOpen, async (signal) => {
+	useVisibleRefresh(active, async (signal) => {
 		if (!review && !busy) await load(signal);
 	});
 
@@ -214,11 +208,9 @@ export function TestBotRequestQueue({ active = true, openRequestVersion = 0, onR
 	}
 
 	return (
-		<details ref={queueRef} className="tracker-media-details admin-access-section" onToggle={(event) => setQueueOpen(event.currentTarget.open)}>
-			<summary className="tracker-media-summary">
-				<Text variant="text-md/semibold" tag="span">Test Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
-				<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-			</summary>
+		<section className="admin-content-section" aria-label="Test Bot Requests">
+			<header className="admin-content-section-heading">				<Text variant="text-md/semibold" tag="h2">Test Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
+			</header>
 			<div className="admin-access-content test-bot-registry">
 				{requests === null ? <Text variant="text-sm/normal">Loading requests…</Text> : !requests.length
 					? <Text variant="text-sm/normal">No pending requests.</Text> : requests.map((request) => (
@@ -252,6 +244,6 @@ export function TestBotRequestQueue({ active = true, openRequestVersion = 0, onR
 					{ text: review?.decision === "approved" ? "Approve registration" : "Decline request", variant: review?.decision === "approved" ? "primary" : "critical-primary", disabled: busy, loading: busy, onClick: () => void decide() },
 				]} />
 			</Modal>
-		</details>
+		</section>
 	);
 }
