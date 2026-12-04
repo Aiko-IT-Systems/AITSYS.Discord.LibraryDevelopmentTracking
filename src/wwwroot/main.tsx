@@ -1210,7 +1210,7 @@ function App() {
 														aria-label="Share"
 														tooltip="Share chart"
 														variant="secondary"
-														size="sm"
+														size="md"
 														icon={ShareImageIcon}
 														loading={
 															shareChartBusy ===

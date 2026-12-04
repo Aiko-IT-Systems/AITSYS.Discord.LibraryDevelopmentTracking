@@ -104,7 +104,7 @@ export function GitHubSyncPanel({ load, onError }: {
 							aria-label="Search GitHub Sync by tracker, library or repository" onChange={setSearch} />
 					</div>
 					<IconButton aria-label="Apply search or refresh GitHub Sync" title="Apply search or refresh GitHub Sync"
-						type="submit" size="sm" icon={RefreshIcon} variant="secondary" loading={loading} />
+						type="submit" size="md" icon={RefreshIcon} variant="secondary" loading={loading} />
 				</form>
 				{snapshot && (
 					<div className="github-sync-results">

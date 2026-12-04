@@ -308,9 +308,9 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								<SearchBar query={query} size="md" placeholder="Search bots, maintainers or libraries"
 									aria-label="Search test bots" onChange={setQuery} />
 							</div>
-							<ActionTooltipButton aria-label="Refresh test bots" tooltip="Refresh test bots" variant="secondary" size="sm"
+							<ActionTooltipButton aria-label="Refresh test bots" tooltip="Refresh test bots" variant="secondary" size="md"
 								icon={RefreshIcon} loading={busy} disabled={!!draft || !!confirmation} onClick={() => void load()} />
-							<Button text="Register bot" size="sm" variant={draft || confirmation ? "secondary" : "primary"}
+							<Button text="Register bot" size="md" variant={draft || confirmation ? "secondary" : "primary"}
 								disabled={busy || !guildId || !!draft || !!confirmation} onClick={() => openEditor(emptyDraft)} />
 						</div>
 						<Switch label="Show retired bots" checked={showRetired} onChange={setShowRetired} />

@@ -65,7 +65,7 @@ export function SystemHealthPanel({ load, onError }: {
 							? <>Last checked <time dateTime={snapshot.checkedAt}>{new Date(snapshot.checkedAt).toLocaleTimeString()}</time> on this instance.</>
 							: "No health snapshot yet."}
 					</Text>
-					<IconButton aria-label="Refresh system health" title="Refresh system health" size="sm" icon={RefreshIcon}
+					<IconButton aria-label="Refresh system health" title="Refresh system health" size="md" icon={RefreshIcon}
 						variant="secondary" loading={loading} onClick={() => void refresh()} />
 				</div>
 				{snapshot && (

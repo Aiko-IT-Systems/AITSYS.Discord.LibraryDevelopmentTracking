@@ -192,7 +192,7 @@ export function LibrariesTable({
 						onClear={() => setLibrarySearch("")}
 						placeholder="Search libraries"
 						aria-label="Search libraries"
-						size="sm"
+						size="md"
 					/>
 					<Button
 						ref={librarySortButtonRef}
@@ -204,7 +204,7 @@ export function LibrariesTable({
 						aria-haspopup="dialog"
 						aria-expanded={librarySortMenuOpen}
 						onClick={() => setLibrarySortMenuOpen((open) => !open)}
-						size="sm"
+						size="md"
 					/>
 					<BasePopover
 						targetElementRef={librarySortButtonRef}
@@ -702,7 +702,7 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 						/>
 						<IconButton
 							aria-label="Refresh tracker list"
-							size="sm"
+							size="md"
 							icon={RefreshIcon}
 							title="Refresh tracker list"
 							variant="secondary"
@@ -712,7 +712,7 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 						<Button
 							text="Add tracker"
 							icon={PlusIcon}
-							size="sm"
+							size="md"
 							variant={editing ? "secondary" : "primary"}
 							disabled={featureEditBusy || editing}
 							onClick={beginFeatureCreate}
