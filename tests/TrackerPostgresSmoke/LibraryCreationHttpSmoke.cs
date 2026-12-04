@@ -114,7 +114,8 @@ internal static class LibraryCreationHttpSmoke
 		public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result,
 			CancellationToken cancellationToken = default)
 		{
-			var name = eventData.Context?.ChangeTracker.Entries<TrackedLibrary>().SingleOrDefault(entry => entry.State is EntityState.Added)?.Entity.Name;
+			var name = eventData.Context?.ChangeTracker.Entries<TrackedLibrary>().SingleOrDefault(entry => entry.State is EntityState.Added
+				&& entry.Entity.Name.StartsWith("Inject ", StringComparison.Ordinal))?.Entity.Name;
 			return name switch
 			{
 				"Inject repository conflict" => throw UniqueViolation("IX_Libraries_NormalizedRepositoryUrl"),

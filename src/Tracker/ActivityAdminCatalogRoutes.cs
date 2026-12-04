@@ -28,13 +28,14 @@ internal static class ActivityAdminCatalogRoutes
 	{
 		var guildIds = GetRegistryGuilds(config);
 
-		app.MapGet("/api/admin/tracker/libraries", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string? search, CancellationToken token) =>
+		app.MapGet("/api/admin/tracker/libraries", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+			string? search, bool? active, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 
 			context.Response.Headers.CacheControl = "no-store";
-			return Results.Json(await ActivityLibraryManagement.ReadAsync(db, search, token));
+			return Results.Json(await ActivityLibraryManagement.ReadAsync(db, search, active, token));
 		});
 
 		app.MapGet("/api/admin/tracker/libraries/{id:guid}/usage", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, Guid id, CancellationToken token) =>

@@ -53,6 +53,7 @@ internal static class LibraryLifecycleHttpSmoke
 		await ChangeAsync(client, HttpMethod.Post, path + "/archive", active, HttpStatusCode.OK, token);
 		var archived = await ReadPreviewAsync(client, path, token);
 		Expect(!archived.Active, "archive preserves a restorable library");
+		await VerifyCatalogFilterAsync(client, db, library.Id, token);
 
 		var newFeature = new TrackedFeature { Key = "library-lifecycle-new", Title = "Added while archived" };
 		db.Features.Add(newFeature);
@@ -83,6 +84,31 @@ internal static class LibraryLifecycleHttpSmoke
 			&& await db.Set<TestBotRegistryEntry>().AnyAsync(item => item.BotId == bot.BotId && item.LibraryId == null, token),
 			"delete removes library-owned data without deleting trackers or registered bots");
 		Console.WriteLine("Passed: archived library restore and permanent deletion, including revision checks, history, and registry links.");
+	}
+
+	private static async Task VerifyCatalogFilterAsync(HttpClient client, TrackerDbContext db, Guid archivedId, CancellationToken token)
+	{
+		var active = Enumerable.Range(0, 101).Select(index => new TrackedLibrary
+		{
+			Key = $"catalog-filter-{index}", Name = $"Renamed fixture active {index}", Language = "Go"
+		}).ToArray();
+		db.Libraries.AddRange(active);
+		await db.SaveChangesAsync(token);
+		const string path = "/api/admin/tracker/libraries?search=Renamed%20fixture";
+		var unfiltered = await client.GetFromJsonAsync<JsonElement>(path, token);
+		var activeOnly = await client.GetFromJsonAsync<JsonElement>(path + "&active=true", token);
+		var archiveOnly = await client.GetFromJsonAsync<JsonElement>(path + "&active=false", token);
+		Expect(unfiltered.GetProperty("truncated").GetBoolean() && unfiltered.GetProperty("libraries").GetArrayLength() is 100,
+			"the original catalog response is retained when active is omitted");
+		Expect(activeOnly.GetProperty("truncated").GetBoolean() && activeOnly.GetProperty("libraries").GetArrayLength() is 100
+			&& activeOnly.GetProperty("libraries").EnumerateArray().All(item => item.GetProperty("isActive").GetBoolean()),
+			"active search returns only active matches");
+		Expect(!archiveOnly.GetProperty("truncated").GetBoolean() && archiveOnly.GetProperty("libraries").GetArrayLength() is 1
+			&& archiveOnly.GetProperty("libraries")[0].GetProperty("id").GetGuid() == archivedId,
+			"archive search finds archived matches before applying the 100-result limit");
+		db.Libraries.RemoveRange(active);
+		await db.SaveChangesAsync(token);
+		Console.WriteLine("Passed: library status and search are applied before the catalog result limit.");
 	}
 
 	private static async Task<Preview> ReadPreviewAsync(HttpClient client, string path, CancellationToken token)

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Button, Card, Chip, IconButton, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Text, TextInput, TrashIcon } from "@discord/mana";
+import { Button, Card, Chip, IconButton, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Switch, Text, TextInput, TrashIcon } from "@discord/mana";
 import { ActionTooltipButton } from "./action-tooltip-button";
 import { describeActivityError, HttpError, openActivityLink } from "./auth";
 import { EditIcon, getLanguageIcon, GitHubIcon, LibraryArchiveIcon, LibraryRestoreIcon, LibraryUsageIcon, RefreshIcon } from "./icons";
@@ -54,7 +54,7 @@ const libraryActionSuccess = {
 };
 
 export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeLibrary, editLibrary, onError, onSuccess }: {
-	load: (search: string) => Promise<LibraryCatalog>;
+	load: (search: string, active: boolean) => Promise<LibraryCatalog>;
 	loadUsage: (id: string) => Promise<LibraryUsage>;
 	createLibrary: (request: LibraryCreateRequest) => Promise<unknown>;
 	editLibrary: (id: string, request: LibraryMetadataRequest) => Promise<Library>;
@@ -64,6 +64,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 }) {
 	const [catalog, setCatalog] = useState<LibraryCatalog | null>(null);
 	const [search, setSearch] = useState("");
+	const [showArchived, setShowArchived] = useState(false);
 	const [usage, setUsage] = useState<LibraryUsage | null>(null);
 	const [mode, setMode] = useState<"list" | "usage" | "create">("list");
 	const [changePreview, setChangePreview] = useState<{ library: Library; action: LibraryAction } | null>(null);
@@ -92,7 +93,15 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 	}
 
 	function refresh() {
-		return run("Couldn't load libraries", async () => setCatalog(await load(search.trim())));
+		return run("Couldn't load libraries", async () => setCatalog(await load(search.trim(), !showArchived)));
+	}
+
+	function changeArchiveFilter(archived: boolean) {
+		return run("Couldn't load libraries", async () => {
+			setShowArchived(archived);
+			setCatalog(null);
+			setCatalog(await load(search.trim(), !archived));
+		});
 	}
 
 	function showUsage(id: string) {
@@ -167,7 +176,9 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 		setUsage((current) => current?.library.id === library.id ? { ...current, library } : current);
 		setCatalog((current) => current ? {
 			...current,
-			libraries: current.libraries.map((item) => item.id === library.id ? library : item),
+			libraries: library.isActive === !showArchived
+				? current.libraries.map((item) => item.id === library.id ? library : item)
+				: current.libraries.filter((item) => item.id !== library.id),
 		} : current);
 	}
 
@@ -182,11 +193,12 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 			setName("");
 			setRepositoryUrl("");
 			setSearch("");
+			setShowArchived(false);
 			setCatalog(null);
 			setMode("list");
 			onSuccess(cleanName + " was added to tracking.");
 			try {
-				setCatalog(await load(""));
+				setCatalog(await load("", true));
 			} catch (cause) {
 				onError(cause, "Library added, but the list couldn't refresh");
 			}
@@ -223,7 +235,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 			onSuccess(name + " " + libraryActionSuccess[action]);
 			try {
 				const [updatedCatalog, updatedUsage] = await Promise.all([
-					load(search.trim()),
+					load(search.trim(), !showArchived),
 					action !== "delete" && mode === "usage" ? loadUsage(id) : null,
 				]);
 				setCatalog(updatedCatalog);
@@ -269,10 +281,12 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 								type="submit" icon={RefreshIcon} variant="secondary" loading={pending} />
 							<Button type="button" variant="primary" text="Add library" disabled={pending} onClick={() => setMode("create")} />
 						</form>
+						<Switch label="Show archived libraries" checked={showArchived} disabled={pending}
+							onChange={(archived) => void changeArchiveFilter(archived)} />
 						{catalog && (
 							<>
 								{catalog.truncated && <p className="muted" role="status">Showing the first 100 matches. Refine your search to see others.</p>}
-								{catalog.libraries.length === 0 && <p className="muted" role="status">No libraries found.</p>}
+								{catalog.libraries.length === 0 && <p className="muted" role="status">No {showArchived ? "archived" : "active"} libraries found.</p>}
 								<div className="publication-list" role="region" aria-label="Libraries" tabIndex={0}>
 									{catalog.libraries.map((library) => {
 										const url = repositoryLink(library.repositoryUrl);

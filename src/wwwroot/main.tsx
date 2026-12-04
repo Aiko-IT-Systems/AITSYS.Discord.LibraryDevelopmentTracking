@@ -815,7 +815,7 @@ function App() {
 										onError={showError}
 									/>
 									<LibraryManagementPanel
-										load={(search) => fetchActivityJson("/api/admin/tracker/libraries?" + new URLSearchParams({ search }))}
+										load={(search, active) => fetchActivityJson("/api/admin/tracker/libraries?" + new URLSearchParams({ search, active: String(active) }))}
 										loadUsage={(id) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/usage`)}
 										createLibrary={(request) => fetchActivityJson("/api/admin/tracker/libraries", {
 											method: "POST",

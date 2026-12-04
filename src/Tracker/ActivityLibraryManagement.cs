@@ -10,9 +10,12 @@ internal static class ActivityLibraryManagement
 {
 	private const int MaxRows = 100;
 
-	internal static async Task<Catalog> ReadAsync(TrackerDbContext db, string? search, CancellationToken cancellationToken)
+	internal static async Task<Catalog> ReadAsync(TrackerDbContext db, string? search, bool? active, CancellationToken cancellationToken)
 	{
 		var query = db.Libraries.AsNoTracking();
+		if (active is { } isActive)
+			query = query.Where(item => item.IsActive == isActive);
+
 		if (!string.IsNullOrWhiteSpace(search))
 		{
 			var value = search.Trim().ToLowerInvariant();
