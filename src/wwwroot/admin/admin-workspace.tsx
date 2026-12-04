@@ -1,4 +1,5 @@
-import { TabBar } from "@discord/mana";
+import { useState } from "react";
+import { Heading, TabBar, Text } from "@discord/mana";
 import { TestBotRequestQueue } from "../activity/test-bot-self-service";
 import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-types";
 import { GitHubSyncPanel } from "./github-sync";
@@ -15,17 +16,11 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 	clearError: () => void;
 	loadTrackers: TrackerLoader;
 }) {
-	return (
-		<TabBar.Panel id="admin" aria-label="Administration">
-			<TrackerAdminPanel controller={featureAdmin}>
-				<SystemHealthPanel
-					load={() => fetchActivityJson("/api/admin/tracker/system-health")}
-					onError={showError}
-				/>
-				<GitHubSyncPanel
-					load={(search) => fetchActivityJson("/api/admin/tracker/github-sync?" + new URLSearchParams({ search }))}
-					onError={showError}
-				/>
+	const [selected, setSelected] = useState("admin-trackers");
+	const [visited, setVisited] = useState(() => new Set(["admin-trackers"]));
+	const sections = [
+		{ id: "admin-trackers", label: "Trackers", content: <TrackerAdminPanel controller={featureAdmin} /> },
+		{ id: "admin-libraries", label: "Libraries", content:
 				<LibraryManagementPanel
 					load={(search, active) => fetchActivityJson("/api/admin/tracker/libraries?" + new URLSearchParams({ search, active: String(active) }))}
 					loadUsage={(id) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/usage`)}
@@ -54,7 +49,9 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 						void loadTrackers(true);
 					}}
 				/>
-				<TestBotRequestQueue fetchActivityJson={fetchActivityJson} onError={showError} />
+		},
+		{ id: "admin-bots", label: "Test Bots", content: <>
+				<TestBotRequestQueue active={selected === "admin-bots"} fetchActivityJson={fetchActivityJson} onError={showError} />
 				<TestBotRegistryPanel
 					fetchActivityJson={fetchActivityJson}
 					onError={showError}
@@ -63,7 +60,40 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 						featureAdmin.setAdminStatus(message);
 					}}
 				/>
-			</TrackerAdminPanel>
+		</> },
+		{ id: "admin-system", label: "System", content: <>
+				<SystemHealthPanel
+					load={() => fetchActivityJson("/api/admin/tracker/system-health")}
+					onError={showError}
+				/>
+				<GitHubSyncPanel
+					load={(search) => fetchActivityJson("/api/admin/tracker/github-sync?" + new URLSearchParams({ search }))}
+					onError={showError}
+				/>
+		</> },
+	];
+	return (
+		<TabBar.Panel id="admin" aria-label="Administration">
+			<section className="admin-page" aria-labelledby="admin-page-heading">
+				<header className="admin-page-header">
+					<Heading level={1} id="admin-page-heading">Administration</Heading>
+					<Text variant="text-md/normal" color="text-subtle" tag="p">Manage settings and access</Text>
+				</header>
+				<TabBar type="top-pill" selectedItem={selected} onItemSelect={(id) => {
+					if (typeof id !== "string" || !sections.some((section) => section.id === id)) return;
+					setSelected(id);
+					setVisited((previous) => previous.has(id) ? previous : new Set([...previous, id]));
+				}} aria-label="Administration sections" className="admin-section-tabs">
+					{sections.map(({ id, label }) => <TabBar.Item key={id} id={id}>{label}</TabBar.Item>)}
+				</TabBar>
+				<div className="admin-sections">
+					{sections.map(({ id, label, content }) => (
+						<TabBar.Panel key={id} id={id} aria-label={label} hidden={selected !== id} className="admin-section-panel">
+							{visited.has(id) ? content : null}
+						</TabBar.Panel>
+					))}
+				</div>
+			</section>
 		</TabBar.Panel>
 	);
 }

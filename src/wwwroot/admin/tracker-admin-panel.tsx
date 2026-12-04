@@ -1,5 +1,5 @@
 import type { FeatureAdminController } from "./use-feature-admin";
-import { type ReactNode, useState, useRef } from "react";
+import { useState, useRef } from "react";
 import {
 	TextInput,
 	TextArea,
@@ -10,7 +10,6 @@ import {
 	IconButton,
 	TrashIcon,
 	Switch,
-	Heading,
 	SearchBar,
 	Select,
 	PlusIcon,
@@ -25,7 +24,6 @@ import { PublicFeatureIcon, PrivateFeatureIcon, RefreshIcon, EditIcon } from "..
 
 type TrackerAdminPanelProps = {
 	controller: FeatureAdminController;
-	children?: ReactNode;
 };
 
 const adminTrackerFilters = [
@@ -38,7 +36,7 @@ const adminTrackerFilters = [
 
 type AdminTrackerFilter = (typeof adminTrackerFilters)[number]["value"];
 
-export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelProps) {
+export function TrackerAdminPanel({ controller }: TrackerAdminPanelProps) {
 	const [trackerFilter, setTrackerFilter] = useState<AdminTrackerFilter>("all");
 	const featureMediaInputRef = useRef<HTMLInputElement>(null);
 	const {
@@ -332,13 +330,7 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 	}
 
 	return (
-		<section className="admin-page" aria-labelledby="admin-page-heading">
-			<header className="admin-page-header">
-				<Heading level={1} id="admin-page-heading">Administration</Heading>
-				<Text variant="text-md/normal" color="text-subtle" tag="p">
-					Manage settings and access
-				</Text>
-			</header>
+		<section className="admin-tracker-settings" aria-label="Tracker settings">
 			<details className="tracker-media-details admin-access-section">
 				<summary className="tracker-media-summary">
 					<span className="tracker-media-summary-copy">
@@ -502,7 +494,6 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 					</div>
 				</div>
 			</details>
-			{children}
 			<Modal open={featureDeleteTarget !== null} onClose={closeFeatureDelete} dismissable={!featureDeleteBusy} role="alertdialog" size="sm">
 				<ModalHeader title="Permanently delete tracker?" subtitle={featureDeleteTarget?.title} />
 				<ModalBody>

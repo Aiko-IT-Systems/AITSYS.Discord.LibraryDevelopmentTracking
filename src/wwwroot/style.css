@@ -1131,6 +1131,18 @@ button {
 	margin-inline: auto;
 }
 
+.admin-section-tabs {
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.admin-section-panel:not([hidden]),
+.admin-tracker-settings {
+	display: grid;
+	gap: 12px;
+	min-width: 0;
+}
+
 .admin-page-header p {
 	margin: 6px 0 0;
 }

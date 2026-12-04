@@ -167,7 +167,8 @@ function botAuthorizationUrl({ botId, guildId }: BotReference) {
 	return url.href;
 }
 
-export function TestBotRequestQueue({ fetchActivityJson, onError }: {
+export function TestBotRequestQueue({ active = true, fetchActivityJson, onError }: {
+	active?: boolean;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 }) {
@@ -184,7 +185,7 @@ export function TestBotRequestQueue({ fetchActivityJson, onError }: {
 		if (!signal?.aborted && refresh === requestRefresh.current) setRequests(next);
 	}
 
-	useVisibleRefresh(queueOpen, async (signal) => {
+	useVisibleRefresh(active && queueOpen, async (signal) => {
 		if (!review && !busy) await load(signal);
 	});
 
