@@ -73,6 +73,25 @@ export const LalaCatSmugIcon: IconComponent = ({ size = 20, className }) => (
 	/>
 );
 
+export const LibraryUsageIcon: IconComponent = ({ size = 20, color = "currentColor", className }) => (
+	<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={color} aria-hidden="true">
+		<path fillRule="evenodd" clipRule="evenodd" d="M2 19V5a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3Zm16-9.59V13a1 1 0 1 0 2 0V7a1 1 0 0 0-1-1h-6a1 1 0 1 0 0 2h3.59l-5.09 5.09-1.8-1.8a1 1 0 0 0-1.4 0l-4 4a1 1 0 1 0 1.4 1.42L9 13.4l1.8 1.8a1 1 0 0 0 1.4 0L18 9.4Z" />
+	</svg>
+);
+
+function libraryArchiveIcon(arrow: string): IconComponent {
+	return ({ size = 20, color = "currentColor", className }) => (
+		<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+			<rect x="3" y="3" width="18" height="5" rx="1" />
+			<path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" />
+			<path d={arrow} />
+		</svg>
+	);
+}
+
+export const LibraryArchiveIcon = libraryArchiveIcon("M12 11v7m-3-3 3 3 3-3");
+export const LibraryRestoreIcon = libraryArchiveIcon("M12 18v-7m-3 3 3-3 3 3");
+
 export const GitHubIcon: IconComponent = ({
 	size = 20,
 	color = "currentColor",

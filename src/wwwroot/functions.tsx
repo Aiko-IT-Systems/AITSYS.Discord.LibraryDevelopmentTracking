@@ -3,11 +3,11 @@ import {
 	Anchor,
 	BasePopover,
 	CircleInfoIcon,
-	IconButton,
 	Text,
 	type RadioGroupOption,
 } from "@discord/mana";
 import { Chart } from "chart.js";
+import { ActionTooltipButton } from "./action-tooltip-button";
 import {
 	openActivityLink,
 	openActivityUserPopout,
@@ -462,14 +462,14 @@ export function LibraryNotes({
 	const [open, setOpen] = useState(false);
 	return (
 		<>
-			<IconButton
+			<ActionTooltipButton
 				ref={triggerRef}
 				className="note-trigger"
 				size="sm"
 				variant="secondary"
 				icon={CircleInfoIcon}
 				aria-label={`View notes for ${name}`}
-				title={note ? `View notes for ${name}` : "No implementation note"}
+				tooltip={note ? `View notes for ${name}` : "No implementation note"}
 				disabled={!note}
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}

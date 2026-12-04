@@ -14,7 +14,6 @@ import {
 	ProgressBar,
 	Text,
 	TextArea,
-	IconButton,
 	TabBar,
 	Card,
 	Chip,
@@ -48,6 +47,7 @@ import {
 	HttpError,
 	type SessionResponse,
 } from "./auth";
+import { ActionTooltipButton } from "./action-tooltip-button";
 import { useLibraryEditPresence } from "./edit-presence";
 import { useEditPresenceDemo } from "./edit-presence-demo";
 import { subscribeToTrackerUpdates } from "./tracker-updates";
@@ -706,9 +706,9 @@ function App() {
 										<div className="inbox-action">
 											<Menu
 												trigger={
-													<IconButton
+													<ActionTooltipButton
 														aria-label={`Trackers with pending work: ${pendingInboxCount}`}
-														title="Pending library work"
+														tooltip="Pending library work"
 														size="md"
 														icon={InboxIcon}
 														variant="secondary"
@@ -769,9 +769,9 @@ function App() {
 												</span>
 											)}
 										</div>
-										<IconButton
+										<ActionTooltipButton
 											aria-label="Refresh tracker list"
-											title="Refresh tracker list"
+											tooltip="Refresh tracker list"
 											size="md"
 											icon={RefreshIcon}
 											variant="secondary"
@@ -1026,9 +1026,9 @@ function App() {
 														: "Loaded from database"}
 												</span>
 												<ButtonGroup size="md">
-													<IconButton
+													<ActionTooltipButton
 														aria-label="Open Gremlin documentation commit"
-														title="Open Gremlin documentation commit"
+														tooltip="Open Gremlin documentation commit"
 														variant="secondary"
 														icon={!gremlinDocumentationCommitUrl ? LalaCatShrugIcon : LalaCatSmugIcon}
 														disabled={
@@ -1039,9 +1039,9 @@ function App() {
 															void openActivityLink(gremlinDocumentationCommitUrl)
 														}
 													/>
-													<IconButton
+													<ActionTooltipButton
 														aria-label="Open documentation pull request"
-														title="Open documentation pull request"
+														tooltip="Open documentation pull request"
 														variant="secondary"
 														icon={GitHubIcon}
 														disabled={
@@ -1052,9 +1052,9 @@ function App() {
 															void openActivityLink(documentationPullRequestUrl)
 														}
 													/>
-													<IconButton
+													<ActionTooltipButton
 														aria-label="Open Discord announcement"
-														 title="Open Discord announcement"
+														 tooltip="Open Discord announcement"
 														variant="secondary"
 														icon={DiscordAnnouncementIcon}
 														disabled={
@@ -1066,9 +1066,9 @@ function App() {
 															void openActivityLink(announcementUrl)
 														}
 													/>
-													<IconButton
+													<ActionTooltipButton
 														aria-label="Open public tracker page"
-														title="Open public tracker page"
+														tooltip="Open public tracker page"
 														variant="secondary"
 														icon={currentTracker.publicPageUrl ? PublicFeatureIcon : PrivateFeatureIcon}
 														disabled={
@@ -1081,9 +1081,9 @@ function App() {
 															)
 														}
 													/>
-													<IconButton
+													<ActionTooltipButton
 														aria-label="Invite to Discord Activity"
-														title="Invite to Discord Activity"
+														tooltip="Invite to Discord Activity"
 														variant="secondary"
 														icon={InviteIcon}
 														loading={shareBusy}
@@ -1210,9 +1210,9 @@ function App() {
 															grouped by language
 														</Text>
 													</div>
-													<IconButton
+													<ActionTooltipButton
 														aria-label="Share"
-														title="Share chart"
+														tooltip="Share chart"
 														variant="secondary"
 														size="sm"
 														icon={ShareImageIcon}

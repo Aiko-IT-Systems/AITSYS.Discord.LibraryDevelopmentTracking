@@ -28,6 +28,7 @@ import {
 	TextArea,
 	TextInput,
 } from "@discord/mana";
+import { ActionTooltipButton } from "./action-tooltip-button";
 import { openActivityLink, openActivityUserPopout } from "./auth";
 import type { PresenceEditor } from "./edit-presence";
 import type { FeatureAdminController, LibraryEditorController } from "./hooks";
@@ -303,9 +304,9 @@ export function LibrariesTable({
 										</TableCell>
 										<TableCell className="actions-column">
 											<div className="library-action-group">
-												<IconButton
+												<ActionTooltipButton
 														aria-label={editor ? "Edit library unavailable while someone else is editing" : "Edit library"}
-														title={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library"}
+														tooltip={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library"}
 														variant="primary"
 														size="sm"
 														icon={EditIcon}
@@ -318,9 +319,9 @@ export function LibrariesTable({
 																);
 													}}
 												/>
-												<IconButton
+												<ActionTooltipButton
 														aria-label="View implementation history"
-														title="View implementation history"
+														tooltip="View implementation history"
 														variant="secondary"
 														size="sm"
 														icon={AuditLogIcon}

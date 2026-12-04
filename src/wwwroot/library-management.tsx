@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { Button, Card, Chip, ExternalLinkIcon, IconButton, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Text, TextInput, TrashIcon } from "@discord/mana";
+import { Button, Card, Chip, IconButton, Modal, ModalActionBar, ModalBody, ModalHeader, SearchBar, Text, TextInput, TrashIcon } from "@discord/mana";
+import { ActionTooltipButton } from "./action-tooltip-button";
 import { describeActivityError, HttpError, openActivityLink } from "./auth";
-import { EditIcon, getLanguageIcon, RefreshIcon } from "./icons";
+import { EditIcon, getLanguageIcon, GitHubIcon, LibraryArchiveIcon, LibraryRestoreIcon, LibraryUsageIcon, RefreshIcon } from "./icons";
 
 type Library = {
 	id: string;
@@ -144,8 +145,8 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 	}
 
 	function renderEditButton(library: Library) {
-		return <IconButton type="button" size="sm" variant="secondary" icon={EditIcon} disabled={pending}
-			aria-label={"Edit " + library.name} title={"Edit " + library.name} onClick={() => void openMetadata(library.id)} />;
+		return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={EditIcon} disabled={pending} tooltip="Edit library"
+			aria-label={"Edit " + library.name} onClick={() => void openMetadata(library.id)} />;
 	}
 
 	function previewChange(id: string, action: LibraryAction) {
@@ -233,17 +234,16 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 		});
 	}
 
-	function renderLifecycleActions(library: Library, inUsage = false) {
+	function renderLifecycleActions(library: Library) {
 		if (library.isActive)
-			return <Button type="button" size="sm" variant="secondary" text={inUsage ? "Archive library" : "Archive"}
-				disabled={pending} aria-label={"Archive " + library.name} onClick={() => void previewChange(library.id, "archive")} />;
+			return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryArchiveIcon} disabled={pending} tooltip="Archive library"
+				aria-label={"Archive " + library.name} onClick={() => void previewChange(library.id, "archive")} />;
 
 		return <>
-			<Button type="button" size="sm" variant="secondary" text="Restore" disabled={pending}
+			<ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryRestoreIcon} disabled={pending} tooltip="Restore library"
 				aria-label={"Restore " + library.name} onClick={() => void previewChange(library.id, "restore")} />
-			<IconButton type="button" size="sm" variant="critical-primary" icon={TrashIcon} disabled={pending}
-				aria-label={"Permanently delete " + library.name} title={"Permanently delete " + library.name}
-				onClick={() => void previewChange(library.id, "delete")} />
+			<ActionTooltipButton type="button" size="sm" variant="critical-primary" icon={TrashIcon} disabled={pending} tooltip="Permanently delete"
+				aria-label={"Permanently delete " + library.name} onClick={() => void previewChange(library.id, "delete")} />
 		</>;
 	}
 
@@ -292,10 +292,10 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 													<TrackerCount library={library} />
 												</Text>
 												<div className="library-management-actions">
-													{url && <Button type="button" size="sm" variant="secondary" text="Repository" icon={ExternalLinkIcon} iconPosition="end"
+													{url && <ActionTooltipButton type="button" size="sm" variant="secondary" icon={GitHubIcon} tooltip="Open repository"
 														aria-label={"Open repository for " + library.name}
 														onClick={() => void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open repository"))} />}
-													<Button type="button" size="sm" variant="secondary" text="View usage" disabled={pending}
+													<ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryUsageIcon} disabled={pending} tooltip="View usage"
 														aria-label={"View usage for " + library.name} onClick={() => void showUsage(library.id)} />
 													{renderEditButton(library)}
 													{renderLifecycleActions(library)}
@@ -338,7 +338,7 @@ export function LibraryManagementPanel({ load, loadUsage, createLibrary, changeL
 						)}
 						<div className="library-management-actions">
 							{renderEditButton(selected)}
-							{renderLifecycleActions(selected, true)}
+							{renderLifecycleActions(selected)}
 							<Button type="button" size="sm" variant="secondary" text="Back to libraries" disabled={pending} onClick={() => setMode("list")} />
 						</div>
 					</Card>
