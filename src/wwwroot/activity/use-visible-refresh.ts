@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent } from "react";
 const refreshIntervalMs = 8_000;
 
 /** Refresh private views without adding registry activity to the shared tracker stream. */
-export function useVisibleRefresh(enabled: boolean, refresh: (signal: AbortSignal) => Promise<void>) {
+export function useVisibleRefresh(enabled: boolean | string, refresh: (signal: AbortSignal) => Promise<void>, intervalMs = refreshIntervalMs) {
 	const refreshCurrent = useEffectEvent(refresh);
 	useEffect(() => {
 		if (!enabled) return;
@@ -22,7 +22,7 @@ export function useVisibleRefresh(enabled: boolean, refresh: (signal: AbortSigna
 			} finally {
 				running = false;
 				if (!controller.signal.aborted && document.visibilityState === "visible")
-					timer = window.setTimeout(() => void tick(), refreshIntervalMs);
+					timer = window.setTimeout(() => void tick(), intervalMs);
 			}
 		};
 		const resume = () => {
@@ -39,5 +39,5 @@ export function useVisibleRefresh(enabled: boolean, refresh: (signal: AbortSigna
 			document.removeEventListener("visibilitychange", resume);
 			window.removeEventListener("focus", resume);
 		};
-	}, [enabled]);
+	}, [enabled, intervalMs]);
 }

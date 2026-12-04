@@ -203,6 +203,19 @@ button {
 	to { transform: translateX(0); }
 }
 
+.activity-inbox-dialog .mana-modal-body {
+	display: grid;
+	align-content: start;
+	gap: 24px;
+}
+
+.activity-inbox-section-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
 .activity-inbox-items {
 	display: grid;
 	gap: 8px;

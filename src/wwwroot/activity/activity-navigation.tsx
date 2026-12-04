@@ -4,12 +4,13 @@ import { AppBrandingIcon, RefreshIcon } from "../icons";
 import type { TrackerListItem } from "../tracker/model";
 import type { TrackerLoader } from "./request-types";
 import type { ViewerIdentity } from "./session";
+import type { TestBotSelfServiceSnapshot } from "./test-bot-self-service";
 import { ActivityInbox } from "./activity-inbox";
 import { ViewerAvatar } from "./viewer-avatar";
 
 export function ActivityNavigation({
 	adminView, testBotView, canUseTestBots, canManageTrackers, selectActivityView, trackers, selectedId, loadingTrackers, selectTracker,
-	inboxOpen, setInboxOpen, localPendingPreview, pendingWorkByFeature, refreshing, loadTrackers, viewer, showError,
+	inboxOpen, setInboxOpen, localPendingPreview, pendingWorkByFeature, refreshing, loadTrackers, viewer, showError, botSnapshot, staffPending, onOpenStaffRequests,
 }: {
 	adminView: boolean;
 	testBotView: boolean;
@@ -27,6 +28,9 @@ export function ActivityNavigation({
 	refreshing: boolean;
 	loadTrackers: TrackerLoader;
 	viewer?: ViewerIdentity;
+	botSnapshot: TestBotSelfServiceSnapshot | null;
+	staffPending: number;
+	onOpenStaffRequests: () => void;
 	showError: (cause: unknown, title?: string) => void;
 }) {
 	const trackerOptions = trackers.map((tracker) => ({
@@ -68,7 +72,9 @@ export function ActivityNavigation({
 				)}
 				<div className="sidebar-tools">
 					<ActivityInbox open={inboxOpen} onOpenChange={setInboxOpen} trackers={trackers} pendingWork={pendingWorkByFeature}
-						localPreview={localPendingPreview} onOpenTracker={(id) => {
+						localPreview={localPendingPreview} viewerId={viewer?.id} botSnapshot={botSnapshot} staffPending={staffPending}
+						onOpenTestBots={() => selectActivityView("test-bots")} onOpenStaffRequests={onOpenStaffRequests}
+						onOpenTracker={(id) => {
 							selectActivityView("trackers");
 							void selectTracker(id);
 						}} />

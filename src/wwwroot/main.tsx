@@ -55,6 +55,9 @@ function App() {
 	const localPendingPreviewRef = useRef(false);
 	const [liveUpdatesReady, setLiveUpdatesReady] = useState(false);
 	const [inboxOpen, setInboxOpen] = useState(false);
+	const [openRequestsVersion, setOpenRequestsVersion] = useState(0);
+	const [staffPending, setStaffPending] = useState(0);
+	const staffRefresh = useRef(0);
 	const [error, setError] = useState<{
 		title: string;
 		message: string;
@@ -79,21 +82,31 @@ function App() {
 			setTestBotsLoadFailed(false);
 		}
 	}
-	const loadTestBots = useEffectEvent(refreshTestBots);
 	useEffect(() => {
 		setTestBots(null);
 		setTestBotsLoadFailed(false);
-		if (!sessionUserId) return;
-		const controller = new AbortController();
-		void loadTestBots(controller.signal).catch(() => {
-			if (!controller.signal.aborted) setTestBotsLoadFailed(true);
-		});
-		return () => controller.abort();
 	}, [sessionUserId]);
 	const canUseTestBots = canManageTrackers || !!testBots?.guilds.length;
 	const adminView = canManageTrackers && view === "admin";
 	const testBotView = canUseTestBots && view === "test-bots";
-	useVisibleRefresh(testBotView, refreshTestBots);
+	useVisibleRefresh(sessionUserId ?? false, async (signal) => {
+		try {
+			await refreshTestBots(signal);
+		} catch {
+			if (!signal.aborted) setTestBotsLoadFailed(true);
+		}
+	}, testBotView || inboxOpen ? 8_000 : 30_000);
+	async function refreshStaffPending(signal?: AbortSignal) {
+		const refresh = ++staffRefresh.current;
+		const next = await fetchActivityJson<{ count: number }>("/api/admin/tracker/test-bot-requests/pending-count", { signal });
+		if (!signal?.aborted && refresh === staffRefresh.current && Number.isSafeInteger(next.count) && next.count >= 0)
+			setStaffPending(next.count);
+	}
+	useEffect(() => {
+		++staffRefresh.current;
+		setStaffPending(0);
+	}, [sessionUserId, canManageTrackers]);
+	useVisibleRefresh(canManageTrackers, refreshStaffPending, inboxOpen ? 8_000 : 30_000);
 	const showError = (cause: unknown, title = "Something went wrong") => {
 		if (cause instanceof ActivityReloadRequiredError) return;
 		const message = describeActivityError(cause);
@@ -241,7 +254,12 @@ function App() {
 						trackers={trackers} selectedId={selectedId} loadingTrackers={loadingTrackers} selectTracker={selectTracker}
 						inboxOpen={inboxOpen} setInboxOpen={setInboxOpen} localPendingPreview={localPendingPreview}
 						pendingWorkByFeature={pendingWorkByFeature} refreshing={refreshing} loadTrackers={loadTrackers}
-						viewer={viewer} showError={showError}
+						viewer={viewer} showError={showError} botSnapshot={testBots} staffPending={canManageTrackers ? staffPending : 0}
+						onOpenStaffRequests={() => {
+							if (!canManageTrackers) return;
+							setOpenRequestsVersion((value) => value + 1);
+							selectActivityView("admin");
+						}}
 					/>
 					<ActivityFeedbackDialog
 						title={recoveryError ? "Could not authenticate." : error?.title ?? featureAdmin.adminStatus}
@@ -253,7 +271,8 @@ function App() {
 
 						{adminView ? (
 							<AdminWorkspace featureAdmin={featureAdmin} fetchActivityJson={fetchActivityJson}
-								showError={showError} clearError={clearError} loadTrackers={loadTrackers} />
+								showError={showError} clearError={clearError} loadTrackers={loadTrackers}
+								openRequestsVersion={openRequestsVersion} onRequestsChanged={() => void refreshStaffPending().catch(() => {})} />
 						) : (
 							testBotView ? (
 								<TestBotSelfServicePanel snapshot={testBots} loadFailed={testBotsLoadFailed}

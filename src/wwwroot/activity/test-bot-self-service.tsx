@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
 import { Button, Card, Modal, ModalActionBar, ModalBody, ModalHeader, Select, TabBar, Text, TextInput } from "@discord/mana";
 import { openActivityLink } from "./discord-actions";
@@ -12,7 +12,7 @@ const adminRequests = "/api/admin/tracker/test-bot-requests";
 type Guild = { id: string; name: string };
 type BotReference = { guildId: string; botId: string; botName?: string | null };
 type ManagedBot = BotReference & { purpose?: string | null; revision: number };
-type BotRequest = BotReference & { id: string; decision: "approved" | "declined" | null; createdAt: string };
+type BotRequest = BotReference & { id: string; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
 type StaffRequest = BotRequest & { serverName: string; requesterId: string; purpose?: string | null; requesterName?: string | null };
 export type TestBotSelfServiceSnapshot = { guilds: Guild[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
 
@@ -167,13 +167,19 @@ function botAuthorizationUrl({ botId, guildId }: BotReference) {
 	return url.href;
 }
 
-export function TestBotRequestQueue({ active = true, fetchActivityJson, onError }: {
+export function TestBotRequestQueue({ active = true, openRequestVersion = 0, onReviewed, fetchActivityJson, onError }: {
 	active?: boolean;
+	openRequestVersion?: number;
+	onReviewed?: () => void;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 }) {
 	const [requests, setRequests] = useState<StaffRequest[] | null>(null);
 	const [queueOpen, setQueueOpen] = useState(false);
+	const queueRef = useRef<HTMLDetailsElement>(null);
+	useEffect(() => {
+		if (openRequestVersion && queueRef.current) queueRef.current.open = true;
+	}, [openRequestVersion]);
 	const requestRefresh = useRef(0);
 	const [review, setReview] = useState<{ request: StaffRequest; decision: "approved" | "declined" } | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -198,6 +204,7 @@ export function TestBotRequestQueue({ active = true, fetchActivityJson, onError 
 			++requestRefresh.current;
 			setRequests((existing) => existing?.filter((item) => item.id !== review.request.id) ?? []);
 			setReview(null);
+			onReviewed?.();
 			void load().catch(() => {});
 		} catch (cause) {
 			setReviewError(describeActivityError(cause));
@@ -207,7 +214,7 @@ export function TestBotRequestQueue({ active = true, fetchActivityJson, onError 
 	}
 
 	return (
-		<details className="tracker-media-details admin-access-section" onToggle={(event) => setQueueOpen(event.currentTarget.open)}>
+		<details ref={queueRef} className="tracker-media-details admin-access-section" onToggle={(event) => setQueueOpen(event.currentTarget.open)}>
 			<summary className="tracker-media-summary">
 				<Text variant="text-md/semibold" tag="span">Test Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
 				<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>

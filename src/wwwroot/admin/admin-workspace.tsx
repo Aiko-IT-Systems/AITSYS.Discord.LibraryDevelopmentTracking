@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Heading, TabBar, Text } from "@discord/mana";
 import { TestBotRequestQueue } from "../activity/test-bot-self-service";
 import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-types";
@@ -9,15 +9,22 @@ import { TestBotRegistryPanel } from "./test-bots/registry-panel";
 import { TrackerAdminPanel } from "./tracker-admin-panel";
 import type { FeatureAdminController } from "./use-feature-admin";
 
-export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, clearError, loadTrackers }: {
+export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, clearError, loadTrackers, openRequestsVersion, onRequestsChanged }: {
 	featureAdmin: FeatureAdminController;
 	fetchActivityJson: ActivityJsonFetcher;
 	showError: (cause: unknown, title?: string) => void;
 	clearError: () => void;
 	loadTrackers: TrackerLoader;
+	openRequestsVersion: number;
+	onRequestsChanged: () => void;
 }) {
 	const [selected, setSelected] = useState("admin-trackers");
 	const [visited, setVisited] = useState(() => new Set(["admin-trackers"]));
+	useEffect(() => {
+		if (!openRequestsVersion) return;
+		setSelected("admin-bots");
+		setVisited((previous) => previous.has("admin-bots") ? previous : new Set([...previous, "admin-bots"]));
+	}, [openRequestsVersion]);
 	const sections = [
 		{ id: "admin-trackers", label: "Trackers", content: <TrackerAdminPanel controller={featureAdmin} /> },
 		{ id: "admin-libraries", label: "Libraries", content:
@@ -51,7 +58,7 @@ export function AdminWorkspace({ featureAdmin, fetchActivityJson, showError, cle
 				/>
 		},
 		{ id: "admin-bots", label: "Test Bots", content: <>
-				<TestBotRequestQueue active={selected === "admin-bots"} fetchActivityJson={fetchActivityJson} onError={showError} />
+				<TestBotRequestQueue active={selected === "admin-bots"} openRequestVersion={openRequestsVersion} onReviewed={onRequestsChanged} fetchActivityJson={fetchActivityJson} onError={showError} />
 				<TestBotRegistryPanel
 					fetchActivityJson={fetchActivityJson}
 					onError={showError}

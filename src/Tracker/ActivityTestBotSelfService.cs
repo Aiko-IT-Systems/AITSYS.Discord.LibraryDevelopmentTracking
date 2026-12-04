@@ -51,7 +51,7 @@ internal static class ActivityTestBotSelfService
 			var requests = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
 				.Where(row => row.RequesterId == user && eligible.Contains(row.GuildId))
 				.OrderByDescending(row => row.CreatedAt).Take(100)
-				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Decision, row.CreatedAt }).ToArrayAsync(token);
+				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Decision, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
 			var registered = await ListRegisteredAsync(db, user, eligible, token);
 			var claimRows = claims.Select(row => new { row.GuildId, row.BotId, botName = MemberName(discord, row.GuildId, row.BotId) }).ToList();
 			if (localPreview && eligible.FirstOrDefault(id => id != primary) is { } previewGuild
@@ -148,6 +148,16 @@ internal static class ActivityTestBotSelfService
 		});
 
 		var admin = app.MapGroup("/api/admin/tracker/test-bot-requests");
+		admin.MapGet("/pending-count", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token) =>
+		{
+			if (!await authorizeAdmin(context, auth))
+				return Results.StatusCode(403);
+
+			context.Response.Headers.CacheControl = "no-store";
+			var count = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
+				.CountAsync(row => row.Decision == null && ids.Contains(row.GuildId), token);
+			return Results.Json(new { count });
+		});
 		admin.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token) =>
 		{
 			if (!await authorizeAdmin(context, auth))
