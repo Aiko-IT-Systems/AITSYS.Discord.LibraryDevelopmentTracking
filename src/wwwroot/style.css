@@ -120,11 +120,22 @@ button {
 	flex: 0 0 auto;
 }
 
-.topbar-tracker-select {
+.topbar-tracker-controls {
 	grid-column: 2;
+	display: flex;
+	align-items: center;
+	gap: 8px;
 	width: min(100%, 840px);
 	min-width: 0;
-	justify-self: stretch;
+}
+
+.topbar-tracker-select {
+	flex: 1;
+	min-width: 0;
+}
+
+.topbar-tracker-controls > button {
+	flex: 0 0 auto;
 }
 
 .sidebar-tools {
@@ -166,6 +177,53 @@ button {
 .inbox-action>button {
 	width: 40px;
 	height: 40px;
+}
+
+.mana-modal-positioner:has(> .activity-inbox-dialog) {
+	justify-content: flex-end;
+	align-items: stretch;
+	padding: 0;
+}
+
+.mana-modal.activity-inbox-dialog[data-size] {
+	width: min(100%, 520px);
+	max-width: none;
+	border-radius: 0;
+	min-height: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.mana-modal.activity-inbox-dialog[data-size] {
+		animation: activity-inbox-enter 160ms ease-out both;
+	}
+}
+
+@keyframes activity-inbox-enter {
+	from { transform: translateX(100%); }
+	to { transform: translateX(0); }
+}
+
+.activity-inbox-items {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.activity-inbox-item {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	justify-content: space-between;
+	padding: 12px;
+	border: 1px solid var(--border-subtle);
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+
+.activity-inbox-item > button {
+	flex-shrink: 0;
 }
 
 .inbox-action {
@@ -2255,7 +2313,7 @@ button {
 		padding: 0;
 	}
 
-	.navigation-primary:has(.activity-view-tabs)>.topbar-tracker-select {
+	.navigation-primary:has(.activity-view-tabs)>.topbar-tracker-controls {
 		grid-column: 1 / -1;
 		grid-row: 2;
 	}
