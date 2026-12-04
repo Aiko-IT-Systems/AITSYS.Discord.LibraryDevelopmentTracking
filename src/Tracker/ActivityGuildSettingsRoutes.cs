@@ -21,6 +21,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static class ActivityGuildSettingsRoutes
 {
 	private sealed record RoleChoice(string Id, string Name, bool AssignableToBots);
+	private sealed record LibraryChoice(Guid Id, string Name, bool IsActive, string? DiscordRoleId);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
 		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled);
 
@@ -59,7 +60,7 @@ internal static class ActivityGuildSettingsRoutes
 			if (roles is null)
 				return Error(503, "Discord roles for this server are unavailable. Try again before changing its settings.");
 			var libraries = await db.Libraries.AsNoTracking().OrderBy(library => library.Name)
-				.Select(library => new { library.Id, library.Name, library.IsActive }).ToArrayAsync(token);
+				.Select(library => new LibraryChoice(library.Id, library.Name, library.IsActive, library.DiscordRoleId)).ToArrayAsync(token);
 			return Results.Json(new
 			{
 				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.LibraryDevelopersCanViewUnpublished,
@@ -97,12 +98,19 @@ internal static class ActivityGuildSettingsRoutes
 			var mappings = input.LibraryMappings ?? existing;
 			if (mappings.Count > 250)
 				return Error(400, "There are too many library role mappings.");
-			var libraryIds = await db.Libraries.AsNoTracking().Where(library => library.IsActive).Select(library => library.Id).ToArrayAsync(token);
-			var validLibraries = libraryIds.Select(library => library.ToString("D")).ToHashSet(StringComparer.Ordinal);
+			var libraries = await db.Libraries.AsNoTracking()
+				.Select(library => new LibraryChoice(library.Id, library.Name, library.IsActive, library.DiscordRoleId)).ToArrayAsync(token);
+			var validLibraries = libraries.Where(library => library.IsActive).Select(library => library.Id.ToString("D")).ToHashSet(StringComparer.Ordinal);
 			if (mappings.Any(pair =>
 				pair.Value is null || (!string.Equals(existing.GetValueOrDefault(pair.Key), pair.Value, StringComparison.Ordinal)
 					&& (!mappingEnabled || !roles.Any(role => role.Id == GuildRoleSettings.Format(pair.Key)) || !validLibraries.Contains(pair.Value)))))
 				return Error(400, "Choose roles in this server and libraries from the catalog.");
+
+			// Leave existing legacy assignments intact until an admin explicitly resolves them.
+			if (mappings.Where(pair => !string.Equals(existing.GetValueOrDefault(pair.Key), pair.Value, StringComparison.Ordinal))
+				.Any(changed => mappings.Any(other => other.Key != changed.Key
+					&& ResolvesTo(libraries, other, Guid.Parse(changed.Value)))))
+				return Error(400, "Choose only one role per library.");
 
 			if (input.AutoAssignApplicationRole == true && input.ApplicationRoleId is null)
 				return Error(400, "Choose an Application role before enabling auto-assign.");
@@ -125,6 +133,18 @@ internal static class ActivityGuildSettingsRoutes
 			await db.SaveChangesAsync(token);
 			return Results.Json(new { row.Revision });
 		});
+	}
+
+	private static bool ResolvesTo(LibraryChoice[] libraries, KeyValuePair<ulong, string> mapping, Guid libraryId)
+	{
+		if (Guid.TryParse(mapping.Value, out var target))
+			return target == libraryId;
+
+		var roleId = GuildRoleSettings.Format(mapping.Key);
+		var library = libraries.FirstOrDefault(item => item.Id == libraryId);
+		return library is not null && (library.DiscordRoleId == roleId || library.DiscordRoleId is null
+			&& !libraries.Any(item => item.DiscordRoleId == roleId)
+			&& string.Equals(library.Name, mapping.Value, StringComparison.OrdinalIgnoreCase));
 	}
 
 	internal static bool CanAssignApplicationRole(DiscordRole role)

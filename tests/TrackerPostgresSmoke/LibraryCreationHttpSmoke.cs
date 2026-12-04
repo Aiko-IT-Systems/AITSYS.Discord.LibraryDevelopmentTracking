@@ -185,7 +185,25 @@ internal static class LibraryCreationHttpSmoke
 		if (crossServer.StatusCode != HttpStatusCode.BadRequest || saved.StatusCode != HttpStatusCode.OK
 			|| stale.StatusCode != HttpStatusCode.Conflict || updated.GetProperty("userRoleId").GetString() != role)
 			throw new InvalidOperationException("Role changes must validate server scope, persist, and reject stale edits.");
-		Console.WriteLine("Passed: real Server Settings endpoints restrict access, reject cross-server roles, and enforce revisions.");
+		var catalogId = updated.GetProperty("libraries").EnumerateArray().First(item => item.GetProperty("isActive").GetBoolean())
+			.GetProperty("id").GetString();
+		var developer = updated.GetProperty("roles").EnumerateArray().Single(item => item.GetProperty("name").GetString() == "Preview Library Developer").GetProperty("id").GetString();
+		var mappingRole = updated.GetProperty("roles").EnumerateArray().Single(item => item.GetProperty("name").GetString() == "Preview Library").GetProperty("id").GetString()!;
+		using var duplicateMapping = await client.PutAsJsonAsync(other, new
+		{
+			expectedRevision = updated.GetProperty("revision").GetUInt32(), libraryDeveloperRoleId = developer, userRoleId = role,
+			libraryRoleMappingsEnabled = true, libraryMappings = new Dictionary<string, string?> { [role!] = catalogId, [mappingRole] = catalogId }
+		}, token);
+		using var singleMapping = await client.PutAsJsonAsync(other, new
+		{
+			expectedRevision = updated.GetProperty("revision").GetUInt32(), libraryDeveloperRoleId = developer, userRoleId = role,
+			libraryRoleMappingsEnabled = true, libraryMappings = new Dictionary<string, string?> { [mappingRole] = catalogId }
+		}, token);
+		var withMapping = await client.GetFromJsonAsync<JsonElement>(other, token);
+		if (duplicateMapping.StatusCode != HttpStatusCode.BadRequest || singleMapping.StatusCode != HttpStatusCode.OK
+			|| withMapping.GetProperty("libraryMappings").GetProperty(mappingRole).GetString() != catalogId)
+			throw new InvalidOperationException("Each library can receive only one new mapping per server.");
+		Console.WriteLine("Passed: real Server Settings endpoints enforce server scope, revisions, and one role per library.");
 	}
 
 	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (context, _) => Task.FromResult(context.Request.Host.Host == "127.0.0.1");
