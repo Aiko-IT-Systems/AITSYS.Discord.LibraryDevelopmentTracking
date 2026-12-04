@@ -1106,6 +1106,12 @@ button {
 	margin-bottom: 0;
 }
 
+.activity-dialog-error {
+	margin: 12px 0 0;
+	color: var(--text-feedback-critical, var(--text-danger, #a10f13));
+	overflow-wrap: anywhere;
+}
+
 .activity-notice > div {
 	min-width: 0;
 	overflow-wrap: anywhere;

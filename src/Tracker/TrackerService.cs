@@ -34,16 +34,17 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await transaction.CommitAsync(cancellationToken);
 	}
 
-	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, CancellationToken cancellationToken = default)
+	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, CancellationToken cancellationToken = default, bool includeDisabled = false)
 	{
-		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:v2";
+		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:{(includeDisabled ? "with-disabled" : "active")}:v3";
 		var generation = await this._cache.GetGenerationAsync(cancellationToken);
 		var cached = await this._cache.ReadAsync<IReadOnlyList<FeatureSummaryDto>>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (cached is not null)
 			return cached;
 		var features = await this._db.Features.AsNoTracking()
-			.Where(feature => feature.IsActive && (includeUnpublished || feature.IsPublic))
-			.OrderByDescending(feature => feature.DiscordReleaseDate ?? DateOnly.FromDateTime(feature.CreatedAt.UtcDateTime))
+			.Where(feature => feature.IsActive ? includeUnpublished || feature.IsPublic : includeDisabled)
+			.OrderByDescending(feature => feature.IsActive)
+			.ThenByDescending(feature => feature.DiscordReleaseDate ?? DateOnly.FromDateTime(feature.CreatedAt.UtcDateTime))
 			.ThenByDescending(feature => feature.SortOrder)
 			.ThenBy(feature => feature.Title)
 			.Select(feature => new FeatureSummaryDto(
@@ -54,8 +55,9 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 				feature.Description,
 				feature.Category,
 				feature.DiscordReleaseDate,
-				feature.Implementations.Count(implementation => implementation.Status != ImplementationStatus.Released),
-				feature.Implementations.Count(implementation => implementation.Status == ImplementationStatus.Released)))
+				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Status != ImplementationStatus.Released) : 0,
+				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Status == ImplementationStatus.Released) : 0,
+				null, feature.IsActive))
 			.ToListAsync(cancellationToken);
 		await this._cache.WriteAsync(cacheKey, features, generation, s_cacheLifetime, s_cacheOptions, cancellationToken);
 		return features;
@@ -78,12 +80,12 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	{
 		var cacheKey = GetFeatureDetailsCacheKey(key, includeUnpublished);
 		var featureId = Guid.TryParse(key, out var parsedFeatureId) ? parsedFeatureId : Guid.Empty;
-		if (!includeUnpublished && !await this._db.Features.AsNoTracking().AnyAsync(
-			item => item.IsActive && item.IsPublic && (item.Key == key || item.Id == featureId),
+		if (!await this._db.Features.AsNoTracking().AnyAsync(
+			item => item.IsActive && (includeUnpublished || item.IsPublic) && (item.Key == key || item.Id == featureId),
 			cancellationToken))
 			return null;
 
-		// For public viewers, avoid serving a cached detail after a visibility revocation.
+		// Do not return an active cached detail after disablement or deletion.
 		var generation = includeUnpublished ? await this._cache.GetGenerationAsync(cancellationToken) : null;
 		var cached = await this._cache.ReadAsync<FeatureDetailsDto>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (cached is not null)
@@ -159,6 +161,20 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 
 		return pending.Where(entry => entry.Value.Any(libraryFilter.Contains))
 			.ToDictionary(entry => entry.Key, entry => entry.Value.Where(libraryFilter.Contains).ToArray());
+	}
+
+	internal async Task<FeatureDetailsDto?> GetDisabledFeatureAsync(string key, CancellationToken cancellationToken)
+	{
+		var id = Guid.TryParse(key, out var parsedId) ? parsedId : Guid.Empty;
+		var feature = await this._db.Features.AsNoTracking().AsSplitQuery()
+			.Include(item => item.References)
+			.Include(item => item.Media)
+			.FirstOrDefaultAsync(item => !item.IsActive && (item.Id == id || item.Key == key), cancellationToken);
+
+		return feature is null ? null : new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}", feature.Title, feature.Description,
+			feature.Category, feature.DocumentationUrl, feature.UpdatedAt, null, [], [], [],
+			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
+			[.. feature.Media.OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))], IsActive: false);
 	}
 
 	public Task<bool> IsImplementationVisibleAsync(Guid implementationId, bool includeUnpublished, CancellationToken cancellationToken = default)
@@ -382,6 +398,41 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 			[.. feature.Media.OrderBy(media => media.SortOrder).Select(media => ToFeatureMediaDto(feature.Id, media))], feature.Version))];
 	}
 
+	internal async Task<int> DeleteFeatureAsync(Guid featureId, uint expectedVersion, CancellationToken cancellationToken)
+	{
+		List<string> mediaKeys;
+		await using (var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken))
+		{
+			await this._db.LockGalleryAsync(featureId, cancellationToken);
+			var feature = await this._db.Features.FirstOrDefaultAsync(item => item.Id == featureId, cancellationToken)
+				?? throw new KeyNotFoundException("The tracker was not found.");
+			if (feature.Version != expectedVersion)
+				throw new DbUpdateConcurrencyException("This tracker changed after you opened the confirmation.");
+
+			mediaKeys = await this._db.FeatureMedia.Where(item => item.FeatureId == featureId)
+				.Select(item => item.StorageKey).ToListAsync(cancellationToken);
+			this._db.Features.Remove(feature);
+			await this.CommitWriteAsync(transaction, cancellationToken);
+		}
+
+		var cleanupFailures = 0;
+		foreach (var key in mediaKeys)
+		{
+			try
+			{
+				await this._mediaStore.DeleteAsync(key);
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				++cleanupFailures;
+				this._logger.LogWarning(ex, "Could not delete tracker media {StorageKey} after deleting tracker {FeatureId}", key, featureId);
+			}
+		}
+
+		await this.InvalidateTrackerAsync();
+		return cleanupFailures;
+	}
+
 	public async Task<uint> UpdateFeatureMetadataAsync(Guid featureId, string title, string? description, DateOnly? discordReleaseDate, bool isActive, bool isPublic, IReadOnlyList<FeatureReferenceInput>? references = null, CancellationToken cancellationToken = default, uint? expectedVersion = null)
 	{
 		var cleanTitle = title.Trim();
@@ -509,10 +560,10 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 		await this.InvalidateTrackerAsync();
 	}
 
-	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default)
+	public async Task<FeatureMediaFile?> GetFeatureMediaAsync(Guid featureId, Guid mediaId, bool includeUnpublished, CancellationToken cancellationToken = default, bool disabledOnly = false)
 	{
 		var media = await this._db.FeatureMedia.AsNoTracking()
-			.Where(item => item.Id == mediaId && item.FeatureId == featureId && item.Feature.IsActive && (includeUnpublished || (item.IsPublic && item.Feature.IsPublic)))
+			.Where(item => item.Id == mediaId && item.FeatureId == featureId && (disabledOnly ? !item.Feature.IsActive : item.Feature.IsActive && (includeUnpublished || (item.IsPublic && item.Feature.IsPublic))))
 			.Select(item => new { item.StorageKey, item.ContentType })
 			.FirstOrDefaultAsync(cancellationToken);
 		if (media is null)
@@ -1456,7 +1507,7 @@ public sealed partial class TrackerService(TrackerDbContext db, GitHubPullReques
 	private static partial Regex DiscordChannelAndMessageRegex { get; }
 }
 
-public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount, uint? Revision = null);
+public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount, uint? Revision = null, bool IsActive = true);
 public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media, uint Revision);
 public sealed record FeatureReferenceInput(FeatureReferenceKind Kind, string Url);
 public sealed record FeatureReferenceDto(string Kind, string Url);
@@ -1464,7 +1515,7 @@ public sealed record FeatureMediaDto(Guid Id, string Description, string Content
 public sealed record SetFeatureMediaPublicRequest(bool IsPublic);
 public sealed record FeatureMediaFile(string Path, string ContentType);
 public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status);
-public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media);
+public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media, bool IsActive = true);
 public sealed record StatusCountDto(string Name, int Count);
 public sealed record LanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
 public sealed record ImplementationDto(Guid Id, string LibraryKey, string Name, string Language, string? RepositoryUrl, string Status, string? Notes, bool ManualTracking, string? Version, string? ImplementationUrl, string? CommitUrl, IReadOnlyList<ReleaseDto> Releases, PullRequestDto? PullRequest, uint ImplementationRevision, uint LibraryRevision);

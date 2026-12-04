@@ -25,7 +25,13 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 		=> this.BeginLockedWriteAsync($"SELECT pg_advisory_xact_lock({1948352171}, {1})", cancellationToken);
 
 	internal Task<IDbContextTransaction> BeginGalleryWriteAsync(Guid featureId, CancellationToken cancellationToken)
-		=> this.BeginLockedWriteAsync($"SELECT pg_advisory_xact_lock(hashtextextended({featureId.ToString("D")}, 1948352171))", cancellationToken);
+		=> this.BeginLockedWriteAsync(GalleryLockCommand(featureId), cancellationToken);
+
+	internal Task<int> LockGalleryAsync(Guid featureId, CancellationToken cancellationToken)
+		=> this.Database.ExecuteSqlAsync(GalleryLockCommand(featureId), cancellationToken);
+
+	private static FormattableString GalleryLockCommand(Guid featureId)
+		=> $"SELECT pg_advisory_xact_lock(hashtextextended({featureId.ToString("D")}, 1948352171))";
 
 	private async Task<IDbContextTransaction> BeginLockedWriteAsync(FormattableString lockCommand, CancellationToken cancellationToken)
 	{

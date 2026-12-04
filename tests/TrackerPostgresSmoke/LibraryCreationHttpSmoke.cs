@@ -32,7 +32,7 @@ internal static class LibraryCreationHttpSmoke
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseUrls("http://127.0.0.1:0");
 		builder.Logging.ClearProviders();
-		var config = new Config { DiscordConfig = new() };
+		var config = new Config { DiscordConfig = new() { AllowLocalDev = true } };
 		using var discord = new DiscordClient(new DiscordConfiguration
 		{
 			Token = "tracker-smoke",
@@ -46,7 +46,8 @@ internal static class LibraryCreationHttpSmoke
 		builder.Services.AddDistributedMemoryCache();
 		builder.Services.AddSingleton<TrackerReadCache>();
 		builder.Services.AddSingleton<TrackerUpdates>();
-		builder.Services.AddSingleton<FeatureMediaStore>();
+		using var mediaFixture = new TrackerLifecycleHttpSmoke.MediaFixture();
+		builder.Services.AddSingleton(mediaFixture.Store);
 		builder.Services.AddScoped<TrackerService>();
 		builder.Services.AddScoped<TestBotRegistryService>();
 		builder.Services.AddDbContext<TrackerDbContext>(options => options.UseNpgsql(connectionString).AddInterceptors(new SaveFailure()));
@@ -64,6 +65,9 @@ internal static class LibraryCreationHttpSmoke
 		var routesType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ActivityAdminCatalogRoutes", throwOnError: true)!;
 		routesType.GetMethod("Map", BindingFlags.Static | BindingFlags.NonPublic)!
 			.Invoke(null, [app, discord, config.DiscordConfig, true, authorize]);
+
+		typeof(DiscordBot).GetMethod("MapTrackerLifecycleRoutes", BindingFlags.Static | BindingFlags.NonPublic)!
+			.Invoke(null, [app]);
 
 		await app.StartAsync(cancellationToken);
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
@@ -85,9 +89,11 @@ internal static class LibraryCreationHttpSmoke
 		await ExpectAsync(client, "Inject row conflict", HttpStatusCode.Conflict, "Another update changed this tracker", cancellationToken);
 		await ExpectAsync(client, "Inject unrelated conflict", HttpStatusCode.InternalServerError, "Could not add that library", cancellationToken);
 		Console.WriteLine("Passed: library create HTTP conflicts return 409 and unrelated database failures still return 500.");
+		await TrackerLifecycleHttpSmoke.VerifyAsync(client, db, mediaFixture, cancellationToken);
+
 	}
 
-	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (_, _) => Task.FromResult(true);
+	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (context, _) => Task.FromResult(context.Request.Host.Host == "127.0.0.1");
 
 	private static Task<HttpResponseMessage> AddAsync(HttpClient client, string name, string repo, CancellationToken cancellationToken)
 		=> client.PostAsJsonAsync("/api/admin/tracker/libraries", new { name, repositoryUrl = $"https://github.com/TestOrg/{repo}" }, cancellationToken);

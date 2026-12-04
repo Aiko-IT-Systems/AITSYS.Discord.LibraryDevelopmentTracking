@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type SubmitEvent } from "react";
+import { describeActivityError, HttpError } from "./auth";
 import type { FeatureMedia, FeatureReference, FeatureVisibility, Library, LibraryEditField } from "./functions";
 
 type ActivityJsonFetcher = <T>(
@@ -56,6 +57,10 @@ export function useFeatureAdmin({
 	const [featureEditRemovedMediaIds, setFeatureEditRemovedMediaIds] = useState<string[]>([]);
 	const [featureEditBusy, setFeatureEditBusy] = useState(false);
 	const featureSaveInFlight = useRef(false);
+	const [featureDeleteTarget, setFeatureDeleteTarget] = useState<FeatureVisibility | null>(null);
+	const [featureDeleteBusy, setFeatureDeleteBusy] = useState(false);
+	const [featureDeleteError, setFeatureDeleteError] = useState("");
+	const featureDeleteInFlight = useRef(false);
 	const featureMediaVisibilityOriginal = useRef(new Map<string, boolean>());
 	const [publicationLoading, setPublicationLoading] = useState(false);
 	const featureVisibilityRequestId = useRef(0);
@@ -79,6 +84,47 @@ export function useFeatureAdmin({
 		} finally {
 			if (visibilityRequest === featureVisibilityRequestId.current)
 				setPublicationLoading(false);
+		}
+	}
+
+	function openFeatureDelete(feature: FeatureVisibility) {
+		setFeatureDeleteError("");
+		setFeatureDeleteTarget(feature);
+	}
+
+	function closeFeatureDelete() {
+		if (!featureDeleteInFlight.current) setFeatureDeleteTarget(null);
+	}
+
+	async function deleteFeature() {
+		const target = featureDeleteTarget;
+		if (featureDeleteInFlight.current || !target?.revision) return;
+		featureDeleteInFlight.current = true;
+		setFeatureDeleteBusy(true);
+		setFeatureDeleteError("");
+		setAdminStatus("");
+		clearError();
+		try {
+			const result = await fetchActivityJson<{ attachmentCleanupFailures: number }>(
+				`/api/admin/tracker/features/${encodeURIComponent(target.id)}?${new URLSearchParams({ revision: String(target.revision) })}`,
+				{ method: "DELETE" },
+			);
+			++featureVisibilityRequestId.current;
+			setFeatureVisibility((current) => current.filter((feature) => feature.id !== target.id));
+			setFeatureDeleteTarget(null);
+			setAdminStatus(result.attachmentCleanupFailures
+				? `Tracker deleted. ${result.attachmentCleanupFailures} attachment files still need cleanup.`
+				: "Tracker deleted.");
+			await Promise.all([loadFeatureVisibility(), loadTrackers(true, null, false)]);
+		} catch (cause) {
+			setFeatureDeleteError(cause instanceof HttpError && cause.status === 405
+				? "This Activity server doesn’t support tracker deletion yet (405). Reopen the Activity after the server is updated."
+				: describeActivityError(cause, "Couldn't delete this tracker."));
+			if (cause instanceof HttpError && (cause.status === 409 || cause.status === 404))
+				await loadFeatureVisibility();
+		} finally {
+			featureDeleteInFlight.current = false;
+			setFeatureDeleteBusy(false);
 		}
 	}
 
@@ -316,6 +362,12 @@ export function useFeatureAdmin({
 		removeFeatureEditMedia,
 		removePendingFeatureEditFile,
 		featureEditBusy,
+		featureDeleteTarget,
+		featureDeleteBusy,
+		featureDeleteError,
+		openFeatureDelete,
+		closeFeatureDelete,
+		deleteFeature,
 		publicationLoading,
 		loadFeatureVisibility,
 		beginFeatureEdit,

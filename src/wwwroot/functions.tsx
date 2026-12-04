@@ -13,7 +13,7 @@ import {
 	openActivityUserPopout,
 	type ViewerIdentity,
 } from "./auth";
-export type TrackerListItem = { id: string; name: string; customId: string };
+export type TrackerListItem = { id: string; name: string; customId: string; isActive: boolean };
 export type AminTracker = {
 	id: string;
 	name: string;
@@ -97,6 +97,7 @@ export type TrackerDetails = {
 	icon?: string | null;
 	url?: string | null;
 	lastEditedAt?: string | null;
+	isActive?: boolean;
 	statusCounts: StatusCount[];
 	languageBreakdown: LanguageBreakdown[];
 	libraries: Library[];

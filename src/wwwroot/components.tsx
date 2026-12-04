@@ -363,6 +363,12 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 	const featureMediaInputRef = useRef<HTMLInputElement>(null);
 	const {
 		featureVisibility,
+		featureDeleteTarget,
+		featureDeleteBusy,
+		featureDeleteError,
+		openFeatureDelete,
+		closeFeatureDelete,
+		deleteFeature,
 		adminFeatureSearch,
 		setAdminFeatureSearch,
 		featureEditId,
@@ -784,6 +790,15 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 												beginFeatureEdit(feature)
 											}
 										/>
+										<IconButton
+											aria-label={`Delete ${feature.title}`}
+											title={`Delete ${feature.title}`}
+											size="sm"
+											variant="critical-primary"
+											icon={TrashIcon}
+											disabled={editing || featureDeleteBusy || !feature.revision}
+											onClick={() => openFeatureDelete(feature)}
+										/>
 									</div>
 									{isEditing && renderFeatureEditForm()}
 								</div>
@@ -808,6 +823,21 @@ export function TrackerAdminPanel({ controller, children }: TrackerAdminPanelPro
 				</div>
 			</details>
 			{children}
+			<Modal open={featureDeleteTarget !== null} onClose={closeFeatureDelete} dismissable={!featureDeleteBusy} role="alertdialog" size="sm">
+				<ModalHeader title="Permanently delete tracker?" subtitle={featureDeleteTarget?.title} />
+				<ModalBody>
+					<Text variant="text-md/normal" tag="p">
+						This deletes the tracker, its references and attachments, and all its library implementation records, PRs, releases, and history. The libraries themselves stay. This cannot be undone.
+					</Text>
+					{featureDeleteError && (
+						<Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{featureDeleteError}</Text>
+					)}
+				</ModalBody>
+				<ModalActionBar actions={[
+					{ text: "Cancel", variant: "secondary", disabled: featureDeleteBusy, onClick: closeFeatureDelete },
+					{ text: "Delete tracker", variant: "critical-primary", loading: featureDeleteBusy, disabled: !!featureDeleteError, onClick: () => void deleteFeature() },
+				]} />
+			</Modal>
 		</section>
 	);
 }

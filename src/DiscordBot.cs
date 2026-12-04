@@ -620,8 +620,7 @@ public sealed class DiscordBot
 		this.WebApplication.MapGet("/api/tracking/notions", (ActivityTrackingService tracking) =>
 			Results.Json(tracking.GetTrackedNotions()));
 
-		this.WebApplication.MapGet("/api/tracking/features", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
-			Results.Json(await tracker.GetFeaturesAsync(CanViewUnpublishedActivityFeatures(context, auth), cancellationToken)));
+		MapTrackerLifecycleRoutes(this.WebApplication);
 
 		this.WebApplication.MapGet("/api/tracking/updates", (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, TrackerUpdates updates, CancellationToken cancellationToken) =>
 		{
@@ -632,12 +631,6 @@ public sealed class DiscordBot
 
 			context.Response.Headers["X-Accel-Buffering"] = "no";
 			return Results.ServerSentEvents(updates.ReadAsync(() => localDev || sessions.GetSession(session?.SessionId) is not null, cancellationToken));
-		});
-
-		this.WebApplication.MapGet("/api/tracking/features/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>
-		{
-			var feature = await tracker.GetFeatureAsync(featureKey, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
-			return feature is null ? Results.NotFound(new { message = "The requested feature was not found." }) : Results.Json(feature);
 		});
 
 		this.WebApplication.MapGet("/api/tracking/pending-work", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
@@ -880,6 +873,11 @@ public sealed class DiscordBot
 			CancellationToken cancellationToken) =>
 		{
 			var media = await tracker.GetFeatureMediaAsync(featureId, mediaId, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			if (media is null && await CanViewDisabledTrackersAsync(context, auth))
+			{
+				context.Response.Headers.CacheControl = "no-store";
+				media = await tracker.GetFeatureMediaAsync(featureId, mediaId, includeUnpublished: true, cancellationToken, disabledOnly: true);
+			}
 			return media is null
 				? Results.NotFound()
 				: Results.File(media.Path, media.ContentType, enableRangeProcessing: media.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase));
@@ -1562,6 +1560,57 @@ public sealed class DiscordBot
 
 	private static async Task<bool> CanManageNotionsAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageNotionsAsync(session));
+
+	internal static void MapTrackerLifecycleRoutes(WebApplication app)
+	{
+		app.MapGet("/api/tracking/features", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			return Results.Json(await tracker.GetFeaturesAsync(CanViewUnpublishedActivityFeatures(context, auth), cancellationToken,
+				includeDisabled: await CanViewDisabledTrackersAsync(context, auth)));
+		});
+
+		app.MapGet("/api/tracking/features/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>
+		{
+			var feature = await tracker.GetFeatureAsync(featureKey, CanViewUnpublishedActivityFeatures(context, auth), cancellationToken);
+			if (feature is null && await CanViewDisabledTrackersAsync(context, auth))
+			{
+				context.Response.Headers.CacheControl = "no-store";
+				feature = await tracker.GetDisabledFeatureAsync(featureKey, cancellationToken);
+			}
+			return feature is null ? Results.NotFound(new { message = "The requested feature was not found." }) : Results.Json(feature);
+		});
+
+		app.MapDelete("/api/admin/tracker/features/{featureId:guid}", async (
+			HttpContext context, Guid featureId, uint? revision, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
+		{
+			if (!await CanManageNotionsAsync(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (revision is null or 0)
+				return Results.BadRequest(new { message = "Open a fresh confirmation before deleting this tracker." });
+
+			try
+			{
+				var attachmentCleanupFailures = await tracker.DeleteFeatureAsync(featureId, revision.Value, cancellationToken);
+				return Results.Json(new { attachmentCleanupFailures });
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (DbUpdateConcurrencyException)
+			{
+				return Results.Conflict(new { message = "This tracker changed. Refresh the list and confirm the deletion again." });
+			}
+		});
+	}
+
+	private static Task<bool> CanViewDisabledTrackersAsync(HttpContext context, ActivityAuthService auth)
+		=> auth.IsLocalDevAllowed(context.Request)
+			|| auth.IsDesignModeAdmin
+			|| context.Items[typeof(ActivitySession)] is ActivitySession { Type: "Admin" or "Employee" }
+			? CanManageNotionsAsync(context, auth)
+			: Task.FromResult(false);
 
 	private static bool CanViewUnpublishedActivityFeatures(HttpContext context, ActivityAuthService auth)
 	{

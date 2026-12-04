@@ -17,6 +17,7 @@ import {
 	IconButton,
 	TabBar,
 	Card,
+	Chip,
 	ButtonGroup,
 	Button,
 	XIcon,
@@ -39,6 +40,7 @@ import {
 	getAuthConfig,
 	openActivityLink,
 	openTrackedMediaInViewer,
+	openActivityMediaViewer,
 	openActivityShareContent,
 	openActivityShareMoment,
 	shareActivityLink,
@@ -181,6 +183,7 @@ function App() {
 			session.user.type === "Employee");
 	const adminView = canManageTrackers && view === "admin";
 	const TrackerPanel = canManageTrackers ? TabBar.Panel : "div";
+	const trackerDisabled = currentTracker?.isActive === false;
 	const trackerReferences = currentTracker?.references ?? [];
 	const gremlinDocumentationCommitUrl = trackerReferences.find(
 		(reference) => reference.kind === "GremlinDocumentationCommit",
@@ -268,8 +271,8 @@ function App() {
 		availableTrackers = trackers,
 		keepVisible = false,
 	) {
-		if (!availableTrackers.some((tracker) => tracker.id === id))
-			return true;
+		const listItem = availableTrackers.find((tracker) => tracker.id === id);
+		if (!listItem) return true;
 		selectedIdRef.current = id;
 		setSelectedId(id);
 		if (!keepVisible) {
@@ -279,16 +282,17 @@ function App() {
 		}
 		const thisRequest = ++requestId.current;
 		try {
-			const tracker = refresh
-				? await fetchFeatureDetails(id, true)
-				: (trackerDetailsById[id] ?? (await fetchFeatureDetails(id)));
+			const cached = trackerDetailsById[id];
+			const tracker = refresh || !cached || (cached.isActive !== false) !== listItem.isActive
+				? await fetchFeatureDetails(id, refresh)
+				: cached;
 			if (thisRequest === requestId.current) {
 				setTrackerDetailsById((existing) => ({
 					...existing,
 					[id]: tracker,
 				}));
 				setCurrentTracker(tracker);
-				if (keepVisible) return true;
+				if (keepVisible || tracker.isActive === false) return true;
 				const config = await getAuthConfig();
 				if (!config.localDevActive && config.activityRequired)
 					await setActivityPresence({
@@ -343,7 +347,7 @@ function App() {
 		try {
 			const [features, pendingWork] = await Promise.all([
 				fetchActivityJson<
-					Array<{ id: string; customId: string; title: string }>
+					Array<{ id: string; customId: string; title: string; isActive?: boolean }>
 				>("/api/tracking/features"),
 				fetchActivityJson<Record<string, string[]>>(
 					"/api/tracking/pending-work",
@@ -354,11 +358,13 @@ function App() {
 				id: feature.id,
 				name: feature.title,
 				customId: feature.customId,
+				isActive: feature.isActive !== false,
 			}));
 			setTrackers(loaded);
 			setTrackerDetailsById({});
-			if (localPendingPreviewRef.current && loaded.length > 0) {
-				const firstFeatureId = loaded[0].id;
+			const firstActive = loaded.find((tracker) => tracker.isActive);
+			if (localPendingPreviewRef.current && firstActive) {
+				const firstFeatureId = firstActive.id;
 				const pendingForFirstFeature =
 					pendingWork?.[firstFeatureId] ?? [];
 				setPendingWorkByFeature({
@@ -610,14 +616,14 @@ function App() {
 		pendingWorkByFeature[trackerId] ?? [];
 	const trackerOptions = trackers.map((tracker) => ({
 		value: tracker.id,
-		label: tracker.name,
+		label: tracker.isActive ? tracker.name : `${tracker.name} (Disabled)`,
 	}));
 	const pendingInboxItems = trackers
 		.map((tracker) => ({
 			tracker: tracker,
 			libraries: getPendingLibraries(tracker.id),
 		}))
-		.filter((item) => item.libraries.length > 0);
+		.filter((item) => item.tracker.isActive && item.libraries.length > 0);
 	const pendingInboxCount = pendingInboxItems.length;
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
@@ -995,6 +1001,7 @@ function App() {
 													<Heading level={1}>
 														{currentTracker.title}
 													</Heading>
+													{trackerDisabled && <Chip text="Disabled" variant="grayDark" />}
 													<Text
 														variant="text-md/normal"
 														color="text-subtle"
@@ -1076,7 +1083,7 @@ function App() {
 														icon={InviteIcon}
 														loading={shareBusy}
 														disabled={
-															!currentTracker.customId
+															trackerDisabled || !currentTracker.customId
 														}
 														onClick={() =>
 															void shareCurrentActivity()
@@ -1106,13 +1113,13 @@ function App() {
 																			type="button"
 																			aria-label={`View image: ${media.description}`}
 																			title={media.description}
-																			onClick={() =>
-																				void openTrackedMediaInViewer(currentTracker.id, media.id, {
-																					url: new URL(media.url, window.location.origin).href,
-																					type: "image",
-																					alt: media.description,
-																				}).catch((cause) => showError(cause, "Couldn't open media"))
-																			}
+																			onClick={() => {
+																				const item = { url: new URL(media.url, window.location.origin).href, type: "image" as const, alt: media.description };
+																				void (trackerDisabled
+																					? openActivityMediaViewer([item], 0)
+																					: openTrackedMediaInViewer(currentTracker.id, media.id, item)
+																				).catch((cause) => showError(cause, "Couldn't open media"));
+																			}}
 																		>
 																			<img src={media.url} alt="" loading="lazy" />
 																		</button>
@@ -1146,6 +1153,7 @@ function App() {
 											</details>
 										)}
 										</Card>
+										{!trackerDisabled && <>
 										<section
 											className="metrics-grid"
 											aria-label="Implementation status"
@@ -1238,6 +1246,7 @@ function App() {
 											ownLibraryNames={viewer.libraries ?? []}
 											viewerId={viewer.id}
 										/>
+										</>}
 									</>
 								)}
 							</TrackerPanel>
