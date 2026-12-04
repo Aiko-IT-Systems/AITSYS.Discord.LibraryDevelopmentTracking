@@ -138,6 +138,9 @@ public sealed class DiscordBot
 		{
 			this.DiscordClient.GuildAvailable += (client, args) => ActivityAdminCatalogRoutes.RecordCachedBotsAsync(args.Guild, TrackerScopeFactory,
 				config.DiscordConfig, client.Logger, Shutdown.Token);
+			var registryGuilds = ActivityAdminCatalogRoutes.GetRegistryGuilds(config.DiscordConfig);
+			this.DiscordClient.MessageCreated += (client, args) => ActivityAdminCatalogRoutes.RecordBotJoinAsync(args.Guild, args.Message,
+				registryGuilds, TrackerScopeFactory, client.Logger, Shutdown.Token);
 		}
 		this.DiscordClient.Ready += async (client, args) =>
 		{

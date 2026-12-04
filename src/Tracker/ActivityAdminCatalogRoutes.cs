@@ -241,7 +241,22 @@ internal static class ActivityAdminCatalogRoutes
 			var directory = designPreview || guildId is null
 				? new RegistryPeople([], [])
 				: ReadRegisteredPeople(discord, guildIds, selectedGuildId, bots);
-			return Results.Json(new { guilds, libraries, bots, directory.People, directory.BotGuilds });
+			var registeredIds = bots.Select(bot => bot.BotId).ToArray();
+			var currentIds = visibleBotIds ?? [];
+			IQueryable<TestBotJoinEvidence> evidence = db.Set<TestBotJoinEvidence>().AsNoTracking()
+				.Where(join => join.GuildId == guildId);
+			var recentInstallerHints = designPreview || guildId is null ? [] : await evidence
+				.Where(join => registeredIds.Contains(join.BotId)).ToArrayAsync(token);
+			var suggestions = designPreview || guildId is null || currentIds.Length is 0 ? [] : await evidence
+				.Where(join => currentIds.Contains(join.BotId) && !registeredIds.Contains(join.BotId))
+				.OrderByDescending(join => join.JoinedAt).ThenBy(join => join.BotId).Take(100).ToArrayAsync(token);
+			var suggestedPeople = memberCache is null ? [] : suggestions.Concat(recentInstallerHints)
+				.SelectMany(join => new[] { join.BotId, join.InstallerId }).Distinct(StringComparer.Ordinal)
+				.Select(id => memberCache.GetValueOrDefault(ulong.Parse(id, CultureInfo.InvariantCulture)))
+				.OfType<DiscordMember>().Select(ToRegistryMember).ToArray();
+			var people = directory.People.Concat(suggestedPeople).DistinctBy(person => person.Id).ToArray();
+			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints,
+				importAvailable = !designPreview && guildId is not null });
 		});
 
 		app.MapGet("/api/admin/tracker/test-bots/members", async (HttpContext context, ActivityAuthService auth, string? guildId) =>
@@ -261,6 +276,78 @@ internal static class ActivityAdminCatalogRoutes
 				.ThenBy(member => member.Id, StringComparer.Ordinal).ToArray();
 			var botGuilds = ReadSuggestedBotLocations(discord, guildIds, selectedGuildId, cachedMembers);
 			return Results.Json(new { members, available = cachedMembers.Length is not 0, botGuilds });
+		});
+
+		app.MapGet("/api/admin/tracker/test-bots/import", async (HttpContext context, ActivityAuthService auth,
+			TestBotRegistryService registry, ILogger<TestBotRegistryService> logger, string? guildId, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession)
+				return Results.Json(new { message = "Sign into Discord to import test bots." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (!TryGetAllowedGuild(guildId, guildIds, out var selectedGuildId))
+				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
+			if (designPreview || !discord.Guilds.TryGetValue(selectedGuildId, out var guild) || guild.IsUnavailable)
+				return Results.Conflict(new { message = "The selected server’s members are unavailable." });
+
+			try
+			{
+				var bots = await FetchImportsAsync(guild, token);
+				var registered = (await registry.ReadRegisteredBotIdsAsync(bots.Select(bot => bot.Id).ToArray(),
+					guildIds.Select(TestBotJoinDiscovery.FormatId).ToArray(), token)).ToHashSet(StringComparer.Ordinal);
+				var missing = bots.Where(bot => !registered.Contains(bot.Id)).OrderBy(bot => bot.DisplayName, StringComparer.OrdinalIgnoreCase)
+					.ThenBy(bot => bot.Username, StringComparer.OrdinalIgnoreCase).ThenBy(bot => bot.Id, StringComparer.Ordinal).ToArray();
+				if (missing.Length > ImportLimit)
+					return Results.Conflict(new { message = $"This server has more than {ImportLimit} missing bots. No entries were added." });
+				return Results.Json(new { guildId, bots = missing });
+			}
+			catch (TestBotRegistryException ex)
+			{
+				return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				logger.LogWarning(ex, "Could not read the bot roster in guild {GuildId}.", selectedGuildId);
+				return Results.Json(new { message = "Could not load the server’s bot roster. Try again later." }, statusCode: StatusCodes.Status502BadGateway);
+			}
+		});
+
+		app.MapPost("/api/admin/tracker/test-bots/import", async (HttpContext context, ActivityAuthService auth,
+			TestBotRegistryService registry, RegistryImportRequest request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+				return Results.Json(new { message = "Sign into Discord to import test bots." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (!TryGetAllowedGuild(request.GuildId, guildIds, out var selectedGuildId))
+				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
+			if (request.BotIds is not { Length: > 0 and <= ImportLimit }
+				|| request.BotIds.Any(id => !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+					|| number is 0 || TestBotJoinDiscovery.FormatId(number) != id))
+				return Results.BadRequest(new { message = "Choose valid bot accounts from the preview." });
+			if (designPreview || !discord.Guilds.TryGetValue(selectedGuildId, out var guild) || guild.IsUnavailable)
+				return Results.Conflict(new { message = "The selected server’s members are unavailable." });
+
+			try
+			{
+				var bots = (await FetchImportsAsync(guild, token)).Select(bot => bot.Id).ToHashSet(StringComparer.Ordinal);
+				var reviewed = request.BotIds.Distinct(StringComparer.Ordinal).ToArray();
+				var eligible = reviewed.Where(bots.Contains).ToArray();
+				var added = await registry.ImportMissingAsync(request.GuildId!, guildIds.Select(TestBotJoinDiscovery.FormatId).ToArray(),
+					eligible, TestBotJoinDiscovery.FormatId(session.UserId), token);
+				return Results.Json(new { added, skipped = reviewed.Length - added });
+			}
+			catch (TestBotRegistryException ex)
+			{
+				return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				logger.LogWarning(ex, "Could not import test bots for guild {GuildId}.", selectedGuildId);
+				return Results.Json(new { message = "Could not complete the import. Refresh the registry before retrying." }, statusCode: StatusCodes.Status502BadGateway);
+			}
 		});
 
 		app.MapPost("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth,
@@ -299,6 +386,32 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 	}
+
+	private const int ImportLimit = 2000;
+	private static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, byte> ActiveRosterReads = new();
+
+	private static async Task<RegistryMember[]> FetchImportsAsync(DiscordGuild guild, CancellationToken token)
+	{
+		if (!ActiveRosterReads.TryAdd(guild.Id, 0))
+			throw new TestBotRegistryException(409, "A roster fetch is already running for this server.");
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+		timeout.CancelAfter(TimeSpan.FromSeconds(30));
+		try
+		{
+			var members = await guild.GetAllMembersAsync(timeout.Token);
+			return members.Where(member => member.IsBot).DistinctBy(member => member.Id).Select(ToRegistryMember).ToArray();
+		}
+		catch (OperationCanceledException) when (!token.IsCancellationRequested)
+		{
+			throw new TestBotRegistryException(504, "The server roster took too long to load. Try again later.");
+		}
+		finally
+		{
+			ActiveRosterReads.TryRemove(guild.Id, out _);
+		}
+	}
+
+	private sealed record RegistryImportRequest(string? GuildId, string[]? BotIds);
 
 	private static IReadOnlyDictionary<ulong, DiscordMember>? GetAvailableMembers(DiscordClient discord, ulong guildId)
 		=> discord.Guilds.TryGetValue(guildId, out var guild) && !guild.IsUnavailable ? guild.Members : null;
@@ -395,6 +508,25 @@ internal static class ActivityAdminCatalogRoutes
 		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
 			logger.LogWarning(ex, "Could not record cached test-bot observations.");
+		}
+	}
+
+	internal static async Task RecordBotJoinAsync(DiscordGuild? guild, DiscordMessage message, IReadOnlySet<ulong> allowedGuilds,
+		IServiceScopeFactory? scopeFactory, ILogger logger, CancellationToken token)
+	{
+		if (scopeFactory is null || guild is null || !allowedGuilds.Contains(guild.Id)
+			|| TestBotJoinDiscovery.Read(guild.Id, message) is not { } join)
+			return;
+
+		try
+		{
+			await using var scope = scopeFactory.CreateAsyncScope();
+			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+			await TestBotJoinDiscovery.StoreAsync(db, join.GuildId, [join], token);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			logger.LogWarning(ex, "Could not record a test-bot join in guild {GuildId}.", guild.Id);
 		}
 	}
 

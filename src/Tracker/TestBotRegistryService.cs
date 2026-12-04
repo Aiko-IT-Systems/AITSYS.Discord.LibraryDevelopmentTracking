@@ -140,7 +140,8 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			entry.RetiredAt = null;
 		else
 		{
-			if (request.MaintainerIds is not { Length: >= 1 and <= 10 })
+			if (request.MaintainerIds is not { Length: <= 10 }
+				|| (creating || entry.MaintainerIds.Length is not 0) && request.MaintainerIds.Length is 0)
 				throw new TestBotRegistryException(400, "Enter between 1 and 10 maintainer IDs.");
 			var maintainers = request.MaintainerIds.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
 			var purpose = request.Purpose?.Trim();
@@ -182,6 +183,44 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 
 		return new(entry.BotId, entry.MaintainerIds, entry.Purpose, entry.LibraryId,
 			entry.UpdatedAt, entry.RetiredAt, entry.Observation?.LastSeenAt, entry.Revision, entry.GuildId);
+	}
+
+	internal Task<string[]> ReadRegisteredBotIdsAsync(string[] botIds, string[] guildIds, CancellationToken token)
+		=> database.Set<TestBotRegistryEntry>().AsNoTracking()
+			.Where(entry => botIds.Contains(entry.BotId) && guildIds.Contains(entry.GuildId))
+			.Select(entry => entry.BotId).Distinct().ToArrayAsync(token);
+
+	internal async Task<int> ImportMissingAsync(string guildId, string[] allowedGuildIds, string[] botIds, string actorId,
+		CancellationToken token)
+	{
+		if (botIds.Length is 0)
+			return 0;
+
+		var now = DateTimeOffset.UtcNow;
+		await using var transaction = await database.Database.BeginTransactionAsync(token);
+		// Serialize roster imports across replicas and servers. Manual registration still uses the per-server unique key.
+		await database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({6983950242685933741L})", token);
+		var added = await database.Database.ExecuteSqlAsync($"""
+			WITH added AS (
+				INSERT INTO "TestBotRegistry" ("GuildId", "BotId", "MaintainerIds", "UpdatedAt")
+				SELECT {guildId}, candidate."BotId", ARRAY[]::text[], {now}
+				FROM (SELECT DISTINCT unnest({botIds}) AS "BotId") AS candidate
+				WHERE NOT EXISTS (
+					SELECT 1 FROM "TestBotRegistry" AS registered
+					WHERE registered."BotId" = candidate."BotId" AND registered."GuildId" = ANY({allowedGuildIds})
+				)
+				ORDER BY candidate."BotId"
+				ON CONFLICT ("GuildId", "BotId") DO NOTHING
+				RETURNING "GuildId", "BotId"
+			), audited AS (
+				INSERT INTO "TestBotRegistryAudit" ("Id", "GuildId", "BotId", "ActorId", "Action", "OccurredAt")
+				SELECT gen_random_uuid(), "GuildId", "BotId", {actorId}, 'import', {now} FROM added
+			)
+			INSERT INTO "TestBotRegistryObservations" ("GuildId", "BotId", "LastSeenAt")
+			SELECT "GuildId", "BotId", {now} FROM added
+			""", token);
+		await transaction.CommitAsync(token);
+		return added;
 	}
 
 	public Task<int> RecordObservedAsync(string guildId, IReadOnlyCollection<string> seenBotIds, CancellationToken cancellationToken)

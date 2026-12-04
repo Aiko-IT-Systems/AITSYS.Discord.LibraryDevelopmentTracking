@@ -1599,6 +1599,18 @@ button {
 	outline-offset: 2px;
 }
 
+.test-bot-suggestions {
+	margin: 0 12px 8px;
+}
+
+.test-bot-suggestion {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
 .test-bot-list:empty {
 	display: none;
 }

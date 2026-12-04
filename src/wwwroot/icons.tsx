@@ -92,6 +92,12 @@ function libraryArchiveIcon(arrow: string): IconComponent {
 export const LibraryArchiveIcon = libraryArchiveIcon("M12 11v7m-3-3 3 3 3-3");
 export const LibraryRestoreIcon = libraryArchiveIcon("M12 18v-7m-3 3 3-3 3 3");
 
+export const BotImportIcon: IconComponent = ({ size = 20, color = "currentColor", className }) => (
+	<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+		<path d="M12 3v10m-4-4 4 4 4-4M7 13H5l-2 4v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2l-2-4h-2M3 17h5l1 2h6l1-2h5" />
+	</svg>
+);
+
 export const GitHubIcon: IconComponent = ({
 	size = 20,
 	color = "currentColor",

@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204035319_RemoveTestBotRegistryLabel";
+    public override string LastMigrationId => "20261204042023_AddTestBotJoinEvidence";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -166,6 +166,29 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ImplementationId", "OccurredAt");
 
                 b.ToTable("StatusEvents");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinEvidence", b =>
+            {
+                b.Property<string>("GuildId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("BotId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("InstallerId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset>("JoinedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("GuildId", "BotId");
+
+                b.ToTable("TestBotJoinEvidence");
             });
 
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryAuditEntry", b =>

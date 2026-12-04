@@ -50,6 +50,7 @@ try
 			WHERE table_schema = 'public' AND table_name = 'TestBotRegistry' AND column_name = 'BotName') AS "Value"
 		""").SingleAsync(cancellationToken), "the legacy bot label column is removed");
 	Console.WriteLine("Passed: legacy registration upgrades without losing its retained metadata.");
+	await BotJoinDiscoverySmoke.VerifyAsync(setup, cancellationToken);
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
 	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
 

@@ -3,7 +3,7 @@ import { Button, Card, Checkbox, Chip, Combobox, Modal, ModalActionBar, ModalBod
 import { ActionTooltipButton } from "./action-tooltip-button";
 import { describeActivityError } from "./auth";
 import { ViewerAvatar } from "./functions";
-import { EditIcon, RefreshIcon } from "./icons";
+import { BotImportIcon, EditIcon, RefreshIcon } from "./icons";
 
 type RegistryOption = { id: string; name: string };
 type RegistryMember = { id: string; username: string; displayName?: string | null; avatarHash?: string | null; isBot: boolean };
@@ -19,11 +19,17 @@ type RegistryBot = {
 	lastSeenAt: string | null;
 	revision: number;
 };
+type JoinHint = { botId: string; installerId: string; joinedAt: string };
+type RosterPreview = { guildId: string; bots: RegistryMember[] };
+type RosterImport = { added: number; skipped: number };
 type RegistrySnapshot = {
 	guilds: RegistryOption[];
 	libraries: RegistryOption[];
 	bots: RegistryBot[];
 	people?: RegistryMember[];
+	suggestions?: JoinHint[];
+	recentInstallerHints?: JoinHint[];
+	importAvailable?: boolean;
 	botGuilds?: Record<string, string[]>;
 };
 type Draft = {
@@ -119,6 +125,9 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 	const [manualMaintainers, setManualMaintainers] = useState("");
 	const [dialogError, setDialogError] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [readingRoster, setReadingRoster] = useState(false);
+	const [importPreview, setImportPreview] = useState<RosterPreview | null>(null);
+	const [importError, setImportError] = useState("");
 	const activeRequest = useRef(false);
 
 	const editing = draft !== null;
@@ -184,6 +193,54 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 		}
 	}
 
+	async function previewImport() {
+		if (!guildId || activeRequest.current) return;
+		activeRequest.current = true;
+		setBusy(true);
+		setReadingRoster(true);
+		setImportError("");
+		try {
+			const result = await fetchActivityJson<RosterPreview>(endpoint + "/import?" + new URLSearchParams({ guildId }));
+			if (result.guildId === guildId) setImportPreview(result);
+		} catch (cause) {
+			onError(cause, "Couldn't load the server's bot roster");
+		} finally {
+			activeRequest.current = false;
+			setBusy(false);
+			setReadingRoster(false);
+		}
+	}
+
+	async function applyImport() {
+		if (!importPreview?.bots.length || activeRequest.current) return;
+		const preview = importPreview;
+		activeRequest.current = true;
+		setBusy(true);
+		setImportError("");
+		let result: RosterImport | null = null;
+		try {
+			result = await fetchActivityJson<RosterImport>(endpoint + "/import", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ guildId: preview.guildId, botIds: preview.bots.map((bot) => bot.id) }),
+			});
+			setImportPreview(null);
+			setShowRetired(false);
+			setExpandedBot(null);
+			setQuery("");
+		} catch (cause) {
+			setImportError(describeActivityError(cause, "Couldn't import the bots."));
+		} finally {
+			activeRequest.current = false;
+			setBusy(false);
+		}
+		if (result) {
+			await load(preview.guildId);
+			const summary = "Added " + result.added + (result.added === 1 ? " bot." : " bots.");
+			onSuccess?.(summary + (result.skipped ? " Skipped " + result.skipped + " no longer eligible." : ""));
+		}
+	}
+
 	async function apply() {
 		if (!confirmation || !guildId || activeRequest.current) return;
 		const { draft: pending, action } = confirmation;
@@ -230,6 +287,10 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 		const person = profiles.get(id);
 		return (person?.isBot && memberName(person)) || (id ? "Bot " + id : "Unknown bot");
 	};
+	const personLabel = (id: string) => {
+		const member = profiles.get(id);
+		return member ? memberName(member) : id;
+	};
 	const term = query.trim().toLowerCase();
 	const visibleBots = snapshot?.bots.filter((bot) => (showRetired === !!bot.retiredAt)
 		&& [botDisplayName(bot.botId), bot.botId, ...bot.maintainerIds, bot.purpose ?? "", libraryName(bot.libraryId),
@@ -238,6 +299,10 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 				return person ? [person.username, memberName(person)] : [];
 			})].some((value) => value.toLowerCase().includes(term)))
 		.sort((left, right) => Number(!!left.retiredAt) - Number(!!right.retiredAt) || botDisplayName(left.botId).localeCompare(botDisplayName(right.botId))) ?? [];
+
+	const installerHints = new Map(snapshot?.recentInstallerHints?.map((hint) => [hint.botId, hint]));
+	const suggestions = (snapshot?.suggestions ?? []).filter((hint) => !snapshot?.bots.some((bot) => bot.botId === hint.botId)
+		&& [botDisplayName(hint.botId), hint.botId, personLabel(hint.installerId)].some((value) => value.toLowerCase().includes(term)));
 
 	const cachedGuildIds = (id: string) => [...new Set([
 		...(snapshot?.botGuilds?.[id] ?? []),
@@ -250,10 +315,6 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 	};
 	const avatar = (id: string, fallback: string) => <ViewerAvatar key={id}
 		viewer={profiles.get(id) ?? { id, username: fallback }} className="test-bot-avatar" onError={onError} />;
-	const personLabel = (id: string) => {
-		const member = profiles.get(id);
-		return member ? memberName(member) : id;
-	};
 	const maintainerTag = (id: string) => {
 		const hash = profiles.get(id)?.avatarHash;
 		return { id, label: personLabel(id), accessibilityHint: "Delete to remove", icon: hash ? {
@@ -275,8 +336,10 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 		</Text>;
 	};
 
+	const draftSuggestion = draft ? installerHints.get(draft.botId) ?? snapshot?.suggestions?.find((hint) => hint.botId === draft.botId) : undefined;
+	const mayLeaveUnassigned = draft?.revision != null && snapshot?.bots.some((bot) => bot.botId === draft.botId && bot.maintainerIds.length === 0);
 	const canReview = draft && validId(draft.botId.trim())
-		&& draft.maintainers.length > 0 && draft.maintainers.length <= 10 && draft.maintainers.every(validId);
+		&& (mayLeaveUnassigned || draft.maintainers.length > 0) && draft.maintainers.length <= 10 && draft.maintainers.every(validId);
 	const modalTitle = confirmation
 		? confirmation.action === "retire" ? "Retire test bot?" : confirmation.action === "restore" ? "Restore test bot?" : "Confirm test bot details"
 		: draft?.revision === null ? "Register a test bot" : "Edit test bot";
@@ -312,9 +375,37 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 							</div>
 							<ActionTooltipButton aria-label="Refresh test bots" tooltip="Refresh test bots" variant="secondary" size="md"
 								icon={RefreshIcon} loading={busy} disabled={!!draft || !!confirmation} onClick={() => void load()} />
-							<Button text="Register bot" size="md" variant={draft || confirmation ? "secondary" : "primary"}
-								disabled={busy || !guildId || !!draft || !!confirmation} onClick={() => openEditor(emptyDraft)} />
+							<Button text="Import bots from server" icon={BotImportIcon} size="md" variant="secondary"
+								loading={readingRoster} disabled={!snapshot.importAvailable || busy || !!draft || !!confirmation || !!importPreview}
+								onClick={() => void previewImport()} />
+							<Button text="Register bot" size="md" variant={draft || confirmation || importPreview ? "secondary" : "primary"}
+								disabled={busy || !guildId || !!draft || !!confirmation || !!importPreview} onClick={() => openEditor(emptyDraft)} />
 						</div>
+						{snapshot.importAvailable === false && <Text variant="text-sm/normal" color="text-secondary">Roster import needs a live Discord connection and is unavailable in design preview.</Text>}
+						{!showRetired && suggestions.length > 0 && (
+							<details className="tracker-media-details">
+								<summary className="tracker-media-summary">
+									<Text variant="text-sm/semibold" tag="span">Suggested registrations ({suggestions.length})</Text>
+									<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+								</summary>
+								<div className="test-bot-list test-bot-suggestions" role="region" aria-label="Suggested test bots" tabIndex={0}>
+									{suggestions.map((hint) => {
+										const name = botDisplayName(hint.botId);
+										return <Card className="test-bot-suggestion" key={hint.botId} padding={12}>
+											<div className="test-bot-identity">
+												{avatar(hint.botId, name)}
+												<div>
+													<Text variant="text-sm/semibold">{name}</Text>
+													<Text variant="text-sm/normal" color="text-secondary">Added by {personLabel(hint.installerId)}</Text>
+												</div>
+											</div>
+											<Button text="Review bot" size="sm" variant="secondary" disabled={busy || !!draft || !!confirmation}
+												onClick={() => openEditor({ ...emptyDraft, botId: hint.botId })} />
+										</Card>;
+									})}
+								</div>
+							</details>
+						)}
 						<Switch label="Show retired bots" checked={showRetired} onChange={(value) => { setShowRetired(value); setExpandedBot(null); }} />
 						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : showRetired ? "No retired bots listed here." : "No active bots listed here."}</Text>}
 						<div key={guildId + ":" + showRetired} className="test-bot-list" role="region" aria-label="Test bot results" tabIndex={0}>
@@ -326,6 +417,7 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								const isExpanded = expandedBot?.guildId === guildId && expandedBot.botId === bot.botId;
 								const detailsId = registryId + "-details-" + bot.botId;
 								const locations = guildLocations(bot.botId);
+								const join = installerHints.get(bot.botId);
 								const shownMaintainers = bot.maintainerIds.slice(0, 4);
 								const moreMaintainers = bot.maintainerIds.length - shownMaintainers.length;
 								return (
@@ -366,9 +458,13 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 													<dt>Registered in</dt>
 													<dd>{registrationServer}</dd>
 												</div>}
+												{join && <div>
+													<dt>Added by</dt>
+													<dd className="test-bot-identity">{avatar(join.installerId, "Discord user " + join.installerId)} {personLabel(join.installerId)}</dd>
+												</div>}
 												<div className="test-bot-fact-wide">
 													<dt>Maintainers</dt>
-													<dd>{renderMaintainers(bot.maintainerIds, false)}</dd>
+													<dd>{bot.maintainerIds.length ? renderMaintainers(bot.maintainerIds, false) : "None assigned"}</dd>
 												</div>
 												{bot.purpose && <div className="test-bot-fact-wide">
 													<dt>Purpose</dt>
@@ -400,6 +496,32 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 								);
 							})}
 						</div>
+						<Modal open={importPreview !== null} onClose={() => { if (!activeRequest.current) setImportPreview(null); }} dismissable={!busy} size="md">
+							<ModalHeader title="Import bots from server" subtitle={guildName} />
+							<ModalBody>
+								{importPreview && <div className="form-stack">
+									{importPreview.bots.length ? <>
+										<Text variant="text-sm/normal">
+											Only missing bots will be added. Maintainers are left blank and existing registrations stay untouched.
+										</Text>
+										<div className="test-bot-list" role="region" aria-label="Bots to import" tabIndex={0}>
+											{importPreview.bots.map((bot) => (
+												<div className="test-bot-identity" key={bot.id}>
+													<ViewerAvatar viewer={bot} className="test-bot-avatar" onError={onError} />
+													<Text variant="text-sm/semibold" tag="span">{memberName(bot)}</Text>
+												</div>
+											))}
+										</div>
+									</> : <Text variant="text-sm/normal">No missing bots found in this server.</Text>}
+									{importError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{importError}</Text>}
+								</div>}
+							</ModalBody>
+							<ModalActionBar actions={importPreview?.bots.length ? [
+								{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setImportPreview(null) },
+								{ text: "Import " + importPreview.bots.length + (importPreview.bots.length === 1 ? " bot" : " bots"),
+									variant: "primary", disabled: busy, loading: busy, onClick: () => void applyImport() },
+							] : [{ text: "Okay", variant: "secondary", onClick: () => setImportPreview(null) }]} />
+						</Modal>
 						<Modal open={!!(draft || confirmation)} onClose={closeEditor} dismissable={!busy} size="md">
 							<ModalHeader title={modalTitle} subtitle={guildName} />
 							<ModalBody>
@@ -443,6 +565,21 @@ export function TestBotRegistryPanel({ fetchActivityJson, onError, onSuccess }: 
 											</div>
 										)}
 										{draft.botId && renderLocations(draft.botId)}
+										{draftSuggestion && (
+											<div className="test-bot-identity">
+												<Text variant="text-sm/normal" color="text-secondary">
+													Discord shows {personLabel(draftSuggestion.installerId)} added this bot. Check who maintains it before saving.
+												</Text>
+												{validId(draftSuggestion.installerId) && draft.maintainers.length < 10
+													&& !draft.maintainers.includes(draftSuggestion.installerId) && (
+														<Button text="Use installer" size="sm" variant="secondary" onClick={() => {
+															const maintainers = [...draft.maintainers, draftSuggestion.installerId];
+															setDraft({ ...draft, maintainers });
+															setManualMaintainers(maintainers.join(", "));
+														}} />
+													)}
+											</div>
+										)}
 										{manualIds ? (
 											<TextInput label="Maintainer user IDs" value={manualMaintainers} placeholder="Separate IDs with commas or spaces"
 												onChange={(value) => {
