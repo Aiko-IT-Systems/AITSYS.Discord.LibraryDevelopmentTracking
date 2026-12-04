@@ -90,11 +90,13 @@ internal static class BotJoinDiscoverySmoke
 			BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(notice)!;
 		var card = (DiscordContainerComponent)components.Single();
 		var text = card.Components.OfType<DiscordTextDisplayComponent>().Single().Content;
-		var action = card.Components.OfType<DiscordActionRowComponent>().Single().Components.OfType<DiscordButtonComponent>().Single();
+		var actions = card.Components.OfType<DiscordActionRowComponent>().Single().Components.OfType<DiscordButtonComponent>().ToArray();
 		Expect(text.Contains("Bot: <@402>") && text.Contains("Added by: <@404>")
-			&& text.Contains("/401/555/1446400000000000000") && action.Label == "Assign owner"
-			&& action.CustomId == "test-bot-owner:402:1446400000000000000" && notice.EnforceNonce,
-			"the Discord card binds the action to the original join and shows separate installer info");
+			&& text.Contains("/401/555/1446400000000000000") && notice.EnforceNonce
+			&& actions is [
+				{ Label: "Assign myself as owner", Style: DisCatSharp.Enums.ButtonStyle.Primary, CustomId: "test-bot-owner-self:402:1446400000000000000" },
+				{ Label: "Assign different owner", Style: DisCatSharp.Enums.ButtonStyle.Secondary, CustomId: "test-bot-owner-other:402:1446400000000000000" }
+			], "the Discord card binds both actions to the original join and shows separate installer info");
 
 		var assign = typeof(TestBotRegistryService).GetMethod("AssignJoinOwnerAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 		var allowed = new[] { "401", "498" };

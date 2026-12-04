@@ -18,6 +18,8 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static class TestBotJoinInteractions
 {
 	private const string AssignButton = "test-bot-owner:";
+	private const string SelfAssignButton = "test-bot-owner-self:";
+	private const string AssignOtherButton = "test-bot-owner-other:";
 	private const string AssignModal = "test-bot-owner-form:";
 	private const string OwnerSelect = "owner";
 
@@ -79,7 +81,13 @@ internal static class TestBotJoinInteractions
 
 		List<DiscordComponent> components = [new DiscordTextDisplayComponent(text)];
 		if (!hasMaintainers)
-			components.Add(new DiscordActionRowComponent([new DiscordButtonComponent(ButtonStyle.Primary, AssignButton + join.BotId + ":" + joinId, "Assign owner")]));
+		{
+			var target = join.BotId + ":" + joinId;
+			components.Add(new DiscordActionRowComponent([
+				new DiscordButtonComponent(ButtonStyle.Primary, SelfAssignButton + target, "Assign myself as owner"),
+				new DiscordButtonComponent(ButtonStyle.Secondary, AssignOtherButton + target, "Assign different owner")
+			]));
+		}
 		return new DiscordMessageBuilder().WithV2Components().WithAllowedMentions(Mentions.None)
 			.WithNonce(joinId).WithEnforceNonce(true).AddComponents(new DiscordContainerComponent(components));
 	}
@@ -90,16 +98,23 @@ internal static class TestBotJoinInteractions
 	internal static async Task OnInteractionAsync(DiscordInteraction interaction, IReadOnlySet<ulong> allowedGuilds,
 		ulong primaryGuildId, IServiceScopeFactory? scopeFactory, ILogger logger, CancellationToken token)
 	{
-		var customId = interaction.Data.CustomId;
-		var opening = interaction.Type is InteractionType.Component && customId?.StartsWith(AssignButton, StringComparison.Ordinal) == true;
+		if (scopeFactory is null || interaction.Data is not { } data)
+			return;
+
+		var customId = data.CustomId;
+		var component = interaction.Type is InteractionType.Component;
+		var selfAssign = component && customId?.StartsWith(SelfAssignButton, StringComparison.Ordinal) == true;
+		var assignOther = component && customId?.StartsWith(AssignOtherButton, StringComparison.Ordinal) == true;
+		// Older notices still let the eligible installer select themselves in the modal.
+		var opening = assignOther || (component && customId?.StartsWith(AssignButton, StringComparison.Ordinal) == true);
 		var submitting = interaction.Type is InteractionType.ModalSubmit && customId?.StartsWith(AssignModal, StringComparison.Ordinal) == true;
-		if ((!opening && !submitting) || scopeFactory is null)
+		if (!selfAssign && !opening && !submitting)
 			return;
 
 		var parts = customId!.Split(':');
 		if (interaction.Guild is not { } guild || !allowedGuilds.Contains(guild.Id)
 			|| interaction.User is not DiscordMember { IsBot: false, Id: not 0 } actor
-			|| parts.Length != (opening ? 3 : 4)
+			|| parts.Length != (submitting ? 4 : 3)
 			|| !TryId(parts[1], out var botId) || !TryId(parts[2], out var messageId)
 			|| (submitting && (!TryId(parts[3], out var opener) || opener != actor.Id)))
 		{
@@ -109,6 +124,12 @@ internal static class TestBotJoinInteractions
 
 		var administrator = actor.Id == guild.OwnerId || (actor.Permissions & Permissions.Administrator) != 0;
 		var allowSelfAssignment = guild.Id != primaryGuildId;
+		if (!administrator && (assignOther || (selfAssign && !allowSelfAssignment)))
+		{
+			await RespondAsync(interaction, "Only a server admin can use this action here.", token);
+			return;
+		}
+
 		var guildId = TestBotJoinDiscovery.FormatId(guild.Id);
 		var joinedAt = messageId.GetSnowflakeTime();
 		if (opening)
@@ -154,11 +175,15 @@ internal static class TestBotJoinInteractions
 		var success = false;
 		try
 		{
-			var selection = interaction.Data.ModalComponents.OfType<DiscordLabelComponent>()
-				.Select(label => label.Component).OfType<DiscordUserSelectComponent>()
-				.FirstOrDefault(component => component.CustomId is OwnerSelect)?.SelectedValues;
-			if (selection is not [var owner] || !TryId(owner, out var ownerId))
-				throw new TestBotRegistryException(400, "Select a server member as the owner.");
+			var ownerId = actor.Id;
+			if (!selfAssign)
+			{
+				var selection = data.ModalComponents.OfType<DiscordLabelComponent>()
+					.Select(label => label.Component).OfType<DiscordUserSelectComponent>()
+					.FirstOrDefault(select => select.CustomId is OwnerSelect)?.SelectedValues;
+				if (selection is not [var owner] || !TryId(owner, out ownerId))
+					throw new TestBotRegistryException(400, "Select a server member as the owner.");
+			}
 			if (!administrator && (!allowSelfAssignment || ownerId != actor.Id))
 				throw new TestBotRegistryException(403, "You can only assign yourself on a bot you installed in this server.");
 
@@ -178,7 +203,9 @@ internal static class TestBotJoinInteractions
 			var registry = scope.ServiceProvider.GetRequiredService<TestBotRegistryService>();
 			await registry.AssignJoinOwnerAsync(guildId, parts[1], joinedAt, actor.Id, ownerId, administrator, allowSelfAssignment,
 				[.. allowedGuilds.Select(TestBotJoinDiscovery.FormatId)], timeout.Token);
-			result = $"Assigned <@{owner}> as the registry owner for <@{parts[1]}>.";
+			result = selfAssign
+				? $"You’re now the registry owner for <@{parts[1]}>."
+				: $"Assigned <@{TestBotJoinDiscovery.FormatId(ownerId)}> as the registry owner for <@{parts[1]}>.";
 			success = true;
 		}
 		catch (TestBotRegistryException ex)
