@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { Button, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Switch, Text } from "@discord/mana";
+import { getLanguageIcon } from "../icons";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 
@@ -9,7 +10,7 @@ type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperR
 type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean };
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
-type Library = { id: string; name: string; isActive: boolean; discordRoleId?: string | null };
+type Library = { id: string; name: string; isActive: boolean; discordRoleId?: string | null; language?: string | null };
 type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[] };
 type Editor = { snapshot: Snapshot; draft: Draft };
 const roleFields: { key: RoleField; label: string; description: string }[] = [
@@ -19,10 +20,11 @@ const roleFields: { key: RoleField; label: string; description: string }[] = [
 	{ key: "userRoleId", label: "User role", description: "Lets members request, claim, and manage their own test bots. Does not grant tracker editing or unpublished tracker access." },
 ];
 
-function SettingRow({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
+function SettingRow({ label, icon, description, children }: { label: string; icon?: ReactNode; description?: string; children: ReactNode }) {
 	return <div className="server-setting-row">
 		<div className="server-setting-copy">
-			<Text tag="p" variant="text-md/semibold">{label}</Text>
+			<Text tag="p" variant="text-md/semibold">{icon
+				? <span className="server-setting-library-label">{icon}<span>{label}</span></span> : label}</Text>
 			{description && <Text tag="p" variant="text-sm/normal" color="text-secondary">{description}</Text>}
 		</div>
 		<div className="server-setting-value">{children}</div>
@@ -63,7 +65,8 @@ function LibraryMappingsEditor({ libraries, roles, mappings, disabled, onChange 
 					.map((id) => ({ value: id, label: roleName(id), disabled: true })),
 				...(assigned.length > 1 ? [{ value: "multiple", label: "Multiple roles", disabled: true }] : []),
 			];
-			return <SettingRow key={library.id} label={library.name}
+			const LanguageIcon = getLanguageIcon(library.language ?? "");
+			return <SettingRow key={library.id} label={library.name} icon={<LanguageIcon size={20} className="library-language-icon" />}
 				description={assigned.length > 1 ? "Existing roles: " + assigned.map(roleName).join(", ") + ". Choose one role to replace them."
 					: library.isActive ? undefined : "Archived library"}>
 				<Combobox aria-label={library.name + " role"} options={options} value={current} disabled={disabled}

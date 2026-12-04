@@ -21,7 +21,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static class ActivityGuildSettingsRoutes
 {
 	private sealed record RoleChoice(string Id, string Name, bool AssignableToBots);
-	private sealed record LibraryChoice(Guid Id, string Name, bool IsActive, string? DiscordRoleId);
+	private sealed record LibraryChoice(Guid Id, string Name, bool IsActive, string? DiscordRoleId, string? Language);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
 		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled);
 
@@ -60,7 +60,7 @@ internal static class ActivityGuildSettingsRoutes
 			if (roles is null)
 				return Error(503, "Discord roles for this server are unavailable. Try again before changing its settings.");
 			var libraries = await db.Libraries.AsNoTracking().OrderBy(library => library.Name)
-				.Select(library => new LibraryChoice(library.Id, library.Name, library.IsActive, library.DiscordRoleId)).ToArrayAsync(token);
+				.Select(library => new LibraryChoice(library.Id, library.Name, library.IsActive, library.DiscordRoleId, library.Language)).ToArrayAsync(token);
 			return Results.Json(new
 			{
 				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.LibraryDevelopersCanViewUnpublished,
@@ -99,7 +99,7 @@ internal static class ActivityGuildSettingsRoutes
 			if (mappings.Count > 250)
 				return Error(400, "There are too many library role mappings.");
 			var libraries = await db.Libraries.AsNoTracking()
-				.Select(library => new LibraryChoice(library.Id, library.Name, library.IsActive, library.DiscordRoleId)).ToArrayAsync(token);
+				.Select(library => new LibraryChoice(library.Id, library.Name, library.IsActive, library.DiscordRoleId, library.Language)).ToArrayAsync(token);
 			var validLibraries = libraries.Where(library => library.IsActive).Select(library => library.Id.ToString("D")).ToHashSet(StringComparer.Ordinal);
 			if (mappings.Any(pair =>
 				pair.Value is null || (!string.Equals(existing.GetValueOrDefault(pair.Key), pair.Value, StringComparison.Ordinal)

@@ -1260,6 +1260,12 @@ button {
 	min-width: 0;
 }
 
+.server-setting-library-label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
 .server-setting-toggle {
 	margin-top: 16px;
 }
