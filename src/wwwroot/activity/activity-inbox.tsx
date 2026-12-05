@@ -74,7 +74,7 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 					<TabBar.Panel id="inbox-attention" aria-label="Needs attention" hidden={selectedTab !== "inbox-attention"}>
 						{items.length || staffPending > 0 ? <ul className="activity-inbox-items">
 							{staffPending > 0 && <li className="activity-inbox-item">
-								<Text tag="p" variant="text-md/semibold">{staffPending} pending test bot {staffPending === 1 ? "request" : "requests"}</Text>
+								<Text tag="p" variant="text-md/semibold">{staffPending} pending bot {staffPending === 1 ? "request" : "requests"}</Text>
 								<Button text="Review requests" size="sm" variant="secondary"
 									onClick={() => { onOpenChange(false); onOpenStaffRequests(); }} />
 							</li>}

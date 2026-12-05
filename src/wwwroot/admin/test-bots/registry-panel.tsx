@@ -119,7 +119,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 			setDirectory(null);
 			setGuildId(resolved);
 		} catch (cause) {
-			onError(cause, "Couldn't load the test bot registry");
+			onError(cause, "Couldn't load the bot registry");
 		} finally {
 			activeRequest.current = false;
 			setBusy(false);
@@ -205,10 +205,10 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 			setDraft(null);
 			setConfirmation(null);
 			setDirectory(null);
-			onSuccess?.(action === "restore" ? "Test bot restored." : action === "retire" ? "Test bot retired."
-				: pending.revision === null ? "Test bot registered." : "Test bot updated.");
+			onSuccess?.(action === "restore" ? "Bot restored." : action === "retire" ? "Bot retired."
+				: pending.revision === null ? "Bot registered." : "Bot updated.");
 		} catch (cause) {
-			setDialogError(describeActivityError(cause, "Couldn't apply the test bot change."));
+			setDialogError(describeActivityError(cause, "Couldn't apply the bot change."));
 		} finally {
 			activeRequest.current = false;
 			setBusy(false);
@@ -276,8 +276,8 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 	const canReview = draft && validId(draft.botId.trim())
 		&& draft.maintainers.length <= 10 && draft.maintainers.every(validId);
 	const modalTitle = confirmation
-		? confirmation.action === "retire" ? "Retire test bot?" : confirmation.action === "restore" ? "Restore test bot?" : "Confirm test bot details"
-		: draft?.revision === null ? "Register a test bot" : "Edit test bot";
+		? confirmation.action === "retire" ? "Retire bot?" : confirmation.action === "restore" ? "Restore bot?" : "Confirm bot details"
+		: draft?.revision === null ? "Register a bot" : "Edit bot";
 	const closeConfirmation = () => {
 		if (activeRequest.current) return;
 		if (confirmation?.action !== "save") closeEditor();
@@ -291,12 +291,12 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 	useEffect(() => { void loadInitial(); }, []);
 
 	return (
-		<section className="admin-content-section" aria-label="Test Bot Registry">
+		<section className="admin-content-section" aria-label="Bot Registry">
 			<header className="admin-content-section-heading">
-				<Text variant="heading-lg/semibold" tag="h2">Test Bot Registry</Text>
+				<Text variant="heading-lg/semibold" tag="h2">Bot Registry</Text>
 			</header>
 			<div className="admin-access-content test-bot-registry" aria-busy={busy}>
-				<Text variant="text-sm/normal" color="text-secondary">Keep track of test bots, who maintains them, and what they’re testing.</Text>
+				<Text variant="text-sm/normal" color="text-secondary">Keep track of bots, who maintains them, and what they’re testing.</Text>
 				{snapshot && !snapshot.guilds.length && <Text variant="text-sm/normal">No registry servers are configured.</Text>}
 				{snapshot && snapshot.guilds.length > 0 && (
 					<>
@@ -306,9 +306,9 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 								onChange={(value) => { setQuery(""); setExpandedBot(null); void load(value); }} />
 							<div className="admin-feature-search">
 								<SearchBar query={query} size="md" placeholder="Search bots, maintainers or libraries"
-									aria-label="Search test bots" onChange={setQuery} />
+									aria-label="Search bots" onChange={setQuery} />
 							</div>
-							<ActionTooltipButton aria-label="Refresh test bots" tooltip="Refresh test bots" variant="secondary" size="md"
+							<ActionTooltipButton aria-label="Refresh bots" tooltip="Refresh bots" variant="secondary" size="md"
 								icon={RefreshIcon} loading={busy} disabled={!!draft || !!confirmation} onClick={() => void load()} />
 							<Button text="Import bots from server" icon={BotImportIcon} size="md" variant="secondary"
 								loading={readingRoster} disabled={readOnly || !snapshot.importAvailable || busy || !!draft || !!confirmation || !!importPreview}
@@ -323,7 +323,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 									<Text variant="text-sm/semibold" tag="span">Suggested registrations ({suggestions.length})</Text>
 									<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
 								</summary>
-								<div className="test-bot-list test-bot-suggestions" role="region" aria-label="Suggested test bots" tabIndex={0}>
+								<div className="test-bot-list test-bot-suggestions" role="region" aria-label="Suggested bots" tabIndex={0}>
 									{suggestions.map((hint) => {
 										const name = botDisplayName(hint.botId);
 										return <Card className="test-bot-suggestion" key={hint.botId} padding={12}>
@@ -352,7 +352,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 							<Switch label="Show retired bots" checked={showRetired} onChange={(value) => { setShowRetired(value); setExpandedBot(null); }} />
 						</div>
 						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : showRetired ? "No retired bots listed here." : "No active bots listed here."}</Text>}
-						<div key={guildId + ":" + showRetired} className="test-bot-list" role="region" aria-label="Test bot results" tabIndex={0}>
+						<div key={guildId + ":" + showRetired} className="test-bot-list" role="region" aria-label="Bot results" tabIndex={0}>
 							{visibleBots.map((bot) => {
 								const name = botDisplayName(bot.botId);
 								const registrationGuildId = bot.registrationGuildId;
@@ -426,7 +426,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 												</div>
 											) : (
 												<div className="test-bot-actions">
-													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit test bot" icon={EditIcon}
+													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit bot" icon={EditIcon}
 														variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
 													<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation}
 														onClick={() => {

@@ -258,9 +258,9 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 	}
 
 	return (
-		<section className="admin-content-section" aria-label="Test Bot Requests">
+		<section className="admin-content-section" aria-label="Bot Requests">
 			<header className="admin-content-section-heading">
-				<Text variant="heading-lg/semibold" tag="h2">Test Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
+				<Text variant="heading-lg/semibold" tag="h2">Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
 			</header>
 			<div className="admin-access-content test-bot-registry">
 				{requests === null ? <Text variant="text-sm/normal">Loading requests…</Text> : !requests.length

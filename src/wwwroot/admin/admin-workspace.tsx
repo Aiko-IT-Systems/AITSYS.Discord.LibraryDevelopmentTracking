@@ -59,7 +59,7 @@ export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, show
 					}}
 				/>
 		},
-		{ id: "admin-bots", label: "Test Bots", content: <>
+		{ id: "admin-bots", label: "Bots", content: <>
 				<TestBotRequestQueue readOnly={readOnly} active={selected === "admin-bots"} onReviewed={onRequestsChanged} fetchActivityJson={fetchActivityJson} onError={showError} />
 				<TestBotRegistryPanel readOnly={readOnly}
 					fetchActivityJson={fetchActivityJson}

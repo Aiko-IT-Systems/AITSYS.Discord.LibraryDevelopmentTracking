@@ -15,9 +15,9 @@ type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[] 
 type Editor = { snapshot: Snapshot; draft: Draft };
 const roleFields: { key: RoleField; label: string; description: string }[] = [
 	{ key: "applicationRoleId", label: "Application role", description: "Choose the role to use when auto-assigning roles to new bots." },
-	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Lets members use Test Bots. If library role mappings are on, members can also edit the libraries linked to their other roles." },
-	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Lets members request, claim, and manage their own test bots in this server." },
-	{ key: "userRoleId", label: "User role", description: "Lets members request, claim, and manage their own test bots. Does not grant tracker editing or unpublished tracker access." },
+	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Lets members request, claim, and manage their own bots in this server. If library role mappings are on, members can also edit the libraries linked to their other roles." },
+	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Lets members request, claim, and manage their own bots in this server." },
+	{ key: "userRoleId", label: "User role", description: "Lets members request, claim, and manage their own bots. Does not grant tracker editing or unpublished tracker access." },
 ];
 
 function SettingRow({ label, icon, description, children }: { label: string; icon?: ReactNode; description?: string; children: ReactNode }) {
@@ -236,11 +236,11 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 				</details>}
 			</section>
 			<section className="server-setting-group" aria-labelledby="server-test-bots-heading">
-				<Text id="server-test-bots-heading" tag="h3" variant="heading-sm/semibold">Test Bots access</Text>
+				<Text id="server-test-bots-heading" tag="h3" variant="heading-sm/semibold">Bot registration access</Text>
 				<Text tag="p" variant="text-sm/normal" color="text-secondary">Members need at least one configured Library Developer, Bot Developer, or User role in this server.</Text>
 				{renderRoleField("botDeveloperRoleId")}
 				{renderRoleField("userRoleId")}
-				{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-secondary">Test Bots is off for this server.</Text>}
+				{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-secondary">Bot registration is off for this server.</Text>}
 			</section>
 			<div><Button text="Review changes" variant="primary" disabled={readOnly || !dirty || busy}
 				onClick={() => { setSaveError(""); setConfirm(true); }} /></div>
@@ -248,7 +248,7 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 				<ModalHeader title="Save server settings?" subtitle={guild?.name} />
 				<ModalBody>
 					<Text tag="p" variant="text-sm/normal">{testBotsEnabled
-						? "Test Bots will be available to members with at least one configured Library Developer, Bot Developer, or User role." : "Test Bots will be unavailable to members of this server."}</Text>
+						? "Bot registration will be available to members with at least one configured Library Developer, Bot Developer, or User role." : "Bot registration will be unavailable to members of this server."}</Text>
 					<Text tag="p" variant="text-sm/normal">{[draft.libraryDevelopersCanViewUnpublished ? "Library Developers" : null,
 						draft.botDevelopersCanViewUnpublished ? "Bot Developers" : null].filter(Boolean).join(" and ") || "No developer role"}
 						{draft.libraryDevelopersCanViewUnpublished || draft.botDevelopersCanViewUnpublished

@@ -417,7 +417,7 @@ export function LibraryManagementPanel({ readOnly, load, loadUsage, createLibrar
 								? `This removes the library from active tracking in ${changePreview.library.activeFeatureCount} ${changePreview.library.activeFeatureCount === 1 ? "tracker" : "trackers"}. Existing tracker entries and history are kept.`
 								: changePreview.action === "restore"
 									? "This brings the library back into active tracking and keeps its history. Trackers added since archiving get a Not Started entry."
-									: `This permanently deletes the library and its ${changePreview.library.trackedFeatureCount} tracker ${changePreview.library.trackedFeatureCount === 1 ? "entry" : "entries"}, including PRs, releases, and history. Trackers and test bots stay, but linked test bots will no longer point to this library. This cannot be undone.`}
+									: `This permanently deletes the library and its ${changePreview.library.trackedFeatureCount} tracker ${changePreview.library.trackedFeatureCount === 1 ? "entry" : "entries"}, including PRs, releases, and history. Trackers and bots stay, but linked bots will no longer point to this library. This cannot be undone.`}
 						</Text>}
 						{changeError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{changeError}</Text>}
 					</ModalBody>
