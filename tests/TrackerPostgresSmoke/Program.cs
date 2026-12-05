@@ -15,6 +15,11 @@ using Npgsql;
 
 using StackExchange.Redis;
 
+using var integrationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+await GuildAppIntegrationsSmoke.VerifyAsync(integrationTimeout.Token);
+if (args is ["--guild-integrations"])
+	return;
+
 if (args is not [var portArgument] || !int.TryParse(portArgument, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
 	throw new ArgumentException("Pass the loopback port of a disposable PostgreSQL instance; see README.md.");
 

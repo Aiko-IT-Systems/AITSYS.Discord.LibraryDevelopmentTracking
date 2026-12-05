@@ -1,5 +1,7 @@
 # Tracker PostgreSQL regression check
 
+To check Discord integration capacity, installer attribution, and caching without a database or Discord connection, run `dotnet run --project tests/TrackerPostgresSmoke -- --guild-integrations`.
+
 From the repository root, use the .NET 11 SDK and a disposable PostgreSQL 17 container. The harness accepts only a localhost port with the test password below. It creates and deletes a unique test database; it never loads the application's configuration, starts the bot or accesses a live tracker.
 
 ```sh

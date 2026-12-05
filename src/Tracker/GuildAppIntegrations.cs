@@ -1,0 +1,95 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Collections.Concurrent;
+using System.Globalization;
+
+using DisCatSharp.Entities;
+using DisCatSharp.Exceptions;
+
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppIntegrations> logger)
+{
+	internal const int SlotLimit = 50;
+	private readonly ConcurrentDictionary<ulong, SemaphoreSlim> _refreshLocks = new();
+
+	internal Task<Snapshot?> ReadAsync(DiscordGuild guild, CancellationToken token)
+		=> this.ReadAsync(guild.Id, guild.GetIntegrationsAsync, token);
+
+	internal async Task<Snapshot?> ReadAsync(ulong guildId, Func<CancellationToken, Task<IReadOnlyList<DiscordIntegration>>> fetch, CancellationToken token)
+	{
+		var key = ("guild-app-integrations", guildId);
+		if (cache.TryGetValue(key, out Snapshot? snapshot))
+			return snapshot;
+
+		var refreshLock = this._refreshLocks.GetOrAdd(guildId, _ => new(1, 1));
+		await refreshLock.WaitAsync(token);
+		try
+		{
+			if (cache.TryGetValue(key, out snapshot))
+				return snapshot;
+
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+			timeout.CancelAfter(TimeSpan.FromSeconds(3));
+			try
+			{
+				snapshot = Summarize(await fetch(timeout.Token));
+				return cache.Set(key, snapshot, TimeSpan.FromMinutes(1));
+			}
+			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException or JsonException
+				|| (ex is OperationCanceledException && !token.IsCancellationRequested))
+			{
+				logger.LogWarning(ex, "Could not read Discord app integrations for guild {GuildId}.", guildId);
+				return cache.Set<Snapshot?>(key, null, TimeSpan.FromSeconds(30));
+			}
+		}
+		finally
+		{
+			refreshLock.Release();
+		}
+	}
+
+	internal static Snapshot Summarize(IReadOnlyList<DiscordIntegration> integrations)
+	{
+		var count = 0;
+		var installers = new Dictionary<ulong, DiscordUser>();
+		var ambiguous = new HashSet<ulong>();
+		foreach (var integration in integrations)
+		{
+			if (!string.Equals(integration.Type, "discord", StringComparison.Ordinal))
+				continue;
+
+			++count;
+			// The pinned DisCatSharp release exposes application.bot as extension data. The
+			// application snowflake is not always the bot snowflake. A commands-only app
+			// still occupies a slot, but its installer isn't evidence of a bot install.
+			if (integration.Scopes?.Contains("bot", StringComparer.Ordinal) is not true
+				|| integration.User is not { Id: not 0, IsBot: false } installer
+				|| integration.Application?.AdditionalProperties.TryGetValue("bot", out var embeddedBot) is not true
+				|| embeddedBot is not JObject bot
+				|| !ulong.TryParse((bot["id"] as JValue)?.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var botId)
+				|| botId is 0)
+				continue;
+
+			if (!installers.TryAdd(botId, installer) && installers[botId].Id != installer.Id)
+				ambiguous.Add(botId);
+		}
+		foreach (var botId in ambiguous)
+			installers.Remove(botId);
+
+		return new(count, installers);
+	}
+
+	internal sealed record Snapshot(int Apps, IReadOnlyDictionary<ulong, DiscordUser> Installers)
+	{
+		public int Free => Math.Max(0, SlotLimit - this.Apps);
+	}
+}

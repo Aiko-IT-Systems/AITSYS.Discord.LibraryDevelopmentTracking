@@ -26,7 +26,8 @@ internal static class ActivityTestBotSelfService
 		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
 		var ids = configured.Select(Format).ToArray();
 		var members = app.MapGroup(ApiV1.Activity + "/testing/bots");
-		members.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token) =>
+		members.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+			GuildAppIntegrations integrations, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
@@ -47,10 +48,14 @@ internal static class ActivityTestBotSelfService
 			var memberServers = memberships.Where(item => item.member is { IsBot: false })
 				.OrderBy(item => item.guild.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 			var guilds = localPreview
-				? configured.Where(id => settings.ContainsKey(Format(id))).Order().Select(id => new { id = Format(id), name = PreviewServerName(id, config.DiscordGuild) }).ToArray()
-				: memberServers.Where(item => settings.TryGetValue(Format(item.guild.Id), out var roles) && roles.AllowsTestBots(item.member!.RoleIds))
-					.Select(item => new { id = Format(item.guild.Id), name = item.guild.Name }).ToArray();
-			var eligible = guilds.Select(guild => guild.id).ToArray();
+				? configured.Where(id => settings.ContainsKey(Format(id))).Order()
+					.Select(id => new TestingServer(Format(id), PreviewServerName(id, config.DiscordGuild),
+						GuildAppIntegrations.SlotLimit, id == config.DiscordGuild ? 1 : 0)).ToArray()
+				: await Task.WhenAll(memberServers
+					.Where(item => settings.TryGetValue(Format(item.guild.Id), out var roles) && roles.AllowsTestBots(item.member!.RoleIds))
+					.Select(async item => new TestingServer(Format(item.guild.Id), item.guild.Name,
+						GuildAppIntegrations.SlotLimit, (await integrations.ReadAsync(item.guild, token))?.Free)));
+			var eligible = guilds.Select(guild => guild.Id).ToArray();
 			var primary = Format(config.DiscordGuild);
 			var user = userId;
 			var bots = db.Set<TestBotRegistryEntry>();
@@ -348,6 +353,7 @@ internal static class ActivityTestBotSelfService
 
 	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);
 
+	private sealed record TestingServer(string Id, string Name, int AppSlotLimit, int? FreeAppSlots);
 	private sealed record BotSubmission(string? Action, string? GuildId, string? BotId, string? Purpose, uint? ExpectedRevision);
 	private sealed record BotReview(string? Decision);
 }

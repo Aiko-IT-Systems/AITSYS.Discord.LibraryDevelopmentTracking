@@ -63,7 +63,7 @@ internal static class TestBotRegistryRoutes
 		var guildIds = GetRegistryGuilds(config);
 
 		app.MapGet(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			TestBotRegistryService registry, IMemoryCache cache, string? guildId, CancellationToken token) =>
+			TestBotRegistryService registry, IMemoryCache cache, GuildAppIntegrations integrations, string? guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -101,8 +101,28 @@ internal static class TestBotRegistryRoutes
 				.SelectMany(join => new[] { join.BotId, join.InstallerId }).Distinct(StringComparer.Ordinal)
 				.Select(id => memberCache.GetValueOrDefault(ulong.Parse(id, CultureInfo.InvariantCulture)))
 				.OfType<DiscordMember>().Select(ToRegistryMember).ToArray();
-			var people = directory.People.Concat(suggestedPeople).DistinctBy(person => person.Id).ToArray();
-			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints,
+			var integration = !designPreview && bots.Count is not 0 && discord.Guilds.TryGetValue(selectedGuildId, out var selectedGuild)
+				&& !selectedGuild.IsUnavailable ? await integrations.ReadAsync(selectedGuild, token) : null;
+			var joinBotIds = recentInstallerHints.Select(join => join.BotId).ToHashSet(StringComparer.Ordinal);
+			var integrationInstallers = new Dictionary<string, string>(StringComparer.Ordinal);
+			var integrationPeople = new List<RegistryMember>();
+			if (integration is not null)
+			{
+				foreach (var bot in bots.Where(bot => bot.RetiredAt is null && !joinBotIds.Contains(bot.BotId)))
+				{
+					if (!ulong.TryParse(bot.BotId, NumberStyles.None, CultureInfo.InvariantCulture, out var botId)
+						|| !integration.Installers.TryGetValue(botId, out var installer))
+						continue;
+
+					var installerId = TestBotJoinDiscovery.FormatId(installer.Id);
+					integrationInstallers.Add(bot.BotId, installerId);
+					integrationPeople.Add(memberCache?.GetValueOrDefault(installer.Id) is { } member
+						? ToRegistryMember(member)
+						: new(installerId, installer.Username, installer.GlobalName, installer.AvatarHash, false));
+				}
+			}
+			var people = directory.People.Concat(suggestedPeople).Concat(integrationPeople).DistinctBy(person => person.Id).ToArray();
+			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints, integrationInstallers,
 				importAvailable = !designPreview && guildId is not null });
 		});
 
