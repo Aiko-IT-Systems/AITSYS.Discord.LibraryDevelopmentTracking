@@ -99,7 +99,7 @@ function App() {
 	}, testingView || inboxOpen ? 8_000 : 30_000);
 	async function refreshStaffPending(signal?: AbortSignal) {
 		const refresh = ++staffRefresh.current;
-		const next = await fetchActivityJson<{ count: number }>("/api/admin/tracker/test-bot-requests/pending-count", { signal });
+		const next = await fetchActivityJson<{ count: number }>("/api/v1/admin/bot-registration-requests/pending-count", { signal });
 		if (!signal?.aborted && refresh === staffRefresh.current && Number.isSafeInteger(next.count) && next.count >= 0)
 			setStaffPending(next.count);
 	}

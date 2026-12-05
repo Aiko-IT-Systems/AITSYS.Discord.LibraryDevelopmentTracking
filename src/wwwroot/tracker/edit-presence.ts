@@ -41,7 +41,7 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 		if (!featureId || !listen || typeof EventSource === "undefined") return;
 		let stream: EventSource;
 		try {
-			stream = new EventSource(`/api/tracking/features/${encodeURIComponent(featureId)}/edit-presence?tab=${tab}`);
+			stream = new EventSource(`/api/v1/activity/trackers/${encodeURIComponent(featureId)}/edit-presence?tab=${tab}`);
 		} catch {
 			return;
 		}
@@ -70,14 +70,14 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 	}, [featureId, listen, tab]);
 
 	function release(id: string, leaseId: string) {
-		void fetch(`/api/tracking/implementations/${encodeURIComponent(id)}/edit-presence?tab=${tab}&leaseId=${leaseId}`, {
+		void fetch(`/api/v1/activity/implementations/${encodeURIComponent(id)}/edit-presence?tab=${tab}&leaseId=${leaseId}`, {
 			method: "DELETE", keepalive: true,
 		}).catch(() => { /* An abandoned lease expires automatically. */ });
 	}
 
 	async function claim(id: string, leaseId: string, renew: boolean) {
 		try {
-			return await fetchActivityJson<Claim>(`/api/tracking/implementations/${encodeURIComponent(id)}/edit-presence`, {
+			return await fetchActivityJson<Claim>(`/api/v1/activity/implementations/${encodeURIComponent(id)}/edit-presence`, {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ tab, leaseId, renew }),

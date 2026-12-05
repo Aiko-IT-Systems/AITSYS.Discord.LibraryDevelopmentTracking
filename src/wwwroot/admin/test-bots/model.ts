@@ -43,7 +43,7 @@ export type Draft = {
 
 export type Confirmation = { draft: Draft; action: "save" | "retire" | "restore" };
 
-export const endpoint = "/api/admin/tracker/test-bots";
+export const endpoint = "/api/v1/admin/bots";
 
 export const emptyDraft: Draft = { botId: "", maintainers: [], purpose: "", libraryId: "", revision: null };
 

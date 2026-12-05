@@ -57,7 +57,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 
 	public Task<PublicFeatureDetailsDto?> GetFeatureDetailsAsync(string key, CancellationToken cancellationToken = default)
 		=> key.Length > 120 ? Task.FromResult<PublicFeatureDetailsDto?>(null)
-			: this.GetCachedAsync($"public:feature:{key}:detail:v8", token => this.LoadFeatureDetailsAsync(key, token), cancellationToken);
+			: this.GetCachedAsync($"public:feature:{key}:detail:v9", token => this.LoadFeatureDetailsAsync(key, token), cancellationToken);
 
 	private async Task<PublicFeatureDetailsDto?> LoadFeatureDetailsAsync(string key, CancellationToken cancellationToken)
 	{
@@ -80,7 +80,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 			.Select(row => new { row.MediaId, row.Description, row.ContentType })
 			.ToListAsync(cancellationToken);
 		var media = mediaRows.Select(row => new PublicFeatureMediaDto(row.MediaId, row.Description, row.ContentType,
-			$"/api/v1/trackers/{Uri.EscapeDataString(key)}/media/{row.MediaId:D}")).ToList();
+			$"{ApiV1.Public}/trackers/{Uri.EscapeDataString(key)}/media/{row.MediaId:D}")).ToList();
 		return new PublicFeatureDetailsDto(first.FeatureKey, first.Title, first.Description, first.Category, references, media,
 			[.. rows.Where(row => row.LibraryName is not null && row.Language is not null && row.Status is not null).Select(row => new PublicLibraryStatusDto(
 				row.LibraryName!,

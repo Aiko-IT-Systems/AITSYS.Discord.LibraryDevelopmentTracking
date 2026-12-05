@@ -13,6 +13,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -276,7 +277,7 @@ public sealed partial class DiscordBot
 		});
 		this.WebApplication.Use(async (context, next) =>
 		{
-			if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || IsAnonymousApiPath(context.Request))
+			if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
 			{
 				await next();
 				return;

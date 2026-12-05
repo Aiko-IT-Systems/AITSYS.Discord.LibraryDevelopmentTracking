@@ -19,7 +19,7 @@ public sealed partial class DiscordBot
 		MapTrackerLifecycleRoutes(this.WebApplication);
 		ActivityEditPresenceRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeaturesAsync);
 
-		this.WebApplication.MapGet("/api/tracking/updates", (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, TrackerUpdates updates, CancellationToken cancellationToken) =>
+		this.WebApplication.MapGet(ApiV1.Activity + "/tracker-events", (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, TrackerUpdates updates, CancellationToken cancellationToken) =>
 		{
 			var localDev = auth.IsLocalDevAllowed(context.Request);
 			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
@@ -30,7 +30,7 @@ public sealed partial class DiscordBot
 			return Results.ServerSentEvents(updates.ReadAsync(() => localDev || sessions.GetSession(session?.SessionId) is not null, cancellationToken));
 		});
 
-		this.WebApplication.MapGet("/api/tracking/pending-work", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
+		this.WebApplication.MapGet(ApiV1.Activity + "/pending-work", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
 			if (auth.IsLocalDevAllowed(context.Request))
 				return Results.Json(new Dictionary<string, string[]>());
@@ -44,7 +44,7 @@ public sealed partial class DiscordBot
 				: Results.Json(await tracker.GetPendingWorkAsync(libraries, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken));
 		});
 
-		this.WebApplication.MapPost("/api/admin/tracker/features", async (
+		this.WebApplication.MapPost(ApiV1.Admin + "/trackers", async (
 			HttpContext context,
 			CreateFeatureRequest payload,
 			ActivityAuthService auth,
@@ -74,7 +74,7 @@ public sealed partial class DiscordBot
 		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
 		ActivityTestBotSelfService.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
 
-		this.WebApplication.MapGet("/api/admin/tracker/github-sync", async (
+		this.WebApplication.MapGet(ApiV1.Admin + "/system/github-sync", async (
 			HttpContext context,
 			ActivityAuthService auth,
 			TrackerDbContext db,
@@ -89,7 +89,7 @@ public sealed partial class DiscordBot
 			return Results.Json(await GitHubSyncOverview.ReadAsync(db, this._designPreview, gitHub.IsConfigured, Configuration.TrackerConfig.GitHubPollIntervalSeconds, search, cancellationToken));
 		});
 
-		this.WebApplication.MapGet("/api/admin/tracker/system-health", async (
+		this.WebApplication.MapGet(ApiV1.Admin + "/system/health", async (
 			HttpContext context,
 			ActivityAuthService auth,
 			ActivitySystemHealth health,
@@ -102,7 +102,7 @@ public sealed partial class DiscordBot
 			return Results.Json(await health.SampleAsync(cancellationToken));
 		});
 
-		this.WebApplication.MapGet("/api/admin/tracker/features/publication", async (
+		this.WebApplication.MapGet(ApiV1.Admin + "/trackers", async (
 			HttpContext context,
 			ActivityAuthService auth,
 			TrackerService tracker,
@@ -110,7 +110,7 @@ public sealed partial class DiscordBot
 				? Results.Json(new { message = "Feature access settings are limited to the bot administrator and Discord staff." }, statusCode: StatusCodes.Status403Forbidden)
 				: Results.Json(await tracker.GetFeatureVisibilityAsync(cancellationToken)));
 
-		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}", async (
+		this.WebApplication.MapPut(ApiV1.Admin + "/trackers/{featureId:guid}", async (
 			HttpContext context,
 			Guid featureId,
 			UpdateFeatureMetadataRequest payload,
@@ -152,7 +152,7 @@ public sealed partial class DiscordBot
 
 	private void MapActivityFeatureStateRoutes()
 	{
-		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/publication", async (
+		this.WebApplication.MapPut(ApiV1.Admin + "/trackers/{featureId:guid}/visibility", async (
 			HttpContext context,
 			Guid featureId,
 			SetFeaturePublicRequest payload,
@@ -173,7 +173,7 @@ public sealed partial class DiscordBot
 			}
 		});
 
-		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/active", async (
+		this.WebApplication.MapPut(ApiV1.Admin + "/trackers/{featureId:guid}/availability", async (
 			HttpContext context,
 			Guid featureId,
 			SetFeatureActiveRequest payload,
@@ -197,14 +197,14 @@ public sealed partial class DiscordBot
 
 	internal static void MapTrackerLifecycleRoutes(WebApplication app)
 	{
-		app.MapGet("/api/tracking/features", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
+		app.MapGet(ApiV1.Activity + "/trackers", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			return Results.Json(await tracker.GetFeaturesAsync(await CanViewUnpublishedActivityFeaturesAsync(context, auth), includeDisabled: await CanViewDisabledTrackersAsync(context, auth),
 				cancellationToken: cancellationToken));
 		});
 
-		app.MapGet("/api/tracking/features/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>
+		app.MapGet(ApiV1.Activity + "/trackers/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
 			var feature = await tracker.GetFeatureAsync(featureKey, await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken);
 			if (feature is null && await CanViewDisabledTrackersAsync(context, auth))
@@ -215,7 +215,7 @@ public sealed partial class DiscordBot
 			return feature is null ? Results.NotFound(new { message = "The requested feature was not found." }) : Results.Json(feature);
 		});
 
-		app.MapDelete("/api/admin/tracker/features/{featureId:guid}", async (
+		app.MapDelete(ApiV1.Admin + "/trackers/{featureId:guid}", async (
 			HttpContext context, Guid featureId, uint? revision, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
 		{
 			if (!await CanManageTrackersAsync(context, auth))

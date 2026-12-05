@@ -31,20 +31,20 @@ export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, show
 		{ id: "admin-trackers", label: "Trackers", content: <TrackerAdminPanel readOnly={readOnly} controller={featureAdmin} /> },
 		{ id: "admin-libraries", label: "Libraries", content:
 				<LibraryManagementPanel readOnly={readOnly}
-					load={(search, active) => fetchActivityJson("/api/admin/tracker/libraries?" + new URLSearchParams({ search, active: String(active) }))}
-					loadUsage={(id) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}/usage`)}
-					createLibrary={(request) => fetchActivityJson("/api/admin/tracker/libraries", {
+					load={(search, active) => fetchActivityJson("/api/v1/admin/libraries?" + new URLSearchParams({ search, active: String(active) }))}
+					loadUsage={(id) => fetchActivityJson(`/api/v1/admin/libraries/${encodeURIComponent(id)}/usage`)}
+					createLibrary={(request) => fetchActivityJson("/api/v1/admin/libraries", {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify(request),
 					})}
-					editLibrary={(id, request) => fetchActivityJson(`/api/admin/tracker/libraries/${encodeURIComponent(id)}`, {
+					editLibrary={(id, request) => fetchActivityJson(`/api/v1/admin/libraries/${encodeURIComponent(id)}`, {
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify(request),
 					})}
 					changeLibrary={(id, action, request) => fetchActivityJson(
-						`/api/admin/tracker/libraries/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`,
+						`/api/v1/admin/libraries/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`,
 						{
 							method: action === "delete" ? "DELETE" : "POST",
 							headers: { "Content-Type": "application/json" },
@@ -76,11 +76,11 @@ export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, show
 		}} /> },
 		{ id: "admin-system", label: "System", content: <>
 				<SystemHealthPanel
-					load={() => fetchActivityJson("/api/admin/tracker/system-health")}
+					load={() => fetchActivityJson("/api/v1/admin/system/health")}
 					onError={showError}
 				/>
 				<GitHubSyncPanel
-					load={(search) => fetchActivityJson("/api/admin/tracker/github-sync?" + new URLSearchParams({ search }))}
+					load={(search) => fetchActivityJson("/api/v1/admin/system/github-sync?" + new URLSearchParams({ search }))}
 					onError={showError}
 				/>
 		</> },

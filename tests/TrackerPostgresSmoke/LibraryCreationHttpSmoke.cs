@@ -106,20 +106,20 @@ internal static class LibraryCreationHttpSmoke
 			await VerifyAdditionalBotServerAsync(client, botScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), cancellationToken);
 		await VerifyUnpublishedVisibilityAsync(app.Services.GetRequiredService<ActivityAuthService>());
 		config.DesignMode.IsActive = false;
-		var registry = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots", cancellationToken);
+		var registry = await client.GetFromJsonAsync<JsonElement>("/api/v1/admin/bots", cancellationToken);
 		var guilds = registry.GetProperty("guilds");
 		if (guilds[0].GetProperty("name").GetString() != "Fixture Test Server"
 			|| guilds[0].GetProperty("id").GetString() != "123456789012345678"
 			|| guilds[1].GetProperty("name").GetString() != "Server 2")
 			throw new InvalidOperationException("The design registry must preserve guild IDs but label servers by name.");
-		var directory = await client.GetFromJsonAsync<JsonElement>("/api/admin/tracker/test-bots/members?guildId=123456789012345678", cancellationToken);
+		var directory = await client.GetFromJsonAsync<JsonElement>("/api/v1/admin/bots/members?guildId=123456789012345678", cancellationToken);
 		if (directory.GetProperty("available").GetBoolean() || directory.GetProperty("members").GetArrayLength() is not 0 || directory.GetProperty("botGuilds").EnumerateObject().Any()
 			|| registry.GetProperty("people").GetArrayLength() is not 0 || registry.GetProperty("botGuilds").EnumerateObject().Any())
 			throw new InvalidOperationException("The design registry must not expose any members or live bot locations.");
-		using var forbidden = new HttpRequestMessage(HttpMethod.Get, "/api/admin/tracker/test-bots/members?guildId=123456789012345678");
+		using var forbidden = new HttpRequestMessage(HttpMethod.Get, "/api/v1/admin/bots/members?guildId=123456789012345678");
 		forbidden.Headers.Host = "tracker-smoke.invalid";
 		using var forbiddenReply = await client.SendAsync(forbidden, cancellationToken);
-		using var unknownGuild = await client.GetAsync("/api/admin/tracker/test-bots/members?guildId=123456789012345680", cancellationToken);
+		using var unknownGuild = await client.GetAsync("/api/v1/admin/bots/members?guildId=123456789012345680", cancellationToken);
 		if (forbiddenReply.StatusCode is not HttpStatusCode.Forbidden || unknownGuild.StatusCode is not HttpStatusCode.NotFound)
 			throw new InvalidOperationException("The directory must require registry admin access and an allowlisted server.");
 		Console.WriteLine("Passed: offline guild labels, admin-only member directory, and allowlisted servers.");
@@ -155,8 +155,8 @@ internal static class LibraryCreationHttpSmoke
 		const string owner = "987654321098765430";
 		const string stranger = "987654321098765431";
 		const string bot = "987654321098765432";
-		const string memberPath = "/api/tracking/test-bots/";
-		const string reviewPath = "/api/admin/tracker/test-bot-requests/";
+		const string memberPath = "/api/v1/activity/testing/bots/";
+		const string reviewPath = "/api/v1/admin/bot-registration-requests/";
 		db.Add(new TestBotRegistryEntry
 		{
 			GuildId = primary, BotId = bot, MaintainerIds = [owner], UpdatedAt = DateTimeOffset.UtcNow, Purpose = "Leave this note unchanged."
@@ -232,13 +232,13 @@ internal static class LibraryCreationHttpSmoke
 
 	private static async Task VerifyServerSettingsAsync(HttpClient client, CancellationToken token)
 	{
-		const string root = "/api/admin/tracker/server-settings/";
-		const string primary = root + "123456789012345678";
-		const string other = root + "123456789012345679";
+		const string root = "/api/v1/admin/servers/";
+		const string primary = root + "123456789012345678/settings";
+		const string other = root + "123456789012345679/settings";
 		using var forbidden = new HttpRequestMessage(HttpMethod.Get, other);
 		forbidden.Headers.Host = "tracker-smoke.invalid";
 		using var privateReply = await client.SendAsync(forbidden, token);
-		using var unknown = await client.GetAsync(root + "999", token);
+		using var unknown = await client.GetAsync(root + "999/settings", token);
 		if (privateReply.StatusCode != HttpStatusCode.Forbidden || unknown.StatusCode != HttpStatusCode.NotFound)
 			throw new InvalidOperationException("Server Settings must require admin access and an allowlisted server.");
 
@@ -294,16 +294,16 @@ internal static class LibraryCreationHttpSmoke
 			return reply.StatusCode;
 		}
 
-		const string root = "/api/admin/tracker/";
-		foreach (var path in new[] { "libraries", "server-settings/", "server-settings/123456789012345678", "test-bots", "test-bot-requests/" })
+		const string root = "/api/v1/admin/";
+		foreach (var path in new[] { "libraries", "servers/", "servers/123456789012345678/settings", "bots", "bot-registration-requests/" })
 			if (await StatusAsync(HttpMethod.Get, root + path) is not HttpStatusCode.OK)
 				throw new InvalidOperationException($"Admin viewers must have read access to {path}.");
 
 		foreach (var (method, path) in new (HttpMethod, string)[]
 		{
-			(HttpMethod.Post, "libraries"), (HttpMethod.Put, "server-settings/123456789012345678"),
-			(HttpMethod.Post, "test-bots"), (HttpMethod.Post, "test-bot-requests/00000000-0000-0000-0000-000000000001"),
-			(HttpMethod.Get, "test-bots/members"), (HttpMethod.Get, "test-bots/import")
+			(HttpMethod.Post, "libraries"), (HttpMethod.Put, "servers/123456789012345678/settings"),
+			(HttpMethod.Post, "bots"), (HttpMethod.Post, "bot-registration-requests/00000000-0000-0000-0000-000000000001"),
+			(HttpMethod.Get, "bots/members"), (HttpMethod.Get, "bots/import")
 		})
 			if (await StatusAsync(method, root + path) is not HttpStatusCode.Forbidden)
 				throw new InvalidOperationException($"Admin viewers must not be able to edit or use write-only tools at {path}.");
@@ -317,7 +317,7 @@ internal static class LibraryCreationHttpSmoke
 	private static Func<HttpContext, T, Task<bool>> AuthorizeFixture<T>() => (context, _) => Task.FromResult(context.Request.Host.Host == "127.0.0.1");
 
 	private static Task<HttpResponseMessage> AddAsync(HttpClient client, string name, string repo, CancellationToken cancellationToken)
-		=> client.PostAsJsonAsync("/api/admin/tracker/libraries", new { name, repositoryUrl = $"https://github.com/TestOrg/{repo}" }, cancellationToken);
+		=> client.PostAsJsonAsync("/api/v1/admin/libraries", new { name, repositoryUrl = $"https://github.com/TestOrg/{repo}" }, cancellationToken);
 
 	private static async Task ExpectAsync(HttpClient client, string name, HttpStatusCode expected, string messagePrefix, CancellationToken cancellationToken)
 	{

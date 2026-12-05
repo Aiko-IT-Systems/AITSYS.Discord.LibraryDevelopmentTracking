@@ -58,7 +58,8 @@ interface PublicFeatureDetails {
 	libraries: PublicLibraryStatus[];
 }
 
-interface PublicSummaryResponse {
+interface PublicCatalogueResponse {
+	stats: PublicFeatureStats[];
 	features: PublicFeatureSummary[];
 	featureCount: number;
 	libraryCount: number;
@@ -493,7 +494,7 @@ function loadFeatureDetails(key: string): void {
 		return;
 	state.loadingDetailKey = key;
 	renderPage();
-	fetch(`/public/api/features/${encodeURIComponent(key)}`, { headers: { Accept: "application/json" }, cache: "no-store" })
+	fetch(`/api/v1/public/trackers/${encodeURIComponent(key)}`, { headers: { Accept: "application/json" }, cache: "no-store" })
 		.then((response: Response) => {
 			if (!response.ok)
 				throw new Error("Feature details could not be loaded.");
@@ -534,28 +535,25 @@ search.addEventListener("input", () => {
 	renderFeatureCards();
 });
 
-	Promise.all([
-		fetch("/public/api/summary", { headers: { Accept: "application/json" }, cache: "no-store" }),
-		fetch("/public/api/stats", { headers: { Accept: "application/json" }, cache: "no-store" })
-	])
-		.then(async ([summaryResponse, statsResponse]) => {
-			if (!summaryResponse.ok || !statsResponse.ok)
-				throw new Error("The public catalogue could not be loaded.");
-			return [await summaryResponse.json() as PublicSummaryResponse, await statsResponse.json() as PublicFeatureStats[]] as const;
-		})
-		.then(([summary, stats]) => {
-			state.features = summary.features;
-			state.statsByKey = new Map(stats.map(item => [item.key, item]));
-			requiredElement<HTMLElement>("#feature-count").textContent = String(summary.featureCount);
-			requiredElement<HTMLElement>("#tracked-library-count").textContent = String(summary.libraryCount);
-			requiredElement<HTMLElement>("#implementation-count").textContent = String(summary.implementationCount);
-			renderPage();
-		})
+fetch("/api/v1/public/trackers", { headers: { Accept: "application/json" }, cache: "no-store" })
+	.then(async response => {
+		if (!response.ok)
+			throw new Error("The public catalogue could not be loaded.");
+		return await response.json() as PublicCatalogueResponse;
+	})
+	.then(catalogue => {
+		state.features = catalogue.features;
+		state.statsByKey = new Map(catalogue.stats.map(item => [item.key, item]));
+		requiredElement<HTMLElement>("#feature-count").textContent = String(catalogue.featureCount);
+		requiredElement<HTMLElement>("#tracked-library-count").textContent = String(catalogue.libraryCount);
+		requiredElement<HTMLElement>("#implementation-count").textContent = String(catalogue.implementationCount);
+		renderPage();
+	})
 	.catch(() => {
 		content.replaceChildren(node("p", "error", "The catalogue is temporarily unavailable. Please try again in a moment."));
 	});
 
-fetch("/public/api/branding", { headers: { Accept: "application/json" }, cache: "no-store" })
+fetch("/api/v1/public/branding", { headers: { Accept: "application/json" }, cache: "no-store" })
 	.then(async response => response.ok ? await response.json() as { avatarUrl: string | null } : null)
 	.then(branding => {
 		if (!branding?.avatarUrl)

@@ -17,7 +17,7 @@ public sealed partial class DiscordBot
 {
 	private void MapActivityImplementationRoutes()
 	{
-		this.WebApplication.MapGet("/api/tracking/implementations/{implementationId:guid}/audit", async (
+		this.WebApplication.MapGet(ApiV1.Activity + "/implementations/{implementationId:guid}/audit", async (
 			HttpContext context,
 			Guid implementationId,
 			TrackerService tracker,
@@ -46,7 +46,7 @@ public sealed partial class DiscordBot
 					: entry));
 		});
 
-		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/manual", async (
+		this.WebApplication.MapPost(ApiV1.Activity + "/implementations/{implementationId:guid}/manual", async (
 			HttpContext context,
 			Guid implementationId,
 			SetManualImplementationRequest payload,
@@ -88,7 +88,7 @@ public sealed partial class DiscordBot
 			}
 		});
 
-		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/edit", async (
+		this.WebApplication.MapPut(ApiV1.Activity + "/implementations/{implementationId:guid}", async (
 			HttpContext context,
 			Guid implementationId,
 			UpdateImplementationDetailsRequest payload,
@@ -154,7 +154,7 @@ public sealed partial class DiscordBot
 			}
 		});
 
-		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/pull-request", async (
+		this.WebApplication.MapPost(ApiV1.Activity + "/implementations/{implementationId:guid}/pull-request", async (
 			HttpContext context,
 			Guid implementationId,
 			AddPullRequestRequest payload,
@@ -201,7 +201,7 @@ public sealed partial class DiscordBot
 			}
 		});
 
-		this.WebApplication.MapPost("/api/tracking/implementations/{implementationId:guid}/release", async (
+		this.WebApplication.MapPost(ApiV1.Activity + "/implementations/{implementationId:guid}/release", async (
 			HttpContext context,
 			Guid implementationId,
 			RecordReleaseRequest payload,

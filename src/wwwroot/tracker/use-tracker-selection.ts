@@ -40,7 +40,7 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 				documentationUrl?: string | null;
 				updatedAt?: string | null;
 			}
-		>(`/api/tracking/features/${encodeURIComponent(id)}${suffix}`);
+		>(`/api/v1/activity/trackers/${encodeURIComponent(id)}${suffix}`);
 		return {
 			...result,
 			lastEditedAt: result.updatedAt ?? null,
@@ -128,11 +128,11 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 		}
 		try {
 			const pendingWorkRequest = fetchActivityJson<Record<string, string[]>>(
-				"/api/tracking/pending-work",
+				"/api/v1/activity/pending-work",
 			).catch(() => null);
 			const features = await fetchActivityJson<
 				Array<{ id: string; customId: string; title: string; isActive?: boolean }>
-			>("/api/tracking/features");
+			>("/api/v1/activity/trackers");
 			if (listRequest !== trackerListRequestId.current) return true;
 			const loaded: TrackerListItem[] = features.map((feature) => ({
 				id: feature.id,

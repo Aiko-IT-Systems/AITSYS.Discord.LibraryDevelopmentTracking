@@ -34,7 +34,7 @@ export function subscribeToTrackerUpdates(refresh: () => Promise<boolean>): () =
 		if (typeof EventSource === "undefined") return;
 		let connection: EventSource;
 		try {
-			connection = new EventSource("/api/tracking/updates");
+			connection = new EventSource("/api/v1/activity/tracker-events");
 		} catch {
 			return;
 		}

@@ -29,7 +29,7 @@ internal static class ActivityGuildSettingsRoutes
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var guildIds = TestBotRegistryRoutes.GetRegistryGuilds(config);
-		var routes = app.MapGroup("/api/admin/tracker/server-settings");
+		var routes = app.MapGroup(ApiV1.Admin + "/servers");
 		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth) =>
 		{
 			if (!await authorizeRead(context, auth))
@@ -45,7 +45,7 @@ internal static class ActivityGuildSettingsRoutes
 				}));
 		});
 
-		routes.MapGet("/{guildId}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
+		routes.MapGet("/{guildId}/settings", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
@@ -69,7 +69,7 @@ internal static class ActivityGuildSettingsRoutes
 			});
 		});
 
-		routes.MapPut("/{guildId}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, UpdateRequest input, CancellationToken token) =>
+		routes.MapPut("/{guildId}/settings", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, UpdateRequest input, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
 				return Results.StatusCode(403);

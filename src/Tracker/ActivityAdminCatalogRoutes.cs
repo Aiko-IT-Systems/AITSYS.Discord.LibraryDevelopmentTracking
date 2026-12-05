@@ -21,7 +21,7 @@ internal static class ActivityAdminCatalogRoutes
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
-		app.MapGet("/api/admin/tracker/libraries", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+		app.MapGet(ApiV1.Admin + "/libraries", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			string? search, bool? active, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
@@ -31,7 +31,7 @@ internal static class ActivityAdminCatalogRoutes
 			return Results.Json(await ActivityLibraryManagement.ReadAsync(db, search, active, token));
 		});
 
-		app.MapGet("/api/admin/tracker/libraries/{id:guid}/usage", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, Guid id, CancellationToken token) =>
+		app.MapGet(ApiV1.Admin + "/libraries/{id:guid}/usage", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, Guid id, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -47,7 +47,7 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 
-		app.MapPost("/api/admin/tracker/libraries", async (HttpContext context, ActivityAuthService auth, TrackerService tracker,
+		app.MapPost(ApiV1.Admin + "/libraries", async (HttpContext context, ActivityAuthService auth, TrackerService tracker,
 			ActivityLibraryManagement.CreateRequest request, ILogger<TrackerService> logger, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
@@ -75,7 +75,7 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 
-		app.MapPut("/api/admin/tracker/libraries/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, TrackerDbContext db,
+		app.MapPut(ApiV1.Admin + "/libraries/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, TrackerDbContext db,
 			Guid id, ActivityLibraryManagement.EditRequest request, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
@@ -106,7 +106,7 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 
-		app.MapPost("/api/admin/tracker/libraries/{id:guid}/archive", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+		app.MapPost(ApiV1.Admin + "/libraries/{id:guid}/archive", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			TrackerService tracker, Guid id, ActivityLibraryManagement.ArchiveRequest request, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
@@ -136,11 +136,11 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		});
 
-		app.MapPost("/api/admin/tracker/libraries/{id:guid}/restore", (HttpContext context, ActivityAuthService auth,
+		app.MapPost(ApiV1.Admin + "/libraries/{id:guid}/restore", (HttpContext context, ActivityAuthService auth,
 			TrackerService tracker, Guid id, ActivityLibraryManagement.ArchiveRequest request, CancellationToken token) =>
 			ChangeArchivedLibraryAsync(context, auth, tracker, id, request, delete: false, token));
 
-		app.MapDelete("/api/admin/tracker/libraries/{id:guid}", (HttpContext context, ActivityAuthService auth,
+		app.MapDelete(ApiV1.Admin + "/libraries/{id:guid}", (HttpContext context, ActivityAuthService auth,
 			TrackerService tracker, Guid id, [FromBody] ActivityLibraryManagement.ArchiveRequest request, CancellationToken token) =>
 			ChangeArchivedLibraryAsync(context, auth, tracker, id, request, delete: true, token));
 

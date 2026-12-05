@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 using DisCatSharp.Exceptions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -15,10 +16,10 @@ public sealed partial class DiscordBot
 {
 	private void MapActivityAuthRoutes(Config config)
 	{
-		this.WebApplication.MapGet("/api/auth/config", async (HttpContext context, ActivityAuthService auth) =>
-			Results.Json(await auth.GetAuthConfigAsync(context.Request)));
+		this.WebApplication.MapGet(ApiV1.Auth + "/config", async (HttpContext context, ActivityAuthService auth) =>
+			Results.Json(await auth.GetAuthConfigAsync(context.Request))).AllowAnonymous();
 
-		this.WebApplication.MapGet("/api/auth/session", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, CancellationToken cancellationToken) =>
+		this.WebApplication.MapGet(ApiV1.Auth + "/session", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, CancellationToken cancellationToken) =>
 		{
 			context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
 			context.Response.Headers.Pragma = "no-cache";
@@ -71,9 +72,9 @@ public sealed partial class DiscordBot
 			return session is null
 				? Results.Json(new { message = "No active session." }, statusCode: StatusCodes.Status401Unauthorized)
 				: Results.Json(session.ToResponse());
-		});
+		}).AllowAnonymous();
 
-		this.WebApplication.MapPost("/api/auth/access-token", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions) =>
+		this.WebApplication.MapPost(ApiV1.Auth + "/token", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions) =>
 		{
 			if (auth.IsLocalDevAllowed(context.Request))
 				return Results.BadRequest(new { message = "Discord access tokens are unavailable in local development mode." });
@@ -105,7 +106,7 @@ public sealed partial class DiscordBot
 			}
 		});
 
-		this.WebApplication.MapPost("/api/auth/exchange", async (HttpContext context, AuthExchangeRequest payload, ActivityAuthService auth, ActivitySessionStore sessions) =>
+		this.WebApplication.MapPost(ApiV1.Auth + "/exchange", async (HttpContext context, AuthExchangeRequest payload, ActivityAuthService auth, ActivitySessionStore sessions) =>
 		{
 			if (auth.IsLocalDevAllowed(context.Request))
 				return Results.Json(new AuthExchangeResponse(await BuildLocalDevSessionAsync(auth, context.RequestAborted)));
@@ -143,28 +144,21 @@ public sealed partial class DiscordBot
 				this.WebApplication.Logger.LogError(ex, "Failed to exchange Discord activity auth code.");
 				return Results.Json(new { message = "Discord authentication failed." }, statusCode: StatusCodes.Status401Unauthorized);
 			}
-		});
+		}).AllowAnonymous();
 	}
 
 	private void MapActivityLogoutRoute()
 	{
-		this.WebApplication.MapPost("/api/auth/logout", (HttpContext context, ActivitySessionStore sessions) =>
+		this.WebApplication.MapPost(ApiV1.Auth + "/logout", (HttpContext context, ActivitySessionStore sessions) =>
 		{
 			sessions.RemoveSession(context.Request.Cookies[ActivityAuthService.SessionCookieName]);
 			context.Response.Cookies.Delete(
 				ActivityAuthService.SessionCookieName,
 				CreateSessionCookieOptions(TimeSpan.Zero, ShouldPartitionCookies(context.Request)));
 			return Results.Ok();
-		});
+		}).AllowAnonymous();
 	}
 
-	private static bool IsAnonymousApiPath(HttpRequest request)
-		=> request.Path.StartsWithSegments("/api/auth/config", StringComparison.OrdinalIgnoreCase)
-			|| request.Path.StartsWithSegments("/api/auth/exchange", StringComparison.OrdinalIgnoreCase)
-			|| request.Path.StartsWithSegments("/api/auth/session", StringComparison.OrdinalIgnoreCase)
-			|| request.Path.StartsWithSegments("/api/auth/logout", StringComparison.OrdinalIgnoreCase)
-			|| (request.Path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase)
-				&& HttpMethods.IsGet(request.Method));
 
 	private static async Task<bool> CanManageTrackersAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageTrackersAsync(session));

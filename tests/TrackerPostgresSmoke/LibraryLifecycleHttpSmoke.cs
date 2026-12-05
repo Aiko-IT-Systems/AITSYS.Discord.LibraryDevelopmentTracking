@@ -30,7 +30,7 @@ internal static class LibraryLifecycleHttpSmoke
 		db.Set<TestBotRegistryEntry>().Add(bot);
 		await db.SaveChangesAsync(token);
 
-		var path = $"/api/admin/tracker/libraries/{library.Id:D}";
+		var path = $"/api/v1/admin/libraries/{library.Id:D}";
 		var active = await ReadPreviewAsync(client, path, token);
 		await EditAsync(client, path, "Unauthorized rename", "Go", null, active.Version, HttpStatusCode.Forbidden, token, restricted: true);
 		await EditAsync(client, path, "Renamed fixture", "Go", "https://example.com/a/b", active.Version, HttpStatusCode.BadRequest, token);
@@ -94,7 +94,7 @@ internal static class LibraryLifecycleHttpSmoke
 		}).ToArray();
 		db.Libraries.AddRange(active);
 		await db.SaveChangesAsync(token);
-		const string path = "/api/admin/tracker/libraries?search=Renamed%20fixture";
+		const string path = "/api/v1/admin/libraries?search=Renamed%20fixture";
 		var unfiltered = await client.GetFromJsonAsync<JsonElement>(path, token);
 		var activeOnly = await client.GetFromJsonAsync<JsonElement>(path + "&active=true", token);
 		var archiveOnly = await client.GetFromJsonAsync<JsonElement>(path + "&active=false", token);

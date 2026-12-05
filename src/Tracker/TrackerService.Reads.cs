@@ -226,5 +226,5 @@ public sealed partial class TrackerService
 		=> await this._db.Implementations.AsNoTracking().Where(item => item.Id == implementationId).Select(item => item.Library).FirstOrDefaultAsync(cancellationToken);
 
 	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
-		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v7";
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v8";
 }

@@ -65,7 +65,7 @@ export function useTrackerSharing({ currentTracker, fetchActivityJson, showError
 				const form = new FormData();
 				form.append("image", image);
 				const response = await fetchActivityJson<ShareImageResponse>(
-					`/api/tracking/features/${encodeURIComponent(currentTracker.id)}/share-image`,
+					`/api/v1/activity/trackers/${encodeURIComponent(currentTracker.id)}/share-image`,
 					{ method: "POST", body: form },
 				);
 				await openActivityShareMoment(response.mediaUrl);

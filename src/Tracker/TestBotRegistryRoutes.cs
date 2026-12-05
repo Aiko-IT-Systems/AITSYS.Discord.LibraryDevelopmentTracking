@@ -62,7 +62,7 @@ internal static class TestBotRegistryRoutes
 	{
 		var guildIds = GetRegistryGuilds(config);
 
-		app.MapGet("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+		app.MapGet(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			TestBotRegistryService registry, IMemoryCache cache, string? guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
@@ -106,7 +106,7 @@ internal static class TestBotRegistryRoutes
 				importAvailable = !designPreview && guildId is not null });
 		});
 
-		app.MapGet("/api/admin/tracker/test-bots/members", async (HttpContext context, ActivityAuthService auth, string? guildId) =>
+		app.MapGet(ApiV1.Admin + "/bots/members", async (HttpContext context, ActivityAuthService auth, string? guildId) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			if (!await authorize(context, auth))
@@ -125,7 +125,7 @@ internal static class TestBotRegistryRoutes
 			return Results.Json(new { members, available = cachedMembers.Length is not 0, botGuilds });
 		});
 
-		app.MapGet("/api/admin/tracker/test-bots/import", async (HttpContext context, ActivityAuthService auth,
+		app.MapGet(ApiV1.Admin + "/bots/import", async (HttpContext context, ActivityAuthService auth,
 			TestBotRegistryService registry, ILogger<TestBotRegistryService> logger, string? guildId, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
@@ -160,7 +160,7 @@ internal static class TestBotRegistryRoutes
 			}
 		});
 
-		app.MapPost("/api/admin/tracker/test-bots/import", async (HttpContext context, ActivityAuthService auth,
+		app.MapPost(ApiV1.Admin + "/bots/import", async (HttpContext context, ActivityAuthService auth,
 			TestBotRegistryService registry, RegistryImportRequest request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
@@ -197,7 +197,7 @@ internal static class TestBotRegistryRoutes
 			}
 		});
 
-		app.MapPost("/api/admin/tracker/test-bots", async (HttpContext context, ActivityAuthService auth,
+		app.MapPost(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth,
 			TestBotRegistryService registry, TestBotRegistryMutation request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))

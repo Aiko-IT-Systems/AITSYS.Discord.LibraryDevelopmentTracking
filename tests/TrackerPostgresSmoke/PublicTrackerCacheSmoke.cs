@@ -5,6 +5,7 @@
 using System.Data.Common;
 using System.Net;
 using System.Reflection;
+using System.Text.Json;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
@@ -74,10 +75,18 @@ internal static class PublicTrackerCacheSmoke
 		await app.StartAsync(token);
 		using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
-		const string summary = "/api/v1/trackers";
+		const string summary = "/api/v1/public/trackers";
 		const string details = summary + "/public-cache-smoke";
 		var attachment = $"{details}/media/{media.Id:D}";
 		var initialSummary = await http.GetStringAsync(summary, token);
+		using var catalogue = JsonDocument.Parse(initialSummary);
+		Expect(catalogue.RootElement.GetProperty("stats").EnumerateArray().Any(item => item.GetProperty("key").GetString() == feature.Key),
+			"the public overview includes stats for the same published tracker");
+		foreach (var legacy in new[] { "/public/api/summary", "/public/api/stats", "/api/v1/trackers", "/api/v1/public/trackers/stats" })
+		{
+			using var obsolete = await http.GetAsync(legacy, token);
+			Expect(obsolete.StatusCode is HttpStatusCode.NotFound, "retired public API paths no longer resolve");
+		}
 		Expect(initialSummary.Contains(feature.Key, StringComparison.Ordinal) && !initialSummary.Contains("private-cache-smoke", StringComparison.Ordinal),
 			"the public summary excludes private trackers");
 		Expect(await http.GetStringAsync(details, token) is { } initialDetails && initialDetails.Contains(media.Description, StringComparison.Ordinal),
@@ -86,12 +95,12 @@ internal static class PublicTrackerCacheSmoke
 
 		var projected = commands.ProjectionReads;
 		var checks = commands.TotalReads;
-		var warmed = await Task.WhenAll(new[] { "/public/api/summary", "/public/api/stats", "/public/api/features/public-cache-smoke", attachment }
+		var warmed = await Task.WhenAll(new[] { summary, summary, details, attachment }
 			.Select(path => http.GetAsync(path, token)));
 		foreach (var response in warmed)
 		{
 			using var warm = response;
-			Expect(warm.IsSuccessStatusCode, "warm aliases and media remain available");
+			Expect(warm.IsSuccessStatusCode, "warm catalogue, details, and media remain available");
 		}
 		Expect(commands.ProjectionReads == projected && commands.TotalReads == checks + 4, "warm endpoints use only one publication check and no data queries per request");
 

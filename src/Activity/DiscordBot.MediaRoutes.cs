@@ -18,7 +18,7 @@ public sealed partial class DiscordBot
 
 	private void MapActivityMediaRoutes()
 	{
-		this.WebApplication.MapPost("/api/admin/tracker/features/{featureId:guid}/media", async (
+		this.WebApplication.MapPost(ApiV1.Admin + "/trackers/{featureId:guid}/media", async (
 			HttpContext context,
 			Guid featureId,
 			ActivityAuthService auth,
@@ -66,7 +66,7 @@ public sealed partial class DiscordBot
 			.WithMetadata(new RequestSizeLimitAttribute(FeatureMediaRequestBodyLimit))
 			.WithFormOptions(multipartBodyLengthLimit: FeatureMediaRequestBodyLimit)
 			.DisableAntiforgery();
-		this.WebApplication.MapDelete("/api/admin/tracker/features/{featureId:guid}/media/{mediaId:guid}", async (
+		this.WebApplication.MapDelete(ApiV1.Admin + "/trackers/{featureId:guid}/media/{mediaId:guid}", async (
 			HttpContext context,
 			Guid featureId,
 			Guid mediaId,
@@ -86,7 +86,7 @@ public sealed partial class DiscordBot
 				return Results.NotFound(new { message = ex.Message });
 			}
 		});
-		this.WebApplication.MapPut("/api/admin/tracker/features/{featureId:guid}/media/{mediaId:guid}/publication", async (
+		this.WebApplication.MapPut(ApiV1.Admin + "/trackers/{featureId:guid}/media/{mediaId:guid}/visibility", async (
 			HttpContext context,
 			Guid featureId,
 			Guid mediaId,
@@ -107,7 +107,7 @@ public sealed partial class DiscordBot
 				return Results.NotFound(new { message = ex.Message });
 			}
 		});
-		this.WebApplication.MapGet("/api/tracking/features/{featureId:guid}/media/{mediaId:guid}", async (
+		this.WebApplication.MapGet(ApiV1.Activity + "/trackers/{featureId:guid}/media/{mediaId:guid}", async (
 			HttpContext context,
 			Guid featureId,
 			Guid mediaId,
@@ -125,7 +125,7 @@ public sealed partial class DiscordBot
 				? Results.NotFound()
 				: Results.File(media.Path, media.ContentType, enableRangeProcessing: media.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase));
 		});
-		this.WebApplication.MapPost("/api/tracking/features/{featureId:guid}/media/{mediaId:guid}/discord-attachment", async (
+		this.WebApplication.MapPost(ApiV1.Activity + "/trackers/{featureId:guid}/media/{mediaId:guid}/discord-attachment", async (
 			HttpContext context,
 			Guid featureId,
 			Guid mediaId,
@@ -167,7 +167,7 @@ public sealed partial class DiscordBot
 
 	private void MapActivityShareRoutes()
 	{
-		this.WebApplication.MapPost("/api/tracking/features/{featureId}/share-image", async (
+		this.WebApplication.MapPost(ApiV1.Activity + "/trackers/{featureId}/share-image", async (
 			HttpContext context,
 			string featureId,
 			IFormFile? image,

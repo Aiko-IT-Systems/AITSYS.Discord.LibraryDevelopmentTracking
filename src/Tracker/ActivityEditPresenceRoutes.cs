@@ -18,7 +18,7 @@ internal static class ActivityEditPresenceRoutes
 {
 	internal static void Map(WebApplication app, Func<HttpContext, ActivityAuthService, Task<bool>> canViewUnpublished)
 	{
-		app.MapGet("/api/tracking/features/{featureId:guid}/edit-presence", async (Guid featureId, Guid tab, HttpContext context,
+		app.MapGet(ApiV1.Activity + "/trackers/{featureId:guid}/edit-presence", async (Guid featureId, Guid tab, HttpContext context,
 			ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence, CancellationToken token) =>
 		{
 			if (tab == Guid.Empty)
@@ -32,7 +32,7 @@ internal static class ActivityEditPresenceRoutes
 			return Results.ServerSentEvents(ReadAsync(featureId, tab, session.SessionId, await canViewUnpublished(context, auth), auth, sessions, db, presence, token));
 		});
 
-		app.MapPut("/api/tracking/implementations/{id:guid}/edit-presence", async (Guid id, PresenceRequest request, HttpContext context,
+		app.MapPut(ApiV1.Activity + "/implementations/{id:guid}/edit-presence", async (Guid id, PresenceRequest request, HttpContext context,
 			ActivityAuthService auth, TrackerDbContext db, TrackerEditPresence presence, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
@@ -61,7 +61,7 @@ internal static class ActivityEditPresenceRoutes
 			return Results.Json(claim.State == "busy" && !ownsLibrary ? new TrackerEditPresence.Claim("unavailable") : claim);
 		});
 
-		app.MapDelete("/api/tracking/implementations/{id:guid}/edit-presence", async (Guid id, Guid tab, Guid leaseId, HttpContext context,
+		app.MapDelete(ApiV1.Activity + "/implementations/{id:guid}/edit-presence", async (Guid id, Guid tab, Guid leaseId, HttpContext context,
 			TrackerEditPresence presence, CancellationToken token) =>
 		{
 			if (tab != Guid.Empty && leaseId != Guid.Empty && context.Items[typeof(ActivitySession)] is ActivitySession session)

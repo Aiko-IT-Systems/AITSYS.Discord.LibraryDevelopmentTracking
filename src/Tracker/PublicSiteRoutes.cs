@@ -56,15 +56,14 @@ public static class PublicSiteRoutes
 			|| path.StartsWithSegments("/public", StringComparison.OrdinalIgnoreCase)
 			|| path.Equals("/features", StringComparison.OrdinalIgnoreCase)
 			|| path.StartsWithSegments("/features", StringComparison.OrdinalIgnoreCase)
-			|| path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase);
+			|| path.StartsWithSegments(ApiV1.Public, StringComparison.OrdinalIgnoreCase);
 
 	public static bool IsPublicRequest(HttpRequest request)
 		=> IsPublicPath(request.Path)
 			&& (!IsRateLimitedApiPath(request.Path) || HttpMethods.IsGet(request.Method));
 
 	public static bool IsRateLimitedApiPath(PathString path)
-		=> path.StartsWithSegments("/public/api", StringComparison.OrdinalIgnoreCase)
-			|| path.StartsWithSegments("/api/v1/trackers", StringComparison.OrdinalIgnoreCase);
+		=> path.StartsWithSegments(ApiV1.Public, StringComparison.OrdinalIgnoreCase);
 
 	public static void UseStaticFiles(WebApplication app)
 	{
@@ -123,7 +122,11 @@ public static class PublicSiteRoutes
 		MapPublicAsset(app, "/public/site.js.map", "site.js.map", "application/json; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css", "site.css", "text/css; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css.map", "site.css.map", "application/json; charset=utf-8");
-		var publicApi = app.MapGroup(string.Empty).AddEndpointFilter(async (context, next) =>
+		var publicApi = app.MapGroup(ApiV1.Public).AllowAnonymous();
+		publicApi.MapGet("/branding", (DiscordClient discordClient) =>
+			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }));
+
+		var trackers = publicApi.MapGroup("/trackers").AddEndpointFilter(async (context, next) =>
 		{
 			try
 			{
@@ -137,29 +140,16 @@ public static class PublicSiteRoutes
 			}
 		});
 
-		publicApi.MapGet("/public/api/summary", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetSummaryAsync(tracker, token));
-		app.MapGet("/public/api/branding", (DiscordClient discordClient) =>
-			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }));
-		publicApi.MapGet("/public/api/stats", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetStatsAsync(tracker, token));
-		publicApi.MapGet("/public/api/features/{key}", async (string key, PublicTrackerService tracker, CancellationToken token) =>
+		trackers.MapGet("", async (PublicTrackerService tracker, CancellationToken token) =>
+			Results.Json(await tracker.GetOverviewAsync(token)));
+		trackers.MapGet("/{key}", async (string key, PublicTrackerService tracker, CancellationToken token) =>
 		{
 			var feature = await tracker.GetFeatureDetailsAsync(key, token);
 			return feature is null ? Results.NotFound() : Results.Json(feature);
 		});
-		publicApi.MapGet("/api/v1/trackers", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetSummaryAsync(tracker, token));
-		publicApi.MapGet("/api/v1/trackers/stats", async (PublicTrackerService tracker, CancellationToken token) =>
-			await GetStatsAsync(tracker, token));
-		publicApi.MapGet("/api/v1/trackers/{id}", async (string id, PublicTrackerService tracker, CancellationToken token) =>
+		trackers.MapGet("/{key}/media/{mediaId:guid}", async (string key, Guid mediaId, PublicTrackerService tracker, CancellationToken token) =>
 		{
-			var feature = await tracker.GetFeatureDetailsAsync(id, token);
-			return feature is null ? Results.NotFound() : Results.Json(feature);
-		});
-		publicApi.MapGet("/api/v1/trackers/{id}/media/{mediaId:guid}", async (string id, Guid mediaId, PublicTrackerService tracker, CancellationToken token) =>
-		{
-			var media = await tracker.GetPublicMediaAsync(id, mediaId, token);
+			var media = await tracker.GetPublicMediaAsync(key, mediaId, token);
 			return media is null
 				? Results.NotFound()
 				: Results.File(media.Path, media.ContentType, enableRangeProcessing: media.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase));
@@ -194,14 +184,6 @@ public static class PublicSiteRoutes
 		});
 	}
 
-	private static async Task<IResult> GetSummaryAsync(PublicTrackerService tracker, CancellationToken token)
-	{
-		var overview = await tracker.GetOverviewAsync(token);
-		return Results.Json(new { overview.Features, overview.FeatureCount, overview.LibraryCount, overview.ImplementationCount });
-	}
-
-	private static async Task<IResult> GetStatsAsync(PublicTrackerService tracker, CancellationToken token)
-		=> Results.Json((await tracker.GetOverviewAsync(token)).Stats);
 
 	private static void MapPublicAsset(WebApplication app, string route, string fileName, string contentType)
 	{

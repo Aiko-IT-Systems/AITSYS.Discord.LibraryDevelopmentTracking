@@ -16,7 +16,7 @@ export function useLibraryAudit({ fetchActivityJson, showError }: {
 		setAuditLoading(true);
 		try {
 			const entries = await fetchActivityJson<ImplementationAudit[]>(
-				`/api/tracking/implementations/${encodeURIComponent(library.id)}/audit`,
+				`/api/v1/activity/implementations/${encodeURIComponent(library.id)}/audit`,
 			);
 			setAuditEntries(entries);
 		} catch (cause) {

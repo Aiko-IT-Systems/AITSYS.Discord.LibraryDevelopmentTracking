@@ -37,16 +37,16 @@ internal static class TrackerLifecycleHttpSmoke
 		db.Implementations.Add(implementation);
 		await db.SaveChangesAsync(token);
 		var revision = feature.Version;
-		var path = $"/api/tracking/features/{feature.Id:D}";
-		var delete = $"/api/admin/tracker/features/{feature.Id:D}";
-		const string list = "/api/tracking/features";
+		var path = $"/api/v1/activity/trackers/{feature.Id:D}";
+		var delete = $"/api/v1/admin/trackers/{feature.Id:D}";
+		const string list = "/api/v1/activity/trackers";
 
 		var adminList = await client.GetFromJsonAsync<JsonElement>(list, token);
 		Expect(adminList.EnumerateArray().Any(item => item.GetProperty("id").GetGuid() == importedId
 			&& item.GetProperty("customId").GetString() == $"feature-{importedId:N}" && !item.GetProperty("isActive").GetBoolean()),
 			"admin sees the migrated tracker with its original Activity ID");
 		var details = await client.GetFromJsonAsync<JsonElement>(path, token);
-		var bySlug = await client.GetFromJsonAsync<JsonElement>($"/api/tracking/features/{feature.Key}", token);
+		var bySlug = await client.GetFromJsonAsync<JsonElement>($"/api/v1/activity/trackers/{feature.Key}", token);
 		Expect(bySlug.GetProperty("id").GetGuid() == importedId, "migrated tracker resolves by its slug as well as its UUID");
 		Expect(details.GetProperty("description").GetString() == feature.Description
 			&& !details.GetProperty("isActive").GetBoolean()

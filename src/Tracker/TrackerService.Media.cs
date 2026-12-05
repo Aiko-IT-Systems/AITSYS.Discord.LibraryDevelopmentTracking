@@ -139,5 +139,5 @@ public sealed partial class TrackerService
 	}
 
 	private static FeatureMediaDto ToFeatureMediaDto(Guid featureId, TrackedFeatureMedia media)
-		=> new(media.Id, media.Description, media.ContentType, media.SortOrder, $"/api/tracking/features/{featureId:D}/media/{media.Id:D}", media.IsPublic);
+		=> new(media.Id, media.Description, media.ContentType, media.SortOrder, $"{ApiV1.Activity}/trackers/{featureId:D}/media/{media.Id:D}", media.IsPublic);
 }

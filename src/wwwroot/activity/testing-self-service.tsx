@@ -6,8 +6,8 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 import { describeActivityError } from "../activity/http";
 import { validId } from "../admin/test-bots/model";
 
-export const testingSelfServiceEndpoint = "/api/tracking/test-bots";
-const adminRequests = "/api/admin/tracker/test-bot-requests";
+export const testingSelfServiceEndpoint = "/api/v1/activity/testing/bots";
+const adminRequests = "/api/v1/admin/bot-registration-requests";
 
 type Guild = { id: string; name: string };
 type BotReference = { guildId: string; botId: string; botName?: string | null };

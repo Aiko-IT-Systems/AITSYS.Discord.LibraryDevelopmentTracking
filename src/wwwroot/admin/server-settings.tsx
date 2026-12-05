@@ -4,7 +4,7 @@ import { getLanguageIcon } from "../icons";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 
-const endpoint = "/api/admin/tracker/server-settings";
+const endpoint = "/api/v1/admin/servers";
 const none = "none";
 type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
 type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean };
@@ -111,7 +111,7 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 	const [confirm, setConfirm] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const request = useEffectEvent((path: string, signal: AbortSignal) =>
-		path ? fetchActivityJson<Snapshot>(endpoint + "/" + encodeURIComponent(path), { signal })
+		path ? fetchActivityJson<Snapshot>(endpoint + "/" + encodeURIComponent(path) + "/settings", { signal })
 			: fetchActivityJson<Guild[]>(endpoint, { signal }));
 	const editor = editors[guildId];
 
@@ -146,7 +146,7 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 		try {
 			const draft = editor.draft.libraryRoleMappingsEnabled ? editor.draft
 				: { ...editor.draft, libraryMappings: { ...editor.snapshot.libraryMappings } };
-			const result = await fetchActivityJson<{ revision: number }>(endpoint + "/" + encodeURIComponent(guildId), {
+			const result = await fetchActivityJson<{ revision: number }>(endpoint + "/" + encodeURIComponent(guildId) + "/settings", {
 				method: "PUT", headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ ...draft, expectedRevision: editor.snapshot.revision }),
 			});

@@ -65,7 +65,7 @@ export async function openTrackedMediaInViewer(
 	let attachment = activityMediaAttachmentCache.get(cacheKey);
 	if (!attachment || attachment.expiresAtMs <= Date.now() + 30_000) {
 		const response = await fetchJson<ActivityMediaViewerUploadResponse>(
-			`/api/tracking/features/${encodeURIComponent(featureId)}/media/${encodeURIComponent(mediaId)}/discord-attachment`,
+			`/api/v1/activity/trackers/${encodeURIComponent(featureId)}/media/${encodeURIComponent(mediaId)}/discord-attachment`,
 			{ method: "POST" },
 		);
 		const expiresAtMs = getDiscordAttachmentExpiry(response.url);

@@ -97,7 +97,7 @@ type AccessTokenResponse = {
 export function getAuthConfig() {
 	if (!cachedAuthConfig) {
 		cachedAuthConfig = fetchJson<AuthConfigResponse>(
-			"/api/auth/config",
+			"/api/v1/activity/auth/config",
 		).catch((error) => {
 			cachedAuthConfig = null;
 			throw error;
@@ -131,7 +131,7 @@ export async function getSession() {
 export async function logout() {
 	setCachedAccessToken(null);
 	activityMediaAttachmentCache.clear();
-	await fetchJson("/api/auth/logout", { method: "POST" });
+	await fetchJson("/api/v1/activity/auth/logout", { method: "POST" });
 }
 
 /**
@@ -257,7 +257,7 @@ export async function getIncomingCustomId(config?: AuthConfigResponse) {
 }
 
 function buildSessionUrl() {
-	const url = new URL("/api/auth/session", window.location.origin);
+	const url = new URL("/api/v1/activity/auth/session", window.location.origin);
 	const instanceId = getActivityInstanceId();
 	const guildId = getActivityGuildId();
 	const channelId = getActivityChannelId();
@@ -325,7 +325,7 @@ async function authorizeWithDiscord(
 	const instanceId = getActivityInstanceId();
 	const guildId = getActivityGuildId();
 	const channelId = getActivityChannelId();
-	return fetchJson<AuthExchangeResponse>("/api/auth/exchange", {
+	return fetchJson<AuthExchangeResponse>("/api/v1/activity/auth/exchange", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
@@ -388,7 +388,7 @@ async function getActivityAccessToken() {
 	}
 
 	const tokenResponse = await fetchJson<AccessTokenResponse>(
-		"/api/auth/access-token",
+		"/api/v1/activity/auth/token",
 		{ method: "POST" },
 	);
 	setCachedAccessToken(tokenResponse.accessToken, tokenResponse.expiresAt);

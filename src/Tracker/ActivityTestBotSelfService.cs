@@ -25,7 +25,7 @@ internal static class ActivityTestBotSelfService
 	{
 		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
 		var ids = configured.Select(Format).ToArray();
-		var members = app.MapGroup("/api/tracking/test-bots");
+		var members = app.MapGroup(ApiV1.Activity + "/testing/bots");
 		members.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
@@ -175,7 +175,7 @@ internal static class ActivityTestBotSelfService
 			}
 		});
 
-		var admin = app.MapGroup("/api/admin/tracker/test-bot-requests");
+		var admin = app.MapGroup(ApiV1.Admin + "/bot-registration-requests");
 		admin.MapGet("/pending-count", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))

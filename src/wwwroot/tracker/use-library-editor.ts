@@ -86,9 +86,9 @@ export function useLibraryEditor({
 		setEditLibraryBusy(true);
 		try {
 			await fetchActivityJson<void>(
-				`/api/tracking/implementations/${encodeURIComponent(editLibrary.id)}/edit`,
+				`/api/v1/activity/implementations/${encodeURIComponent(editLibrary.id)}`,
 				{
-					method: "POST",
+					method: "PUT",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
 						implementationRevision: editLibrary.implementationRevision,

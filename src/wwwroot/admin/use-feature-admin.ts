@@ -53,7 +53,7 @@ export function useFeatureAdmin({
 		if (!background) setPublicationLoading(true);
 		try {
 			const items = await fetchActivityJson<FeatureVisibility[]>(
-				"/api/admin/tracker/features/publication",
+				"/api/v1/admin/trackers",
 			);
 			if (visibilityRequest !== featureVisibilityRequestId.current)
 				return;
@@ -89,7 +89,7 @@ export function useFeatureAdmin({
 		clearError();
 		try {
 			const result = await fetchActivityJson<{ attachmentCleanupFailures: number }>(
-				`/api/admin/tracker/features/${encodeURIComponent(target.id)}?${new URLSearchParams({ revision: String(target.revision) })}`,
+				`/api/v1/admin/trackers/${encodeURIComponent(target.id)}?${new URLSearchParams({ revision: String(target.revision) })}`,
 				{ method: "DELETE" },
 			);
 			++featureVisibilityRequestId.current;
@@ -175,7 +175,7 @@ export function useFeatureAdmin({
 			let targetFeatureId = featureEditId;
 			if (featureEditIsNew) {
 				const feature = await fetchActivityJson<{ id: string; customId: string; revision?: number }>(
-					"/api/admin/tracker/features",
+					"/api/v1/admin/trackers",
 					{
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
@@ -191,7 +191,7 @@ export function useFeatureAdmin({
 				await loadTrackers(false, feature.customId);
 			} else if (savedFeaturePayload.current !== payloadKey) {
 				const saved = await fetchActivityJson<{ revision?: number } | null>(
-					`/api/admin/tracker/features/${encodeURIComponent(featureEditId!)}`,
+					`/api/v1/admin/trackers/${encodeURIComponent(featureEditId!)}`,
 					{
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
@@ -208,7 +208,7 @@ export function useFeatureAdmin({
 				const removedMediaIds = [...featureEditRemovedMediaIds];
 				while (removedMediaIds.length > 0) {
 					const id = removedMediaIds[0];
-					await fetchActivityJson(`/api/admin/tracker/features/${encodeURIComponent(targetFeatureId)}/media/${encodeURIComponent(id)}`, { method: "DELETE" });
+					await fetchActivityJson(`/api/v1/admin/trackers/${encodeURIComponent(targetFeatureId)}/media/${encodeURIComponent(id)}`, { method: "DELETE" });
 					removedMediaIds.shift();
 					setFeatureEditRemovedMediaIds([...removedMediaIds]);
 					setFeatureEditMedia((current) => current.filter((media) => media.id !== id));
@@ -219,7 +219,7 @@ export function useFeatureAdmin({
 				for (const media of featureEditMedia) {
 					if (featureEditRemovedMediaIds.includes(media.id) || featureMediaVisibilityOriginal.current.get(media.id) === media.isPublic)
 						continue;
-					await fetchActivityJson(`/api/admin/tracker/features/${encodeURIComponent(targetFeatureId)}/media/${encodeURIComponent(media.id)}/publication`, {
+					await fetchActivityJson(`/api/v1/admin/trackers/${encodeURIComponent(targetFeatureId)}/media/${encodeURIComponent(media.id)}/visibility`, {
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify({ isPublic: media.isPublic }),
@@ -235,7 +235,7 @@ export function useFeatureAdmin({
 					body.append("file", pending.file);
 					body.append("description", pending.description);
 					body.append("isPublic", String(pending.isPublic));
-					const media = await fetchActivityJson<FeatureMedia>(`/api/admin/tracker/features/${encodeURIComponent(targetFeatureId)}/media`, { method: "POST", body });
+					const media = await fetchActivityJson<FeatureMedia>(`/api/v1/admin/trackers/${encodeURIComponent(targetFeatureId)}/media`, { method: "POST", body });
 					featureMediaVisibilityOriginal.current.set(media.id, media.isPublic);
 					pendingFiles.shift();
 					setFeatureEditPendingFiles([...pendingFiles]);
