@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
-import { Button, Card, Modal, ModalActionBar, ModalBody, ModalHeader, Select, TabBar, Text, TextInput } from "@discord/mana";
+import { Button, Card, InlineNotice, Modal, ModalActionBar, ModalBody, ModalHeader, Select, TabBar, Text, TextInput } from "@discord/mana";
 import { openActivityLink } from "./discord-actions";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { describeActivityError } from "../activity/http";
@@ -10,11 +10,12 @@ export const testingSelfServiceEndpoint = "/api/v1/activity/testing/bots";
 const adminRequests = "/api/v1/admin/bot-registration-requests";
 
 type Guild = { id: string; name: string };
+type TestingServer = Guild & { appSlotLimit?: number; freeAppSlots?: number | null };
 type BotReference = { guildId: string; botId: string; botName?: string | null };
 type ManagedBot = BotReference & { purpose?: string | null; revision: number; presentIn?: Guild[] };
 type BotRequest = BotReference & { id: string; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
 type StaffRequest = BotRequest & { serverName: string; requesterId: string; purpose?: string | null; requesterName?: string | null };
-export type TestingSelfServiceSnapshot = { guilds: Guild[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
+export type TestingSelfServiceSnapshot = { guilds: TestingServer[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
 
 const postJson = (body: object): RequestInit => ({
 	method: "POST",
@@ -22,19 +23,36 @@ const postJson = (body: object): RequestInit => ({
 	body: JSON.stringify(body),
 });
 
+function AppSlotNotice({ server }: { server: TestingServer }) {
+	const free = server.freeAppSlots;
+	if (free == null || server.appSlotLimit == null)
+		return <Text variant="text-sm/normal" color="text-secondary">App slot count unavailable.</Text>;
+	if (free === 0)
+		return <InlineNotice type="critical">
+			<strong>No app slots free.</strong> Staff may not be able to install another app.
+		</InlineNotice>;
+	if (free <= 5)
+		return <InlineNotice type="warning">
+			<strong>Only {free} of {server.appSlotLimit} app slots free.</strong> The server is nearly full.
+		</InlineNotice>;
+	return <Text variant="text-sm/normal" color="text-secondary">{free} of {server.appSlotLimit} app slots free.</Text>;
+}
+
 function RegistrationServerPicker({ guilds, value, disabled, onChange }: {
-	guilds: Guild[];
+	guilds: TestingServer[];
 	value: string;
 	disabled: boolean;
 	onChange: (guildId: string) => void;
 }) {
 	const label = "Server to register in";
+	const selected = guilds.find((entry) => entry.id === value);
 	return <div className="mana-field" data-disabled={disabled || undefined}>
 		<div aria-hidden="true" className="mana-field-label-container">
 			<Text className="mana-field-label" variant="text-sm/medium">{label}</Text>
 		</div>
 		<Select<string> label={label} fullWidth value={value} onChange={onChange}
 			options={guilds.map((entry) => ({ value: entry.id, label: entry.name }))} disabled={disabled} />
+		<div className="testing-app-slot-status" role="status">{selected && <AppSlotNotice server={selected} />}</div>
 	</div>;
 }
 

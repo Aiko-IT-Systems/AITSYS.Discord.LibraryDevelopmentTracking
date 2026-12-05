@@ -1872,6 +1872,10 @@ button {
 	overflow-wrap: anywhere;
 }
 
+.testing-app-slot-status:not(:empty) {
+	margin-block-start: 8px;
+}
+
 .test-bot-list-tools,
 .test-bot-counts {
 	display: flex;

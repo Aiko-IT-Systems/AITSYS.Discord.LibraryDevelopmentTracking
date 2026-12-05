@@ -29,6 +29,7 @@ export type RegistrySnapshot = {
 	people?: RegistryMember[];
 	suggestions?: JoinHint[];
 	recentInstallerHints?: JoinHint[];
+	integrationInstallers?: Record<string, string>;
 	importAvailable?: boolean;
 	botGuilds?: Record<string, string[]>;
 };

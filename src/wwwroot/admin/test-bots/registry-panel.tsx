@@ -361,7 +361,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 								const isExpanded = expandedBot?.guildId === guildId && expandedBot.botId === bot.botId;
 								const detailsId = registryId + "-details-" + bot.botId;
 								const locations = guildLocations(bot.botId);
-								const join = installerHints.get(bot.botId);
+								const installerId = installerHints.get(bot.botId)?.installerId ?? snapshot.integrationInstallers?.[bot.botId];
 								const shownMaintainers = bot.maintainerIds.slice(0, 4);
 								const moreMaintainers = bot.maintainerIds.length - shownMaintainers.length;
 								return (
@@ -402,9 +402,9 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 													<dt>Registered in</dt>
 													<dd>{registrationServer}</dd>
 												</div>}
-												{join && <div>
+												{installerId && <div>
 													<dt>Added by</dt>
-													<dd className="test-bot-identity">{avatar(join.installerId, "Discord user " + join.installerId)} {personLabel(join.installerId)}</dd>
+													<dd className="test-bot-identity">{avatar(installerId, "Discord user " + installerId)} {personLabel(installerId)}</dd>
 												</div>}
 												<div className="test-bot-fact-wide">
 													<dt>Maintainers</dt>
