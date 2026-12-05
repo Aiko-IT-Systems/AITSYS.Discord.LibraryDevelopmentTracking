@@ -7,9 +7,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 
 using DisCatSharp;
 using Npgsql;
+using StackExchange.Redis;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
@@ -121,27 +123,41 @@ public static class PublicSiteRoutes
 		MapPublicAsset(app, "/public/site.js.map", "site.js.map", "application/json; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css", "site.css", "text/css; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css.map", "site.css.map", "application/json; charset=utf-8");
-		app.MapGet("/public/api/summary", async (PublicTrackerService tracker, CancellationToken token) =>
+		var publicApi = app.MapGroup(string.Empty).AddEndpointFilter(async (context, next) =>
+		{
+			try
+			{
+				return await next(context);
+			}
+			catch (Exception ex) when (ex is RedisException or TimeoutException or PublicTrackerCacheUnavailableException)
+			{
+				context.HttpContext.RequestServices.GetRequiredService<ILogger<PublicTrackerService>>()
+					.LogDebug(ex, "Public tracker cache unavailable.");
+				return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+			}
+		});
+
+		publicApi.MapGet("/public/api/summary", async (PublicTrackerService tracker, CancellationToken token) =>
 			await GetSummaryAsync(tracker, token));
 		app.MapGet("/public/api/branding", (DiscordClient discordClient) =>
 			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }));
-		app.MapGet("/public/api/stats", async (PublicTrackerService tracker, CancellationToken token) =>
+		publicApi.MapGet("/public/api/stats", async (PublicTrackerService tracker, CancellationToken token) =>
 			await GetStatsAsync(tracker, token));
-		app.MapGet("/public/api/features/{key}", async (string key, PublicTrackerService tracker, CancellationToken token) =>
+		publicApi.MapGet("/public/api/features/{key}", async (string key, PublicTrackerService tracker, CancellationToken token) =>
 		{
 			var feature = await tracker.GetFeatureDetailsAsync(key, token);
 			return feature is null ? Results.NotFound() : Results.Json(feature);
 		});
-		app.MapGet("/api/v1/trackers", async (PublicTrackerService tracker, CancellationToken token) =>
+		publicApi.MapGet("/api/v1/trackers", async (PublicTrackerService tracker, CancellationToken token) =>
 			await GetSummaryAsync(tracker, token));
-		app.MapGet("/api/v1/trackers/stats", async (PublicTrackerService tracker, CancellationToken token) =>
+		publicApi.MapGet("/api/v1/trackers/stats", async (PublicTrackerService tracker, CancellationToken token) =>
 			await GetStatsAsync(tracker, token));
-		app.MapGet("/api/v1/trackers/{id}", async (string id, PublicTrackerService tracker, CancellationToken token) =>
+		publicApi.MapGet("/api/v1/trackers/{id}", async (string id, PublicTrackerService tracker, CancellationToken token) =>
 		{
 			var feature = await tracker.GetFeatureDetailsAsync(id, token);
 			return feature is null ? Results.NotFound() : Results.Json(feature);
 		});
-		app.MapGet("/api/v1/trackers/{id}/media/{mediaId:guid}", async (string id, Guid mediaId, PublicTrackerService tracker, CancellationToken token) =>
+		publicApi.MapGet("/api/v1/trackers/{id}/media/{mediaId:guid}", async (string id, Guid mediaId, PublicTrackerService tracker, CancellationToken token) =>
 		{
 			var media = await tracker.GetPublicMediaAsync(id, mediaId, token);
 			return media is null

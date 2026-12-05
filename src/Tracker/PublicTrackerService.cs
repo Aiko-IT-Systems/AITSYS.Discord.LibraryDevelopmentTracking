@@ -10,28 +10,19 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadCache cache, FeatureMediaStore mediaStore)
 {
-	private const string OverviewCacheKey = "public:catalogue:overview:v3";
+	private const string OverviewCacheKey = "public:catalogue:overview:v4";
 	private static readonly JsonSerializerOptions s_pullRequestJsonOptions = new() { PropertyNameCaseInsensitive = true };
 	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private readonly PublicTrackerDbContext _db = db;
 	private readonly TrackerReadCache _cache = cache;
 	private readonly FeatureMediaStore _mediaStore = mediaStore;
+	private static readonly SemaphoreSlim[] s_fillGates = [.. Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1))];
 
 	public async Task<PublicCatalogueOverviewDto> GetOverviewAsync(CancellationToken cancellationToken = default)
-	{
-		var generation = await this._cache.GetGenerationAsync(cancellationToken);
-		var cached = await this._cache.ReadAsync<PublicCatalogueOverviewDto>(OverviewCacheKey, generation, null, cancellationToken);
-		if (cached is not null)
-		{
-			var publishedKeys = await this._db.Features
-				.Select(row => row.FeatureKey)
-				.Distinct()
-				.ToListAsync(cancellationToken);
-			// Cache invalidation can race a public read. The view decides what is visible.
-			if (publishedKeys.ToHashSet(StringComparer.Ordinal).SetEquals(cached.Features.Select(feature => feature.Key)))
-				return cached;
-		}
+		=> (await this.GetCachedAsync(OverviewCacheKey, this.LoadOverviewAsync, cancellationToken))!;
 
+	private async Task<PublicCatalogueOverviewDto?> LoadOverviewAsync(CancellationToken cancellationToken)
+	{
 		var rows = await this._db.Features.AsNoTracking()
 			.OrderBy(row => row.Title)
 			.ThenBy(row => row.LibraryName)
@@ -61,28 +52,15 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 			.Select(row => row.LibraryKey!)
 			.Distinct(StringComparer.OrdinalIgnoreCase)
 			.Count();
-		var result = new PublicCatalogueOverviewDto([.. features.Select(item => item.Summary)], [.. features.Select(item => item.Stats)], features.Count, trackedLibraryCount, features.Sum(item => item.Summary.LibraryCount));
-		await this._cache.WriteAsync(OverviewCacheKey, result, generation, s_cacheLifetime, null, cancellationToken);
-		return result;
+		return new PublicCatalogueOverviewDto([.. features.Select(item => item.Summary)], [.. features.Select(item => item.Stats)], features.Count, trackedLibraryCount, features.Sum(item => item.Summary.LibraryCount));
 	}
 
-	public async Task<PublicFeatureDetailsDto?> GetFeatureDetailsAsync(string key, CancellationToken cancellationToken = default)
+	public Task<PublicFeatureDetailsDto?> GetFeatureDetailsAsync(string key, CancellationToken cancellationToken = default)
+		=> key.Length > 120 ? Task.FromResult<PublicFeatureDetailsDto?>(null)
+			: this.GetCachedAsync($"public:feature:{key}:detail:v8", token => this.LoadFeatureDetailsAsync(key, token), cancellationToken);
+
+	private async Task<PublicFeatureDetailsDto?> LoadFeatureDetailsAsync(string key, CancellationToken cancellationToken)
 	{
-		var cacheKey = $"public:feature:{key}:detail:v7";
-		var generation = await this._cache.GetGenerationAsync(cancellationToken);
-		var cached = await this._cache.ReadAsync<PublicFeatureDetailsDto>(cacheKey, generation, null, cancellationToken);
-		if (cached is not null)
-		{
-			if (!await this._db.Features.AnyAsync(row => row.FeatureKey == key, cancellationToken))
-				return null;
-
-			var visibleMediaIds = await this._db.FeatureMedia.Where(row => row.FeatureKey == key)
-				.Select(row => row.MediaId)
-				.ToListAsync(cancellationToken);
-			if (visibleMediaIds.ToHashSet().SetEquals(cached.Media.Select(media => media.Id)))
-				return cached;
-		}
-
 		var rows = await this._db.Features.AsNoTracking()
 			.Where(row => row.FeatureKey == key)
 			.OrderBy(row => row.LibraryName)
@@ -103,7 +81,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 			.ToListAsync(cancellationToken);
 		var media = mediaRows.Select(row => new PublicFeatureMediaDto(row.MediaId, row.Description, row.ContentType,
 			$"/api/v1/trackers/{Uri.EscapeDataString(key)}/media/{row.MediaId:D}")).ToList();
-		var details = new PublicFeatureDetailsDto(first.FeatureKey, first.Title, first.Description, first.Category, references, media,
+		return new PublicFeatureDetailsDto(first.FeatureKey, first.Title, first.Description, first.Category, references, media,
 			[.. rows.Where(row => row.LibraryName is not null && row.Language is not null && row.Status is not null).Select(row => new PublicLibraryStatusDto(
 				row.LibraryName!,
 				row.Language!,
@@ -112,23 +90,61 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 				row.Version,
 				row.PullRequestLink is null ? null : JsonSerializer.Deserialize<PublicPullRequestLink>(row.PullRequestLink, s_pullRequestJsonOptions),
 				row.CommitUrl))]);
-		await this._cache.WriteAsync(cacheKey, details, generation, s_cacheLifetime, null, cancellationToken);
-		return details;
 	}
 
 	public async Task<PublicFeatureMediaFile?> GetPublicMediaAsync(string key, Guid mediaId, CancellationToken cancellationToken = default)
 	{
-		var media = await this._db.FeatureMedia.AsNoTracking()
+		if (key.Length > 120)
+			return null;
+
+		var media = await this.GetCachedAsync($"public:feature:{key}:media:{mediaId:N}:v1", token => this._db.FeatureMedia.AsNoTracking()
 			.Where(row => row.FeatureKey == key && row.MediaId == mediaId)
-			.Select(row => new { row.StorageKey, row.ContentType })
-			.FirstOrDefaultAsync(cancellationToken);
+			.Select(row => new PublicMediaLocation(row.StorageKey, row.ContentType))
+			.FirstOrDefaultAsync(token), cancellationToken);
 		if (media is null)
 			return null;
 
 		var path = this._mediaStore.GetPath(media.StorageKey);
 		return path is null ? null : new PublicFeatureMediaFile(path, media.ContentType);
 	}
+
+	private async Task<T?> GetCachedAsync<T>(string key, Func<CancellationToken, Task<T?>> load, CancellationToken cancellationToken) where T : class
+	{
+		var generation = await this._cache.GetRequiredPublicGenerationAsync(cancellationToken);
+		// Publication changes rotate this stamp in the same PostgreSQL transaction,
+		// independently of Redis and even when changes are made outside this process.
+		var publication = await this._db.Database.SqlQuery<Guid>($"""SELECT "Revision" AS "Value" FROM public.public_tracker_cache_revision""")
+			.SingleAsync(cancellationToken);
+		key = $"{key}:{publication:N}";
+
+		var cached = await this._cache.ReadAsync<T>(key, generation, null, cancellationToken, required: true);
+		if (cached is not null)
+			return cached;
+
+		// Limit duplicate fills for the same key without keeping attacker-supplied keys in memory.
+		var gate = s_fillGates[(uint)StringComparer.Ordinal.GetHashCode(key) % (uint)s_fillGates.Length];
+		await gate.WaitAsync(cancellationToken);
+		try
+		{
+			cached = await this._cache.ReadAsync<T>(key, generation, null, cancellationToken, required: true);
+			if (cached is not null)
+				return cached;
+
+			var value = await load(cancellationToken);
+			if (value is not null)
+				await this._cache.WriteAsync(key, value, generation, s_cacheLifetime, null, cancellationToken, required: true);
+			return value;
+		}
+		finally
+		{
+			gate.Release();
+		}
+	}
+
+	private sealed record PublicMediaLocation(string StorageKey, string ContentType);
 }
+
+internal sealed class PublicTrackerCacheUnavailableException : Exception;
 
 public enum PublicImplementationStatus { NotStarted, InProgress, InReview, ReadyForRelease, Released }
 public sealed record PublicCatalogueOverviewDto(IReadOnlyList<PublicFeatureSummaryDto> Features, IReadOnlyList<PublicFeatureStatsDto> Stats, int FeatureCount, int LibraryCount, int ImplementationCount);

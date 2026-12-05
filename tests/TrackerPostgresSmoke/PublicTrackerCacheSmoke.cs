@@ -1,0 +1,154 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using System.Data.Common;
+using System.Net;
+using System.Reflection;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+using DisCatSharp;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+using Npgsql;
+
+using StackExchange.Redis;
+
+internal static class PublicTrackerCacheSmoke
+{
+	internal static async Task VerifyAsync(TrackerDbContext setup, string connectionString, int redisPort, CancellationToken token)
+	{
+		using var mediaFixture = new TrackerLifecycleHttpSmoke.MediaFixture();
+		var feature = new TrackedFeature { Key = "public-cache-smoke", Title = "Original public title", IsActive = true, IsPublic = true };
+		var media = new TrackedFeatureMedia
+		{
+			Feature = feature,
+			Description = "Public fixture attachment",
+			ContentType = "image/png",
+			StorageKey = await mediaFixture.CreateFileAsync(token),
+			IsPublic = true
+		};
+		setup.Add(media);
+		setup.Add(new TrackedFeature { Key = "private-cache-smoke", Title = "Private fixture title", IsActive = true });
+		await setup.SaveChangesAsync(token);
+
+		var reader = new NpgsqlConnectionStringBuilder(connectionString) { Options = "-c role=tracker_public", Pooling = true };
+		await using (var probe = new NpgsqlConnection(reader.ConnectionString))
+		{
+			await probe.OpenAsync(token);
+			await using var command = new NpgsqlCommand("""SELECT current_user = 'tracker_public' AND NOT has_table_privilege('public."Features"', 'SELECT')""", probe);
+			Expect(await command.ExecuteScalarAsync(token) is true, "the public reader has no direct access to private tracker tables");
+		}
+
+		var commands = new QueryCounter();
+		var redis = $"127.0.0.1:{redisPort}";
+		var builder = WebApplication.CreateBuilder();
+		builder.WebHost.UseUrls("http://127.0.0.1:0");
+		builder.Logging.ClearProviders();
+		using var discord = new DiscordClient(new DiscordConfiguration
+		{
+			Token = "tracker-smoke",
+			Diagnostics = { UpdateChecks = new() { Disabled = true } },
+			Telemetry = { EnableSentry = false }
+		});
+		builder.Services.AddSingleton(discord);
+		builder.Services.AddSingleton(mediaFixture.Store);
+		builder.Services.AddStackExchangeRedisCache(options =>
+		{
+			options.Configuration = $"{redis},asyncTimeout=500,syncTimeout=500,abortConnect=false";
+			options.InstanceName = $"tracker-smoke:{Guid.NewGuid():N}:";
+		});
+		builder.Services.AddSingleton<TrackerReadCache>();
+		builder.Services.AddSingleton<TrackerUpdates>();
+		builder.Services.AddDbContext<PublicTrackerDbContext>(options => options.UseNpgsql(reader.ConnectionString).AddInterceptors(commands));
+		builder.Services.AddScoped<PublicTrackerService>();
+		await using var app = builder.Build();
+		PublicSiteRoutes.MapEndpoints(app);
+		await app.StartAsync(token);
+		using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+		const string summary = "/api/v1/trackers";
+		const string details = summary + "/public-cache-smoke";
+		var attachment = $"{details}/media/{media.Id:D}";
+		var initialSummary = await http.GetStringAsync(summary, token);
+		Expect(initialSummary.Contains(feature.Key, StringComparison.Ordinal) && !initialSummary.Contains("private-cache-smoke", StringComparison.Ordinal),
+			"the public summary excludes private trackers");
+		Expect(await http.GetStringAsync(details, token) is { } initialDetails && initialDetails.Contains(media.Description, StringComparison.Ordinal),
+			"public detail includes public attachment");
+		Expect((await http.GetByteArrayAsync(attachment, token)).SequenceEqual(new byte[] { 1, 2, 3 }), "public media serves the expected file");
+
+		var projected = commands.ProjectionReads;
+		var checks = commands.TotalReads;
+		var warmed = await Task.WhenAll(new[] { "/public/api/summary", "/public/api/stats", "/public/api/features/public-cache-smoke", attachment }
+			.Select(path => http.GetAsync(path, token)));
+		foreach (var response in warmed)
+		{
+			using var warm = response;
+			Expect(warm.IsSuccessStatusCode, "warm aliases and media remain available");
+		}
+		Expect(commands.ProjectionReads == projected && commands.TotalReads == checks + 4, "warm endpoints use only one publication check and no data queries per request");
+
+		feature.Title = "Updated public title";
+		await setup.SaveChangesAsync(token);
+		var publish = typeof(TrackerUpdates).GetMethod("PublishAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+		await (Task)publish.Invoke(app.Services.GetRequiredService<TrackerUpdates>(), null)!;
+		Expect((await http.GetStringAsync(details, token)).Contains(feature.Title, StringComparison.Ordinal), "an application update invalidates Redis");
+		_ = await http.GetByteArrayAsync(attachment, token);
+		media.IsPublic = false;
+		await setup.SaveChangesAsync(token); // Deliberately do not publish a Redis invalidation.
+		Expect(!(await http.GetStringAsync(details, token)).Contains(media.Description, StringComparison.Ordinal)
+			&& (await http.GetAsync(attachment, token)).StatusCode is HttpStatusCode.NotFound, "revoked attachments disappear even without Redis invalidation");
+		_ = await http.GetStringAsync(summary, token);
+		feature.IsPublic = false;
+		await setup.SaveChangesAsync(token);
+		Expect(!(await http.GetStringAsync(summary, token)).Contains(feature.Key, StringComparison.Ordinal)
+			&& (await http.GetAsync(details, token)).StatusCode is HttpStatusCode.NotFound, "unpublished trackers disappear even without Redis invalidation");
+
+		checks = commands.TotalReads;
+		using var redisAdmin = await ConnectionMultiplexer.ConnectAsync($"{redis},allowAdmin=true");
+		await redisAdmin.GetDatabase().ExecuteAsync("CLIENT", "PAUSE", "2500", "ALL");
+		var unavailable = await Task.WhenAll(new[] { summary, details, attachment }.Select(path => http.GetAsync(path, token)));
+		foreach (var response in unavailable)
+		{
+			using var failure = response;
+			Expect(failure.StatusCode is HttpStatusCode.ServiceUnavailable
+				&& (await failure.Content.ReadAsByteArrayAsync(token)).Length is 0, $"Redis outage returns an empty 503 (got {failure.StatusCode})");
+		}
+		Expect(commands.TotalReads == checks, "outage does not fall back to PostgreSQL");
+		await redisAdmin.GetDatabase().ExecuteAsync("CLIENT", "UNPAUSE");
+		Expect((await http.GetAsync(summary, token)).IsSuccessStatusCode, "public API recovers when Redis returns");
+		Console.WriteLine("Passed: public Redis hits, refresh, revocation, and outage without database fallback.");
+	}
+
+	private static void Expect(bool condition, string message)
+	{
+		if (!condition)
+			throw new InvalidOperationException($"Failed: {message}.");
+	}
+
+	private sealed class QueryCounter : DbCommandInterceptor
+	{
+		private int _totalReads;
+		private int _projectionReads;
+
+		internal int TotalReads => Volatile.Read(ref this._totalReads);
+		internal int ProjectionReads => Volatile.Read(ref this._projectionReads);
+
+		public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+		{
+			Interlocked.Increment(ref this._totalReads);
+			if (!command.CommandText.Contains("public_tracker_cache_revision", StringComparison.Ordinal))
+				Interlocked.Increment(ref this._projectionReads);
+
+			return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+		}
+	}
+}
+

@@ -74,6 +74,7 @@ try
 		var redisStorage = await ActivitySystemHealth.ReadRedisMetricsAsync(redis, cancellationToken);
 		Expect(redisStorage is { DatabaseKeys: >= 0, UsedMemoryBytes: > 0, UptimeSeconds: >= 0 },
 			"Redis health reads database keys, instance memory and uptime");
+		await PublicTrackerCacheSmoke.VerifyAsync(setup, connection.ConnectionString, redisPort, cancellationToken);
 	}
 	Console.WriteLine("Passed: storage health metrics from real dependency catalogs.");
 

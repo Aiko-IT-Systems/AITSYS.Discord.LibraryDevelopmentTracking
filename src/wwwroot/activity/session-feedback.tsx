@@ -8,7 +8,7 @@ export function ActivityFeedbackDialog({ title, message, isError, onAcknowledge 
 	onAcknowledge: () => void;
 }) {
 	return (
-		<Modal open={!!title} onClose={onAcknowledge} dismissable={false} role={isError ? "alertdialog" : "dialog"} size="sm">
+		<Modal open={!!title} onClose={onAcknowledge} role={isError ? "alertdialog" : "dialog"} size="sm">
 			<ModalHeader title={title} />
 			{message && (
 				<ModalBody>

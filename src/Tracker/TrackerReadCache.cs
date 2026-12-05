@@ -29,7 +29,7 @@ public sealed class TrackerReadCache(IDistributedCache cache, ILogger<TrackerRea
 		return !this.HasPendingInvalidation() ? generation : null;
 	}
 
-	internal async Task<string?> ObserveGenerationAsync(CancellationToken cancellationToken)
+	internal async Task<string?> ObserveGenerationAsync(CancellationToken cancellationToken, bool required = false)
 	{
 		try
 		{
@@ -41,35 +41,35 @@ public sealed class TrackerReadCache(IDistributedCache cache, ILogger<TrackerRea
 			// or another replica is initializing it at the same time.
 			return await this.RotateGenerationAsync(cancellationToken);
 		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
+		catch (Exception ex) when (!required && ex is not OperationCanceledException)
 		{
 			this._logger.LogDebug(ex, "Tracker cache generation unavailable; using PostgreSQL.");
 			return null;
 		}
 	}
 
-	internal async Task<T?> ReadAsync<T>(string key, string? generation, JsonSerializerOptions? options, CancellationToken cancellationToken)
+	internal async Task<T?> ReadAsync<T>(string key, string? generation, JsonSerializerOptions? options, CancellationToken cancellationToken, bool required = false)
 	{
-		if (generation is null || this.HasPendingInvalidation())
+		if (generation is null || (!required && this.HasPendingInvalidation()))
 			return default;
 
 		try
 		{
 			var value = await this._cache.GetStringAsync(GetKey(key, generation), cancellationToken);
-			return value is null || this.HasPendingInvalidation()
+			return value is null || (!required && this.HasPendingInvalidation())
 				? default
 				: JsonSerializer.Deserialize<T>(value, options);
 		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
+		catch (Exception ex) when (!required && ex is not OperationCanceledException)
 		{
 			this._logger.LogDebug(ex, "Tracker read cache unavailable for {CacheKey}; using PostgreSQL.", key);
 			return default;
 		}
 	}
 
-	internal async Task WriteAsync<T>(string key, T value, string? generation, TimeSpan lifetime, JsonSerializerOptions? options, CancellationToken cancellationToken)
+	internal async Task WriteAsync<T>(string key, T value, string? generation, TimeSpan lifetime, JsonSerializerOptions? options, CancellationToken cancellationToken, bool required = false)
 	{
-		if (generation is null || this.HasPendingInvalidation())
+		if (generation is null || (!required && this.HasPendingInvalidation()))
 			return;
 
 		try
@@ -79,10 +79,19 @@ public sealed class TrackerReadCache(IDistributedCache cache, ILogger<TrackerRea
 			await this._cache.SetStringAsync(GetKey(key, generation), JsonSerializer.Serialize(value, options),
 				new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = lifetime }, cancellationToken);
 		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
+		catch (Exception ex) when (!required && ex is not OperationCanceledException)
 		{
 			this._logger.LogDebug(ex, "Tracker cache write failed for {CacheKey}.", key);
 		}
+	}
+
+	internal async Task<string> GetRequiredPublicGenerationAsync(CancellationToken cancellationToken)
+	{
+		var generation = await this.ObserveGenerationAsync(cancellationToken, required: true);
+		if (this.HasPendingInvalidation() || generation is null)
+			throw new PublicTrackerCacheUnavailableException();
+
+		return generation;
 	}
 
 	internal void MarkInvalidationNeeded() => Interlocked.Increment(ref this._revision);
