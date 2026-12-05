@@ -6,7 +6,7 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 import { describeActivityError } from "../activity/http";
 import { validId } from "../admin/test-bots/model";
 
-export const testBotSelfService = "/api/tracking/test-bots";
+export const testingSelfServiceEndpoint = "/api/tracking/test-bots";
 const adminRequests = "/api/admin/tracker/test-bot-requests";
 
 type Guild = { id: string; name: string };
@@ -14,7 +14,7 @@ type BotReference = { guildId: string; botId: string; botName?: string | null };
 type ManagedBot = BotReference & { purpose?: string | null; revision: number; presentIn?: Guild[] };
 type BotRequest = BotReference & { id: string; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
 type StaffRequest = BotRequest & { serverName: string; requesterId: string; purpose?: string | null; requesterName?: string | null };
-export type TestBotSelfServiceSnapshot = { guilds: Guild[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
+export type TestingSelfServiceSnapshot = { guilds: Guild[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
 
 const postJson = (body: object): RequestInit => ({
 	method: "POST",
@@ -38,8 +38,8 @@ function RegistrationServerPicker({ guilds, value, disabled, onChange }: {
 	</div>;
 }
 
-export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchActivityJson, onError, initialGuildId }: {
-	snapshot: TestBotSelfServiceSnapshot | null;
+export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchActivityJson, onError, initialGuildId }: {
+	snapshot: TestingSelfServiceSnapshot | null;
 	loadFailed: boolean;
 	refresh: () => Promise<void>;
 	fetchActivityJson: ActivityJsonFetcher;
@@ -69,7 +69,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		setBusy(true);
 		setNotice("");
 		try {
-			await fetchActivityJson(testBotSelfService, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
+			await fetchActivityJson(testingSelfServiceEndpoint, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
 			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for staff review.");
 			if (fromBotCard) setAddingServer(null);
 			else if (action === "request") {
@@ -89,7 +89,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		setBusy(true);
 		try {
 			const { bot, purpose: note } = editing;
-			await fetchActivityJson(testBotSelfService, postJson({
+			await fetchActivityJson(testingSelfServiceEndpoint, postJson({
 				action: "edit", guildId: bot.guildId, botId: bot.botId, purpose: note, expectedRevision: bot.revision,
 			}));
 			setEditing(null);
@@ -104,24 +104,24 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 
 	if (!snapshot?.guilds.length)
 		return (
-			<TabBar.Panel id="test-bots" aria-label="Test Bots">
+			<TabBar.Panel id="test-bots" aria-label="Testing">
 				<Card padding={16}>
 					<div className="form-stack">
-						<Text variant="heading-lg/semibold" tag="h1">Test Bots</Text>
+						<Text variant="heading-lg/semibold" tag="h1">Testing</Text>
 						<Text variant="text-sm/normal">
-							{loadFailed ? "Couldn’t load your test-bot access." : snapshot ? "You aren’t a member of a configured test server. Admin registrations are under Admin." : "Loading your test-bot access…"}
+							{loadFailed ? "Couldn’t load your Testing access." : snapshot ? "You don’t have access to Testing in any configured server. Admin registrations are under Admin." : "Checking your Testing access…"}
 						</Text>
 						{(loadFailed || snapshot) && <div><Button text="Retry" variant="secondary"
-							onClick={() => void refresh().catch((cause) => onError(cause, "Couldn’t load test-bot access"))} /></div>}
+							onClick={() => void refresh().catch((cause) => onError(cause, "Couldn’t load Testing access"))} /></div>}
 					</div>
 				</Card>
 			</TabBar.Panel>
 		);
 
 	return (
-		<TabBar.Panel id="test-bots" aria-label="Test Bots">
+		<TabBar.Panel id="test-bots" aria-label="Testing">
 			<div className="form-stack">
-				<Text variant="heading-lg/semibold" tag="h1">Test Bots</Text>
+				<Text variant="heading-lg/semibold" tag="h1">Testing</Text>
 				<Text variant="text-sm/normal" color="text-secondary">Claim a bot Discord recorded you adding, or send staff a registration request.</Text>
 				{notice && <Text variant="text-sm/normal" role="status">{notice}</Text>}
 				{snapshot.claims.length > 0 && <Card padding={16}>
@@ -194,7 +194,7 @@ export function TestBotSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				]} />
 			</Modal>
 			<Modal open={editing !== null} onClose={() => { if (!busy) setEditing(null); }} dismissable={!busy} size="md">
-				<ModalHeader title="Edit test bot details" subtitle={editing?.bot.botName ?? editing?.bot.botId} />
+				<ModalHeader title="Edit bot details" subtitle={editing?.bot.botName ?? editing?.bot.botId} />
 				<ModalBody>
 					{editing && <TextInput label="What are you testing?" value={editing.purpose} maxLength={500}
 						disabled={busy} onChange={(note) => setEditing({ ...editing, purpose: note })} />}

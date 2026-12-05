@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Heading, TabBar, Text } from "@discord/mana";
-import { TestBotRequestQueue } from "../activity/test-bot-self-service";
+import { TestBotRequestQueue } from "../activity/testing-self-service";
 import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-types";
 import { GitHubSyncPanel } from "./github-sync";
 import { LibraryManagementPanel } from "./library-management";

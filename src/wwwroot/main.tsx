@@ -2,7 +2,7 @@ import { useActivitySession } from "./activity/use-activity-session";
 import { useLibraryAudit } from "./tracker/use-library-audit";
 import { useTrackerSelection } from "./tracker/use-tracker-selection";
 import { useTrackerSharing } from "./tracker/use-tracker-sharing";
-import { TestBotSelfServicePanel, testBotSelfService, type TestBotSelfServiceSnapshot } from "./activity/test-bot-self-service";
+import { TestingSelfServicePanel, testingSelfServiceEndpoint, type TestingSelfServiceSnapshot } from "./activity/testing-self-service";
 import { useVisibleRefresh } from "./activity/use-visible-refresh";
 import { ActivityNavigation } from "./activity/activity-navigation";
 import { ActivityAuthCard, ActivityFeedbackDialog } from "./activity/session-feedback";
@@ -71,32 +71,32 @@ function App() {
 			session.user.type === "Admin" ||
 			session.user.type === "Employee");
 	const sessionUserId = session?.user.id;
-	const [testBots, setTestBots] = useState<TestBotSelfServiceSnapshot | null>(null);
-	const [testBotsLoadFailed, setTestBotsLoadFailed] = useState(false);
+	const [testingSnapshot, setTestingSnapshot] = useState<TestingSelfServiceSnapshot | null>(null);
+	const [testingLoadFailed, setTestingLoadFailed] = useState(false);
 	const testBotRefresh = useRef(0);
-	async function refreshTestBots(signal?: AbortSignal) {
+	async function refreshTesting(signal?: AbortSignal) {
 		const refresh = ++testBotRefresh.current;
-		const next = await fetchActivityJson<TestBotSelfServiceSnapshot>(testBotSelfService, { signal });
+		const next = await fetchActivityJson<TestingSelfServiceSnapshot>(testingSelfServiceEndpoint, { signal });
 		if (!signal?.aborted && refresh === testBotRefresh.current) {
-			setTestBots(next);
-			setTestBotsLoadFailed(false);
+			setTestingSnapshot(next);
+			setTestingLoadFailed(false);
 		}
 	}
 	useEffect(() => {
-		setTestBots(null);
-		setTestBotsLoadFailed(false);
+		setTestingSnapshot(null);
+		setTestingLoadFailed(false);
 	}, [sessionUserId]);
-	const canUseTestBots = canManageTrackers || !!testBots?.guilds.length;
+	const canUseTesting = canManageTrackers || !!testingSnapshot?.guilds.length;
 	const canViewAdmin = canManageTrackers || session?.canViewAdmin === true;
 	const adminView = canViewAdmin && view === "admin";
-	const testBotView = canUseTestBots && view === "test-bots";
+	const testingView = canUseTesting && view === "test-bots";
 	useVisibleRefresh(sessionUserId ?? false, async (signal) => {
 		try {
-			await refreshTestBots(signal);
+			await refreshTesting(signal);
 		} catch {
-			if (!signal.aborted) setTestBotsLoadFailed(true);
+			if (!signal.aborted) setTestingLoadFailed(true);
 		}
-	}, testBotView || inboxOpen ? 8_000 : 30_000);
+	}, testingView || inboxOpen ? 8_000 : 30_000);
 	async function refreshStaffPending(signal?: AbortSignal) {
 		const refresh = ++staffRefresh.current;
 		const next = await fetchActivityJson<{ count: number }>("/api/admin/tracker/test-bot-requests/pending-count", { signal });
@@ -139,7 +139,7 @@ function App() {
 
 	function selectActivityView(nextView: string | number) {
 		if (nextView !== "trackers" && nextView !== "admin" && nextView !== "test-bots") return;
-		if (nextView === "test-bots" && !canUseTestBots) return;
+		if (nextView === "test-bots" && !canUseTesting) return;
 		if (nextView === "admin" && !canViewAdmin) return;
 		if (nextView === view) return;
 		setInboxOpen(false);
@@ -251,11 +251,11 @@ function App() {
 			) : (
 				<>
 					<ActivityNavigation
-						adminView={adminView} testBotView={testBotView} canUseTestBots={canUseTestBots} canViewAdmin={canViewAdmin} selectActivityView={selectActivityView}
+						adminView={adminView} testingView={testingView} canUseTesting={canUseTesting} canViewAdmin={canViewAdmin} selectActivityView={selectActivityView}
 						trackers={trackers} selectedId={selectedId} loadingTrackers={loadingTrackers} selectTracker={selectTracker}
 						inboxOpen={inboxOpen} setInboxOpen={setInboxOpen} localPendingPreview={localPendingPreview}
 						pendingWorkByFeature={pendingWorkByFeature} refreshing={refreshing} loadTrackers={loadTrackers}
-						viewer={viewer} showError={showError} botSnapshot={testBots} staffPending={canManageTrackers ? staffPending : 0}
+						viewer={viewer} showError={showError} botSnapshot={testingSnapshot} staffPending={canManageTrackers ? staffPending : 0}
 						onOpenStaffRequests={() => {
 							if (!canManageTrackers) return;
 							setOpenRequestsVersion((value) => value + 1);
@@ -275,11 +275,11 @@ function App() {
 								showError={showError} clearError={clearError} loadTrackers={loadTrackers}
 								openRequestsVersion={openRequestsVersion} onRequestsChanged={() => void refreshStaffPending().catch(() => {})} />
 						) : (
-							testBotView ? (
-								<TestBotSelfServicePanel snapshot={testBots} loadFailed={testBotsLoadFailed}
+							testingView ? (
+								<TestingSelfServicePanel snapshot={testingSnapshot} loadFailed={testingLoadFailed}
 									fetchActivityJson={fetchActivityJson} initialGuildId={session.activeGuildId} onError={showError}
-									refresh={refreshTestBots} />
-							) : <TrackerDashboard canManageTrackers={canViewAdmin || canUseTestBots} loadingDetails={loadingDetails} hasTrackers={trackers.length > 0}
+									refresh={refreshTesting} />
+							) : <TrackerDashboard canManageTrackers={canViewAdmin || canUseTesting} loadingDetails={loadingDetails} hasTrackers={trackers.length > 0}
 								currentTracker={currentTracker} viewer={viewer} shareBusy={shareBusy} shareCurrentActivity={shareCurrentActivity}
 								shareChartBusy={shareChartBusy} openShareChartDialog={openShareChartDialog} languageChart={languageChart}
 								canEditLibrary={canEditLibrary} libraryEditor={libraryEditor} demoEditors={demoEditors}

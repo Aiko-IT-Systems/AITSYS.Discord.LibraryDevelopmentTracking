@@ -1,21 +1,21 @@
 import { useEffect, useState } from "react";
-import type { TestBotSelfServiceSnapshot } from "./test-bot-self-service";
+import type { TestingSelfServiceSnapshot } from "./testing-self-service";
 import { Button, Modal, ModalBody, ModalHeader, NumberBadge, TabBar, Text } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { InboxIcon } from "../icons";
 import type { TrackerListItem } from "../tracker/model";
 
 export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, localPreview, onOpenTracker,
-	viewerId, botSnapshot, staffPending, onOpenTestBots, onOpenStaffRequests }: {
+	viewerId, botSnapshot, staffPending, onOpenTesting, onOpenStaffRequests }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	trackers: TrackerListItem[];
 	pendingWork: Record<string, string[]>;
 	localPreview: boolean;
 	viewerId?: string;
-	botSnapshot: TestBotSelfServiceSnapshot | null;
+	botSnapshot: TestingSelfServiceSnapshot | null;
 	staffPending: number;
-	onOpenTestBots: () => void;
+	onOpenTesting: () => void;
 	onOpenStaffRequests: () => void;
 	onOpenTracker: (id: string) => void;
 }) {
@@ -99,8 +99,8 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 										{item.botName ?? `Application ${item.botId}`} · {botSnapshot?.guilds.find((guild) => guild.id === item.guildId)?.name}
 									</Text>
 								</div>
-								<Button text="Open Test Bots" size="sm" variant="secondary"
-									onClick={() => { markRead([item.id]); onOpenChange(false); onOpenTestBots(); }} />
+								<Button text="Open Testing" size="sm" variant="secondary"
+									onClick={() => { markRead([item.id]); onOpenChange(false); onOpenTesting(); }} />
 							</li>)}
 						</ul> : <Text tag="p" variant="text-sm/normal" color="text-secondary">No updates yet.</Text>}
 					</TabBar.Panel>
