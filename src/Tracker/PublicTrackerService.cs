@@ -3,6 +3,7 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +11,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadCache cache, FeatureMediaStore mediaStore)
 {
-	private const string OverviewCacheKey = "public:catalogue:overview:v4";
+	private const string OverviewCacheKey = "public:catalogue:overview:v6";
 	private static readonly JsonSerializerOptions s_pullRequestJsonOptions = new() { PropertyNameCaseInsensitive = true };
 	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private readonly PublicTrackerDbContext _db = db;
@@ -40,7 +41,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 				var statusCounts = Enum.GetValues<PublicImplementationStatus>()
 					.Select(status => new PublicStatusCountDto(status.ToString(), libraries.Count(row => row.Status == status.ToString())))
 					.ToList();
-				return (Summary: new PublicFeatureSummaryDto(group.Key.FeatureKey, group.Key.Title, group.Key.Description, group.Key.Category, group.Key.DiscordReleaseDate, libraries.Count), Stats: new PublicFeatureStatsDto(group.Key.FeatureKey, statusCounts, languageBreakdown));
+				return (Summary: new PublicFeatureSummaryDto(group.Key.FeatureKey, group.Key.Title, PublicDescriptionText.FromMarkdown(group.Key.Description), group.Key.Category, group.Key.DiscordReleaseDate, libraries.Count), Stats: new PublicFeatureStatsDto(group.Key.FeatureKey, statusCounts, languageBreakdown));
 			})
 			.OrderByDescending(item => item.Summary.DiscordReleaseDate.HasValue)
 			.ThenByDescending(item => item.Summary.DiscordReleaseDate)
@@ -57,7 +58,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 
 	public Task<PublicFeatureDetailsDto?> GetFeatureDetailsAsync(string key, CancellationToken cancellationToken = default)
 		=> key.Length > 120 ? Task.FromResult<PublicFeatureDetailsDto?>(null)
-			: this.GetCachedAsync($"public:feature:{key}:detail:v9", token => this.LoadFeatureDetailsAsync(key, token), cancellationToken);
+			: this.GetCachedAsync($"public:feature:{key}:detail:v12", token => this.LoadFeatureDetailsAsync(key, token), cancellationToken);
 
 	private async Task<PublicFeatureDetailsDto?> LoadFeatureDetailsAsync(string key, CancellationToken cancellationToken)
 	{
@@ -81,7 +82,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 			.ToListAsync(cancellationToken);
 		var media = mediaRows.Select(row => new PublicFeatureMediaDto(row.MediaId, row.Description, row.ContentType,
 			$"{ApiV1.Public}/trackers/{Uri.EscapeDataString(key)}/media/{row.MediaId:D}")).ToList();
-		return new PublicFeatureDetailsDto(first.FeatureKey, first.Title, first.Description, first.Category, references, media,
+		return new PublicFeatureDetailsDto(first.FeatureKey, first.Title, PublicDescriptionText.FromMarkdown(first.Description), first.Description, first.Category, references, media,
 			[.. rows.Where(row => row.LibraryName is not null && row.Language is not null && row.Status is not null).Select(row => new PublicLibraryStatusDto(
 				row.LibraryName!,
 				row.Language!,
@@ -152,7 +153,7 @@ public sealed record PublicFeatureSummaryDto(string Key, string Title, string? D
 public sealed record PublicFeatureStatsDto(string Key, IReadOnlyList<PublicStatusCountDto> StatusCounts, IReadOnlyList<PublicLanguageCountDto> LanguageBreakdown);
 public sealed record PublicStatusCountDto(string Name, int Count);
 public sealed record PublicLanguageCountDto(string Language, IReadOnlyDictionary<string, int> StatusCounts);
-public sealed record PublicFeatureDetailsDto(string Key, string Title, string? Description, string? Category, IReadOnlyList<PublicFeatureReferenceDto> References, IReadOnlyList<PublicFeatureMediaDto> Media, IReadOnlyList<PublicLibraryStatusDto> Libraries);
+public sealed record PublicFeatureDetailsDto(string Key, string Title, string? Description, [property: JsonPropertyName("description_markdown")] string? DescriptionMarkdown, string? Category, IReadOnlyList<PublicFeatureReferenceDto> References, IReadOnlyList<PublicFeatureMediaDto> Media, IReadOnlyList<PublicLibraryStatusDto> Libraries);
 public sealed record PublicFeatureReferenceDto(string Kind, string Url);
 public sealed record PublicFeatureMediaDto(Guid Id, string Description, string ContentType, string Url);
 public sealed record PublicFeatureMediaFile(string Path, string ContentType);

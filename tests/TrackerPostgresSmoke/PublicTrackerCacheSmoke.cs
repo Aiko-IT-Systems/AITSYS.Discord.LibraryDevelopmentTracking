@@ -27,7 +27,9 @@ internal static class PublicTrackerCacheSmoke
 	internal static async Task VerifyAsync(TrackerDbContext setup, string connectionString, int redisPort, CancellationToken token)
 	{
 		using var mediaFixture = new TrackerLifecycleHttpSmoke.MediaFixture();
-		var feature = new TrackedFeature { Key = "public-cache-smoke", Title = "Original public title", IsActive = true, IsPublic = true };
+		const string markdown = "A **bold** update with [docs](https://example.com/hidden-url) and `inline code`. &amp; more.";
+		const string plain = "A bold update with docs and inline code. & more.";
+		var feature = new TrackedFeature { Key = "public-cache-smoke", Title = "Original public title", Description = markdown, IsActive = true, IsPublic = true };
 		var media = new TrackedFeatureMedia
 		{
 			Feature = feature,
@@ -37,7 +39,7 @@ internal static class PublicTrackerCacheSmoke
 			IsPublic = true
 		};
 		setup.Add(media);
-		setup.Add(new TrackedFeature { Key = "private-cache-smoke", Title = "Private fixture title", IsActive = true });
+		setup.Add(new TrackedFeature { Key = "private-cache-smoke", Title = "Private fixture title", Description = "**Not public**", IsActive = true });
 		await setup.SaveChangesAsync(token);
 
 		var reader = new NpgsqlConnectionStringBuilder(connectionString) { Options = "-c role=tracker_public", Pooling = true };
@@ -80,6 +82,8 @@ internal static class PublicTrackerCacheSmoke
 		var attachment = $"{details}/media/{media.Id:D}";
 		var initialSummary = await http.GetStringAsync(summary, token);
 		using var catalogue = JsonDocument.Parse(initialSummary);
+		var summaryFeature = catalogue.RootElement.GetProperty("features").EnumerateArray().Single(item => item.GetProperty("key").GetString() == feature.Key);
+		Expect(summaryFeature.GetProperty("description").GetString() == plain && !summaryFeature.TryGetProperty("description_markdown", out _), "the public catalogue returns only plain description text");
 		Expect(catalogue.RootElement.GetProperty("stats").EnumerateArray().Any(item => item.GetProperty("key").GetString() == feature.Key),
 			"the public overview includes stats for the same published tracker");
 		foreach (var legacy in new[] { "/public/api/summary", "/public/api/stats", "/api/v1/trackers", "/api/v1/public/trackers/stats" })
@@ -89,8 +93,15 @@ internal static class PublicTrackerCacheSmoke
 		}
 		Expect(initialSummary.Contains(feature.Key, StringComparison.Ordinal) && !initialSummary.Contains("private-cache-smoke", StringComparison.Ordinal),
 			"the public summary excludes private trackers");
-		Expect(await http.GetStringAsync(details, token) is { } initialDetails && initialDetails.Contains(media.Description, StringComparison.Ordinal),
-			"public detail includes public attachment");
+		var initialDetails = await http.GetStringAsync(details, token);
+		Expect(initialDetails.Contains(media.Description, StringComparison.Ordinal), "public detail includes public attachment");
+		using var detail = JsonDocument.Parse(initialDetails);
+		Expect(detail.RootElement.GetProperty("description").GetString() == plain, "public detail returns the same plain description text");
+		Expect(detail.RootElement.GetProperty("description_markdown").GetString() == markdown, "public detail returns the original Markdown as a separate field");
+		using var privateDetail = await http.GetAsync(summary + "/private-cache-smoke", token);
+		Expect(privateDetail.StatusCode is HttpStatusCode.NotFound, "private tracker Markdown is not accessible");
+		Expect(await setup.Features.AsNoTracking().Where(row => row.Id == feature.Id).Select(row => row.Description).SingleAsync(token) == markdown,
+			"public projection never overwrites the stored Markdown");
 		Expect((await http.GetByteArrayAsync(attachment, token)).SequenceEqual(new byte[] { 1, 2, 3 }), "public media serves the expected file");
 
 		var projected = commands.ProjectionReads;
@@ -101,14 +112,23 @@ internal static class PublicTrackerCacheSmoke
 		{
 			using var warm = response;
 			Expect(warm.IsSuccessStatusCode, "warm catalogue, details, and media remain available");
+			if (warm.RequestMessage!.RequestUri!.AbsolutePath == details)
+			{
+				using var warmDetail = JsonDocument.Parse(await warm.Content.ReadAsStringAsync(token));
+				Expect(warmDetail.RootElement.GetProperty("description_markdown").GetString() == markdown, "Redis hits preserve the original Markdown");
+			}
 		}
 		Expect(commands.ProjectionReads == projected && commands.TotalReads == checks + 4, "warm endpoints use only one publication check and no data queries per request");
 
 		feature.Title = "Updated public title";
+		feature.Description = "Updated with **bold**.";
 		await setup.SaveChangesAsync(token);
 		var publish = typeof(TrackerUpdates).GetMethod("PublishAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 		await (Task)publish.Invoke(app.Services.GetRequiredService<TrackerUpdates>(), null)!;
-		Expect((await http.GetStringAsync(details, token)).Contains(feature.Title, StringComparison.Ordinal), "an application update invalidates Redis");
+		using var updated = JsonDocument.Parse(await http.GetStringAsync(details, token));
+		Expect(updated.RootElement.GetProperty("title").GetString() == feature.Title
+			&& updated.RootElement.GetProperty("description").GetString() == "Updated with bold."
+			&& updated.RootElement.GetProperty("description_markdown").GetString() == feature.Description, "an application update invalidates Redis and refreshes both description formats");
 		_ = await http.GetByteArrayAsync(attachment, token);
 		media.IsPublic = false;
 		await setup.SaveChangesAsync(token); // Deliberately do not publish a Redis invalidation.

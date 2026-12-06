@@ -55,6 +55,7 @@ internal static class LibraryCreationHttpSmoke
 		builder.Services.AddSingleton(new GitHubClient(new ProductHeaderValue("tracker-smoke")));
 		builder.Services.AddSingleton<GitHubPullRequestClient>();
 		builder.Services.AddMemoryCache();
+		builder.Services.AddSingleton<GuildAppIntegrations>();
 		builder.Services.AddDistributedMemoryCache();
 		builder.Services.AddSingleton<TrackerReadCache>();
 		builder.Services.AddSingleton<TrackerUpdates>();

@@ -43,6 +43,7 @@
 		</PackageReference>
 		<PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
 		<PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.0" />
+		<PackageReference Include="Markdig" Version="1.6.0" />
 		<PackageReference Include="Octokit" Version="14.0.0" />
 	</ItemGroup>
 	<ItemGroup>

@@ -15,6 +15,31 @@ using Npgsql;
 
 using StackExchange.Redis;
 
+const string discordMarkdown = """
+	# Heading
+
+	-# **Small** text
+	-# Another note
+
+	__Underline__
+
+	```cs
+	// A fenced example
+	    var value = 42;
+	-# this marker is literal code
+	```
+	""";
+var plainMarkdown = PublicDescriptionText.FromMarkdown(discordMarkdown)!;
+Expect(plainMarkdown.Contains("Small text", StringComparison.Ordinal)
+	&& plainMarkdown.Contains("Another note", StringComparison.Ordinal)
+	&& plainMarkdown.Contains("Underline", StringComparison.Ordinal)
+	&& !plainMarkdown.Contains("-# **Small**", StringComparison.Ordinal)
+	&& !plainMarkdown.Contains("-# Small", StringComparison.Ordinal)
+	&& !plainMarkdown.Contains("-# Another note", StringComparison.Ordinal)
+	&& plainMarkdown.Contains("    var value = 42;\n-# this marker is literal code", StringComparison.Ordinal),
+	"Discord Markdown projects subtext and underline to plain text without modifying code");
+Console.WriteLine("Passed: Discord Markdown plain text and fenced code preservation.");
+
 using var integrationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await GuildAppIntegrationsSmoke.VerifyAsync(integrationTimeout.Token);
 if (args is ["--guild-integrations"])
