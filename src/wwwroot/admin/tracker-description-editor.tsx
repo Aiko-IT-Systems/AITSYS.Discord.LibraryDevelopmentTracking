@@ -133,7 +133,7 @@ export function TrackerDescriptionEditor({ value, onChange, disabled }: {
 			</div>
 			<div hidden={preview}>
 				<TextArea id={inputId} ref={area} label="Description" description="Markdown supported. The public API returns plain text."
-					rows={5} maxLength={maxDescriptionLength} value={value} onChange={onChange} disabled={disabled} />
+					rows={10} maxLength={maxDescriptionLength} value={value} onChange={onChange} disabled={disabled} />
 			</div>
 			<div id={previewId} className="tracker-description-preview" hidden={!preview}>
 				{preview && <TrackerDescription value={value || "No description provided."} />}
