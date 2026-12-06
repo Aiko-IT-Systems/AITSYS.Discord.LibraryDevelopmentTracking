@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import type { TestingSelfServiceSnapshot } from "./testing-self-service";
-import { Button, Modal, ModalBody, ModalHeader, NumberBadge, TabBar, Text } from "@discord/mana";
+import { Button, Modal, ModalBody, ModalHeader, NumberBadge, TabBar, Text, InboxIcon } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
-import { InboxIcon } from "../icons";
 import type { TrackerListItem } from "../tracker/model";
 
 export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, localPreview, onOpenTracker,
@@ -61,7 +60,7 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 				</span>}
 			</div>
 			<Modal open={open} onClose={() => onOpenChange(false)} className="activity-inbox-dialog" aria-label="Inbox">
-				<ModalHeader title={<span className="activity-inbox-title"><InboxIcon />Inbox</span>}
+				<ModalHeader title={<span className="activity-inbox-title"><InboxIcon size={18} />Inbox</span>}
 					subtitle={localPreview ? "Local preview" : undefined}
 					trailing={selectedTab === "inbox-updates" && unread > 0 && <Button text="Mark all read" size="sm" variant="secondary"
 						onClick={() => markRead(updates.map((item) => item.id))} />} />

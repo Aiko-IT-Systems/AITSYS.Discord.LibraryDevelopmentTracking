@@ -1,6 +1,6 @@
-import { Combobox, TabBar } from "@discord/mana";
+import { Combobox, TabBar, RefreshIcon } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
-import { AppBrandingIcon, RefreshIcon } from "../icons";
+import { AppBrandingIcon } from "../icons";
 import type { TrackerListItem } from "../tracker/model";
 import type { TrackerLoader } from "./request-types";
 import type { ViewerIdentity } from "./session";

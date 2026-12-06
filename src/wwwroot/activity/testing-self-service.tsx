@@ -1,6 +1,19 @@
 import { useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
-import { Button, Card, InlineNotice, Modal, ModalActionBar, ModalBody, ModalHeader, Select, TabBar, Text, TextInput } from "@discord/mana";
+import {
+	Button,
+	Card,
+	InlineNotice,
+	Modal,
+	ModalActionBar,
+	ModalBody,
+	ModalHeader,
+	Select,
+	TabBar,
+	Text,
+	TextInput,
+	LinkExternalSmallIcon,
+} from "@discord/mana";
 import { openActivityLink } from "./discord-actions";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { describeActivityError } from "../activity/http";
@@ -289,7 +302,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 								<Text variant="text-sm/normal" color="text-secondary">Requested by {request.requesterName ?? request.requesterId}</Text>
 								{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
 								<div className="test-bot-counts">
-									<Button text="Add to server" size="sm" variant="primary" disabled={readOnly || !validId(request.botId) || !validId(request.guildId)}
+									<Button text="Add to server" icon={LinkExternalSmallIcon} iconPosition="end" size="sm" variant="primary" disabled={readOnly || !validId(request.botId) || !validId(request.guildId)}
 										onClick={() => void openActivityLink(botAuthorizationUrl(request))
 											.catch((cause) => onError(cause, "Couldn’t open Discord bot authorization"))} />
 									<Button text="Review approval" size="sm" variant="secondary" disabled={readOnly} onClick={() => { setReviewError(""); setReview({ request, decision: "approved" }); }} />

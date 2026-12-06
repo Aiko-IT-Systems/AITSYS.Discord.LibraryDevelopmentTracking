@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Card, Chip, IconButton, Text } from "@discord/mana";
-import { RefreshIcon } from "../icons";
+import { Card, Chip, IconButton, Text, RefreshIcon } from "@discord/mana";
 
 export type SystemHealthSnapshot = {
 	checkedAt: string;

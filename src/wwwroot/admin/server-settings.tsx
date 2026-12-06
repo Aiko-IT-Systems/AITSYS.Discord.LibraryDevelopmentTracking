@@ -1,5 +1,16 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import { Button, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Switch, Text } from "@discord/mana";
+import {
+	Button,
+	Combobox,
+	Modal,
+	ModalActionBar,
+	ModalBody,
+	ModalHeader,
+	Select,
+	Switch,
+	Text,
+	ChevronSmallDownIcon,
+} from "@discord/mana";
 import { getLanguageIcon } from "../icons";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
@@ -228,7 +239,7 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 				{draft.libraryDeveloperRoleId && draft.libraryRoleMappingsEnabled && <details key={guildId} className="tracker-media-details server-library-mappings">
 					<summary className="tracker-media-summary">
 						<Text tag="span" variant="text-sm/semibold">Manage mappings ({Object.keys(draft.libraryMappings).length})</Text>
-						<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+						<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
 					</summary>
 					<LibraryMappingsEditor libraries={editor.snapshot.libraries} roles={editor.snapshot.roles}
 						mappings={draft.libraryMappings} disabled={busy || readOnly}

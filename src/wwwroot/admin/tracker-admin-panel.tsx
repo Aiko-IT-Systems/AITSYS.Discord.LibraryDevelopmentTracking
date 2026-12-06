@@ -5,7 +5,7 @@ import {
 	DatePicker,
 	Text,
 	Button,
-	UploadIcon,
+	FileUpIcon,
 	IconButton,
 	TrashIcon,
 	Switch,
@@ -17,10 +17,12 @@ import {
 	ModalHeader,
 	ModalBody,
 	ModalActionBar,
+	GlobeEarthIcon,
+	LockIcon,
+	PencilIcon,
+	RefreshIcon,
 } from "@discord/mana";
 import { parseDateOnly, formatDateOnly } from "../tracker/field-values";
-import { PublicFeatureIcon, PrivateFeatureIcon, RefreshIcon, EditIcon } from "../icons";
-
 import { TrackerDescriptionEditor } from "./tracker-description-editor";
 
 type TrackerAdminPanelProps = {
@@ -168,7 +170,7 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 							type="button"
 							size="md"
 							variant="secondary"
-							icon={UploadIcon}
+							icon={FileUpIcon}
 							disabled={!canAddFeatureMedia}
 							onClick={() => featureMediaInputRef.current?.click()}
 						/>
@@ -230,7 +232,7 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 												title={media.isPublic ? "Public attachment" : "Private attachment"}
 												size="sm"
 												variant={media.isPublic ? "primary" : "secondary"}
-												icon={media.isPublic ? PublicFeatureIcon : PrivateFeatureIcon}
+												icon={media.isPublic ? GlobeEarthIcon : LockIcon}
 												disabled={featureEditBusy}
 												onClick={() => toggleFeatureMediaVisibility(media.id)}
 											/>
@@ -271,7 +273,7 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 											title={isPublic ? "Public attachment" : "Private attachment"}
 											size="sm"
 											variant="secondary"
-											icon={isPublic ? PublicFeatureIcon : PrivateFeatureIcon}
+											icon={isPublic ? GlobeEarthIcon : LockIcon}
 											disabled={featureEditBusy}
 											onClick={() => togglePendingFeatureMediaVisibility(id)}
 										/>
@@ -401,7 +403,7 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 									{featureEditIsPublic && (
 										<Chip
 											text="Public"
-											icon={PublicFeatureIcon}
+											icon={GlobeEarthIcon}
 											variant="grayDark"
 										/>
 									)}
@@ -442,7 +444,7 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 										<Chip text={isActive ? "Active" : "Inactive"} variant={isActive ? "greenDark" : "grayDark"} />
 										<Chip
 											text={isPublic ? "Public" : "Private"}
-											icon={isPublic ? PublicFeatureIcon : undefined}
+											icon={isPublic ? GlobeEarthIcon : undefined}
 											variant="grayDark"
 										/>
 										<IconButton
@@ -452,7 +454,7 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 											title={`Edit ${feature.title}`}
 											size="sm"
 											variant="secondary"
-											icon={EditIcon}
+											icon={PencilIcon}
 											disabled={
 												readOnly || featureEditBusy ||
 												editing

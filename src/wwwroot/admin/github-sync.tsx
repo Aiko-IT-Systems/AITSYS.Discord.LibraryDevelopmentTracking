@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Card, Chip, IconButton, SearchBar, Text } from "@discord/mana";
-import { RefreshIcon } from "../icons";
+import { Card, Chip, IconButton, SearchBar, Text, RefreshIcon } from "@discord/mana";
 
 const outcomes = {
 	Checked: "PR checked",

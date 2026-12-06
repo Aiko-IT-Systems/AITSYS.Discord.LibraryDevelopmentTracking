@@ -2,13 +2,10 @@ import { useEffect, useEffectEvent, useState, useRef } from "react";
 import { HttpError, describeActivityError } from "../activity/http";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import {
-	EditIcon,
 	LibraryArchiveIcon,
 	LibraryRestoreIcon,
-	RefreshIcon,
 	getLanguageIcon,
 	GitHubIcon,
-	LibraryUsageIcon,
 } from "../icons";
 import {
 	TrashIcon,
@@ -24,6 +21,9 @@ import {
 	ModalHeader,
 	ModalBody,
 	ModalActionBar,
+	AnalyticsIcon,
+	PencilIcon,
+	RefreshIcon,
 } from "@discord/mana";
 import { openActivityLink } from "../activity/discord-actions";
 
@@ -184,7 +184,7 @@ export function LibraryManagementPanel({ readOnly, load, loadUsage, createLibrar
 	}
 
 	function renderEditButton(library: Library) {
-		return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={EditIcon} disabled={readOnly || pending} tooltip="Edit library"
+		return <ActionTooltipButton type="button" size="sm" variant="secondary" icon={PencilIcon} disabled={readOnly || pending} tooltip="Edit library"
 			aria-label={"Edit " + library.name} onClick={() => void openMetadata(library.id)} />;
 	}
 
@@ -337,7 +337,7 @@ export function LibraryManagementPanel({ readOnly, load, loadUsage, createLibrar
 													{url && <ActionTooltipButton type="button" size="sm" variant="secondary" icon={GitHubIcon} tooltip="Open repository"
 														aria-label={"Open repository for " + library.name}
 														onClick={() => void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open repository"))} />}
-													<ActionTooltipButton type="button" size="sm" variant="secondary" icon={LibraryUsageIcon} disabled={pending} tooltip="View usage"
+													<ActionTooltipButton type="button" size="sm" variant="secondary" icon={AnalyticsIcon} disabled={pending} tooltip="View usage"
 														aria-label={"View usage for " + library.name} onClick={() => void showUsage(library.id)} />
 													{renderEditButton(library)}
 													{renderLifecycleActions(library)}

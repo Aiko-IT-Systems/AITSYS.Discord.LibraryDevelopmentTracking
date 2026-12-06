@@ -1,12 +1,24 @@
-import { ButtonGroup, Card, Chip, Heading, TabBar, Text } from "@discord/mana";
+import {
+	ButtonGroup,
+	Card,
+	Chip,
+	Heading,
+	TabBar,
+	Text,
+	AnnouncementsLockIcon,
+	ArrowAngleRightUpIcon,
+	ChevronSmallDownIcon,
+	GlobeEarthIcon,
+	GroupPlusIcon,
+	LockIcon,
+} from "@discord/mana";
 import type { RefObject } from "react";
 import type { Chart } from "chart.js";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { openActivityLink, openActivityMediaViewer, openTrackedMediaInViewer } from "../activity/discord-actions";
 import type { ViewerIdentity } from "../activity/session";
 import type { PresenceEditor } from "./edit-presence";
-import { DiscordAnnouncementIcon, GitHubIcon, InviteIcon, LalaCatShrugIcon, LalaCatSmugIcon, PrivateFeatureIcon,
-	PublicFeatureIcon, ShareImageIcon } from "../icons";
+import { GitHubIcon, LalaCatShrugIcon, LalaCatSmugIcon } from "../icons";
 import { DashboardSkeleton } from "./dashboard-skeleton";
 import { TrackerDescription } from "./tracker-description";
 import { LibrariesTable } from "./libraries-table";
@@ -141,7 +153,7 @@ export function TrackerDashboard({
 									aria-label="Open Discord announcement"
 									 tooltip="Open Discord announcement"
 									variant="secondary"
-									icon={DiscordAnnouncementIcon}
+									icon={AnnouncementsLockIcon}
 									disabled={
 										!canViewDiscordAnnouncement ||
 										!announcementUrl
@@ -155,7 +167,7 @@ export function TrackerDashboard({
 									aria-label="Open public tracker page"
 									tooltip="Open public tracker page"
 									variant="secondary"
-									icon={currentTracker.publicPageUrl ? PublicFeatureIcon : PrivateFeatureIcon}
+									icon={currentTracker.publicPageUrl ? GlobeEarthIcon : LockIcon}
 									disabled={
 										!currentTracker.publicPageUrl
 									}
@@ -170,7 +182,7 @@ export function TrackerDashboard({
 									aria-label="Invite to Discord Activity"
 									tooltip="Invite to Discord Activity"
 									variant="secondary"
-									icon={InviteIcon}
+									icon={GroupPlusIcon}
 									loading={shareBusy}
 									disabled={
 										trackerDisabled || !currentTracker.customId
@@ -195,7 +207,7 @@ export function TrackerDashboard({
 									<Text variant="text-md/semibold" tag="span">Attachments</Text>
 									<Text variant="text-sm/normal" color="text-subtle" tag="span">{currentTracker.media.length} items</Text>
 								</span>
-								<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+								<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
 							</summary>
 							<div className="tracker-feature-media-groups">
 								{currentTracker.media.some((media) => !media.contentType.startsWith("video/")) && (
@@ -306,7 +318,7 @@ export function TrackerDashboard({
 									tooltip="Share chart"
 									variant="secondary"
 									size="md"
-									icon={ShareImageIcon}
+									icon={ArrowAngleRightUpIcon}
 									loading={
 										shareChartBusy ===
 										"language"

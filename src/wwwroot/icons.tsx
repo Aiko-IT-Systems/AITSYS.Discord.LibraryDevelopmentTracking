@@ -1,5 +1,5 @@
-import type { IconComponent } from "@discord/mana";
-export const languageIconUrls: Record<string, string> = {
+import { AngleBracketsIcon, type IconComponent } from "@discord/mana";
+const languageIconUrls: Record<string, string> = {
 	c: "https://cdn.discordapp.com/emojis/1403420439388094575.webp?size=32",
 	"c++": "https://cdn.discordapp.com/emojis/1403420442244546732.webp?size=32",
 	"c#": "https://cdn.discordapp.com/emojis/1403420442244546732.webp?size=32",
@@ -18,7 +18,7 @@ export const languageIconUrls: Record<string, string> = {
 	typescript:
 		"https://cdn.discordapp.com/emojis/1577162579326017546.webp?size=32",
 };
-export const languageImageIcons = Object.fromEntries(
+const languageImageIcons = Object.fromEntries(
 	Object.entries(languageIconUrls).map(([language, src]) => [
 		language,
 		(({ size = 20, className }) => (
@@ -29,26 +29,15 @@ export const languageImageIcons = Object.fromEntries(
 	]),
 ) as Record<string, IconComponent>;
 
-export const RepositoryLinkIcon: IconComponent = ({ size = 20, className }) => (
+const UnknownLanguageIcon: IconComponent = ({ size = 20, className }) => (
 	<span className={className} aria-hidden="true">
 		<span
 			className="library-language-icon-placeholder"
 			style={{ width: size, height: size }}
 		>
-			&lt;/&gt;
+			<AngleBracketsIcon size={Math.max(8, Math.round(size * .72))} />
 		</span>
 	</span>
-);
-
-export const LalaCatIcon: IconComponent = ({ size = 20, className }) => (
-	<img
-		className={className}
-		src={`${window.location.port === "5173" ? "/wwwroot" : ""}/lala-cat-avatar.png`}
-		width={size}
-		height={size}
-		alt=""
-		aria-hidden="true"
-	/>
 );
 
 export const LalaCatShrugIcon: IconComponent = ({ size = 20, className }) => (
@@ -71,12 +60,6 @@ export const LalaCatSmugIcon: IconComponent = ({ size = 20, className }) => (
 		alt=""
 		aria-hidden="true"
 	/>
-);
-
-export const LibraryUsageIcon: IconComponent = ({ size = 20, color = "currentColor", className }) => (
-	<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={color} aria-hidden="true">
-		<path fillRule="evenodd" clipRule="evenodd" d="M2 19V5a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3Zm16-9.59V13a1 1 0 1 0 2 0V7a1 1 0 0 0-1-1h-6a1 1 0 1 0 0 2h3.59l-5.09 5.09-1.8-1.8a1 1 0 0 0-1.4 0l-4 4a1 1 0 1 0 1.4 1.42L9 13.4l1.8 1.8a1 1 0 0 0 1.4 0L18 9.4Z" />
-	</svg>
 );
 
 function libraryArchiveIcon(arrow: string): IconComponent {
@@ -115,51 +98,12 @@ export const GitHubIcon: IconComponent = ({
 	</svg>
 );
 
-export const DiscordAnnouncementIcon: IconComponent = ({
-	size = 20,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path fill={color} fillRule="evenodd" d="M16 4h.5v-.5a2.5 2.5 0 0 1 5 0V4h.5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm4-.5V4h-2v-.5a1 1 0 1 1 2 0Z" clipRule="evenodd" />
-		<path fill={color} fillRule="evenodd" d="M12.33 5.74a.5.5 0 0 1 .67.47V9a3 3 0 0 0 3 3h5.5c.28 0 .5.22.5.5v8c0 .83-.67 1.5-1.5 1.5h-.94a3 3 0 0 1-2.46-1.28 3.86 3.86 0 0 0-1.07-1.03l-2.36-.94a.92.92 0 0 0-1.23.63 2.92 2.92 0 0 1-3.55 2.12l-.62-.15A3 3 0 0 1 6 18.44V8.35c0-.2.13-.4.33-.47l6-2.14Zm-1.3 12.06L8 16.7v1.73a1 1 0 0 0 .76.97l.62.15c.5.13 1-.17 1.12-.67.1-.41.29-.78.53-1.1Z" clipRule="evenodd" />
-		<path fill={color} d="M2 10c0-1.1.9-2 2-2h.5c.28 0 .5.22.5.5v7a.5.5 0 0 1-.5.5H4a2 2 0 0 1-2-2v-4Z" />
-	</svg>
-);
-
 export function getLanguageIcon(language: string): IconComponent {
 	return (
-		languageImageIcons[language.trim().toLowerCase()] ?? RepositoryLinkIcon
+		languageImageIcons[language.trim().toLowerCase()] ?? UnknownLanguageIcon
 	);
 }
 
-export const LibrarySortIcon: IconComponent = ({
-	size = 16,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke={color}
-		strokeWidth="2"
-		strokeLinecap="round"
-		strokeLinejoin="round"
-		aria-hidden="true"
-	>
-		<path d="M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3" />
-	</svg>
-);
 export const AppBrandingIcon: React.FC<{
 	width?: string | number;
 	height?: string | number;
@@ -173,172 +117,4 @@ export const AppBrandingIcon: React.FC<{
 			alt="App Logo"
 		/>
 	</div>
-);
-export const ShareImageIcon: IconComponent = ({
-	size = 16,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			d="M21.7 7.3a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4L18.58 9H13a7 7 0 0 0-7 7v4a1 1 0 1 1-2 0v-4a9 9 0 0 1 9-9h5.59l-3.3-3.3a1 1 0 0 1 1.42-1.4l5 5Z"
-		/>
-	</svg>
-);
-export const InviteIcon: IconComponent = ({
-	size = 20,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			d="M14.5 8a3 3 0 1 0-2.7-4.3c-.2.4.06.86.44 1.12a5 5 0 0 1 2.14 3.08c.01.06.06.1.12.1ZM16.62 13.17c-.22.29-.65.37-.92.14-.34-.3-.7-.57-1.09-.82-.52-.33-.7-1.05-.47-1.63.11-.27.2-.57.26-.87.11-.54.55-1 1.1-.92 1.6.2 3.04.92 4.15 1.98.3.27-.25.95-.65.95a3 3 0 0 0-2.38 1.17ZM15.19 15.61c.13.16.02.39-.19.39a3 3 0 0 0-1.52 5.59c.2.12.26.41.02.41h-8a.5.5 0 0 1-.5-.5v-2.1c0-.25-.31-.33-.42-.1-.32.67-.67 1.58-.88 2.54a.2.2 0 0 1-.2.16A1.5 1.5 0 0 1 2 20.5a7.5 7.5 0 0 1 13.19-4.89ZM9.5 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM15.5 22Z"
-		/>
-		<path
-			fill={color}
-			d="M19 14a1 1 0 0 1 1 1v3h3a1 1 0 0 1 0 2h-3v3a1 1 0 0 1-2 0v-3h-3a1 1 0 1 1 0-2h3v-3a1 1 0 0 1 1-1Z"
-		/>
-	</svg>
-);
-export const EditIcon: IconComponent = ({
-	size = 16,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			d="m13.96 5.46 4.58 4.58a1 1 0 0 0 1.42 0l1.38-1.38a2 2 0 0 0 0-2.82l-3.18-3.18a2 2 0 0 0-2.82 0l-1.38 1.38a1 1 0 0 0 0 1.42ZM2.11 20.16l.73-4.22a3 3 0 0 1 .83-1.61l7.87-7.87a1 1 0 0 1 1.42 0l4.58 4.58a1 1 0 0 1 0 1.42l-7.87 7.87a3 3 0 0 1-1.6.83l-4.23.73a1.5 1.5 0 0 1-1.73-1.73Z"
-		/>
-	</svg>
-);
-export const RefreshIcon: IconComponent = ({
-	size = 16,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			d="M21 2a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 1 1 0-2h3.93A8 8 0 0 0 6.97 5.78a1 1 0 0 1-1.26-1.56A9.98 9.98 0 0 1 20 6V3a1 1 0 0 1 1-1ZM3 22a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h6a1 1 0 1 1 0 2H5.07a8 8 0 0 0 11.96 2.22 1 1 0 1 1 1.26 1.56A9.99 9.99 0 0 1 4 18v3a1 1 0 0 1-1 1Z"
-		></path>
-	</svg>
-);
-export const InboxIcon: IconComponent = ({
-	size = 18,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			fillRule="evenodd"
-			d="M5 2a3 3 0 0 0-3 3v14a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V5a3 3 0 0 0-3-3H5ZM4 5.5C4 4.67 4.67 4 5.5 4h13c.83 0 1.5.67 1.5 1.5v6c0 .83-.67 1.5-1.5 1.5h-2.65c-.5 0-.85.5-.85 1a3 3 0 1 1-6 0c0-.5-.35-1-.85-1H5.5A1.5 1.5 0 0 1 4 11.5v-6Z"
-			clipRule="evenodd"
-		/>
-	</svg>
-);
-export const AuditLogIcon: IconComponent = ({
-	size = 20,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			fillRule="evenodd"
-			d="M4.5 5.04A3 3 0 0 0 2 8v12a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V8a3 3 0 0 0-2.5-2.96c-.27-.04-.5.18-.5.46V6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-.5c0-.28-.23-.5-.5-.46ZM7 14a1 1 0 0 1 1-1h8a1 1 0 1 1 0 2H8a1 1 0 0 1-1-1Zm0 4a1 1 0 0 1 1-1h5a1 1 0 1 1 0 2H8a1 1 0 0 1-1-1Z"
-			clipRule="evenodd"
-		/>
-		<path
-			fill={color}
-			d="M7 5a1 1 0 0 1 1-1h1c.55 0 .98-.47 1.24-.96a2 2 0 0 1 3.52 0c.26.49.69.96 1.24.96h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5Z"
-		/>
-	</svg>
-);
-export const PrivateFeatureIcon: IconComponent = ({
-	size = 16,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			fillRule="evenodd"
-			d="M6 9h1V6a5 5 0 0 1 10 0v3h1a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Zm9-3v3H9V6a3 3 0 1 1 6 0Zm-1 8a2 2 0 0 1-1 1.73V18a1 1 0 1 1-2 0v-2.27A2 2 0 1 1 14 14Z"
-			clipRule="evenodd"
-		/>
-	</svg>
-);
-export const PublicFeatureIcon: IconComponent = ({
-	size = 16,
-	color = "currentColor",
-	className,
-}) => (
-	<svg
-		className={className}
-		width={size}
-		height={size}
-		viewBox="0 0 24 24"
-		fill="none"
-		aria-hidden="true"
-	>
-		<path
-			fill={color}
-			fillRule="evenodd"
-			d="M23 12a11 11 0 1 1-22 0 11 11 0 0 1 22 0Zm-4.16 5.85A9 9 0 0 0 15 3.52V4a3 3 0 0 1-3 3h-.77c-.13 0-.23.1-.23.23A2.77 2.77 0 0 1 8.23 10c-.13 0-.23.1-.23.23v1.52c0 .14.11.25.25.25H13a3 3 0 0 1 3 3v.77c0 .13.1.23.23.23 1.2 0 2.23.77 2.61 1.85ZM3.18 10.18A9 9 0 0 0 11 20.94v-2.7c0-.14-.1-.24-.23-.24h-.65A2.12 2.12 0 0 1 8 15.88c0-.56-.22-1.1-.62-1.5l-4.2-4.2Z"
-			clipRule="evenodd"
-		/>
-	</svg>
 );

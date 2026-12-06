@@ -26,8 +26,11 @@ import {
 	TableBody,
 	TableCell,
 	Chip,
+	ArrowsUpDownIcon,
+	ClipboardListIcon,
+	PencilIcon,
 } from "@discord/mana";
-import { LibrarySortIcon, getLanguageIcon, EditIcon, AuditLogIcon } from "../icons";
+import { getLanguageIcon } from "../icons";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { ViewerAvatar } from "../activity/viewer-avatar";
 
@@ -172,7 +175,7 @@ export function LibrariesTable({
 						className="library-sort-trigger"
 						variant="secondary"
 						text="Sort"
-						icon={LibrarySortIcon}
+						icon={ArrowsUpDownIcon}
 						aria-label="Sort libraries"
 						aria-haspopup="dialog"
 						aria-expanded={librarySortMenuOpen}
@@ -282,7 +285,7 @@ export function LibrariesTable({
 														tooltip={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library"}
 														variant="primary"
 														size="sm"
-														icon={EditIcon}
+														icon={PencilIcon}
 														disabled={!canEdit || editBusy}
 														loading={editBusy}
 														onClick={() => {
@@ -297,7 +300,7 @@ export function LibrariesTable({
 														tooltip="View implementation history"
 														variant="secondary"
 														size="sm"
-														icon={AuditLogIcon}
+														icon={ClipboardListIcon}
 														disabled={!canEdit}
 														onClick={() => {
 															if (canEdit)

@@ -34,9 +34,12 @@ import {
 	TextInput,
 	TagGroup,
 	Checkbox,
+	ChevronSmallDownIcon,
+	PencilIcon,
+	RefreshIcon,
 } from "@discord/mana";
 import { ActionTooltipButton } from "../../action-tooltip-button";
-import { RefreshIcon, BotImportIcon, EditIcon } from "../../icons";
+import { BotImportIcon } from "../../icons";
 import { MemberPicker, LibraryPicker } from "./pickers";
 
 export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onSuccess }: {
@@ -321,7 +324,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 							<details className="tracker-media-details">
 								<summary className="tracker-media-summary">
 									<Text variant="text-sm/semibold" tag="span">Suggested registrations ({suggestions.length})</Text>
-									<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+									<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
 								</summary>
 								<div className="test-bot-list test-bot-suggestions" role="region" aria-label="Suggested bots" tabIndex={0}>
 									{suggestions.map((hint) => {
@@ -377,7 +380,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 												{shownMaintainers.map((id) => avatar(id, "Discord user " + id))}
 												{moreMaintainers > 0 && <span title={moreMaintainers + " more maintainers"}>+{moreMaintainers}</span>}
 											</div>
-											<svg className="tracker-media-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+											<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
 										</div>
 										<div id={detailsId} className="test-bot-row-details" hidden={!isExpanded}>
 											{bot.retiredAt && <div><Chip text="Retired" /></div>}
@@ -426,7 +429,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 												</div>
 											) : (
 												<div className="test-bot-actions">
-													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit bot" icon={EditIcon}
+													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit bot" icon={PencilIcon}
 														variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
 													<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation}
 														onClick={() => {

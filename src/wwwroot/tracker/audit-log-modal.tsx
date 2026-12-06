@@ -1,6 +1,5 @@
 import type { Library, ImplementationAudit } from "./model";
-import { Modal, ModalHeader, ModalBody, Text } from "@discord/mana";
-import { AuditLogIcon } from "../icons";
+import { Modal, ModalHeader, ModalBody, Text, ArrowSmallRightIcon, ChevronSmallRightIcon, ClipboardListIcon } from "@discord/mana";
 import { openActivityUserPopout } from "../activity/discord-actions";
 
 type AuditLogModalProps = {
@@ -23,7 +22,7 @@ export function AuditLogModal({
 			<ModalHeader
 				title={
 					<span className="audit-modal-title">
-						<AuditLogIcon />
+						<ClipboardListIcon size={20} />
 						Audit Log
 					</span>
 				}
@@ -72,17 +71,17 @@ export function AuditLogModal({
 											{entry.actorAvatarUrl ? <img src={entry.actorAvatarUrl} alt="" className="audit-actor-avatar" /> : <span className="audit-actor-avatar-fallback" aria-hidden="true">{actorName.slice(0, 1).toUpperCase()}</span>}
 										</button>
 									) : (
-										<span className="audit-source-icon" aria-hidden="true"><AuditLogIcon size={16} /></span>
+										<span className="audit-source-icon" aria-hidden="true"><ClipboardListIcon size={16} /></span>
 									)}
 									{hasValues ? (
 										<details className="audit-entry-details">
 											<summary className="audit-entry-summary">
 												{rowContent}
-												<svg className="audit-entry-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+												<ChevronSmallRightIcon className="audit-entry-chevron" size={18} aria-hidden="true" />
 											</summary>
 											<div className="audit-values">
 												<span>{entry.previousValue || "—"}</span>
-												<span aria-hidden="true">→</span>
+												<ArrowSmallRightIcon size={14} aria-hidden="true" />
 												<span>{entry.newValue || "—"}</span>
 											</div>
 										</details>
