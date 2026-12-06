@@ -70,12 +70,12 @@ public sealed partial class TrackerService
 		}).DistinctBy(item => item.Id)];
 	}
 
-	public async Task<IReadOnlyList<LibraryFeatureStatusDto>> GetLibraryStatusesAsync(string libraryName, CancellationToken cancellationToken = default)
+	public async Task<IReadOnlyList<LibraryFeatureStatusDto>> GetLibraryStatusesAsync(ulong? guildId, string libraryName, CancellationToken cancellationToken = default)
 	{
 		var normalizedName = libraryName.ToLowerInvariant();
 		var rows = await this._db.Implementations.AsNoTracking()
-			.Where(implementation => implementation.Feature.IsActive && implementation.Feature.IsPublic && implementation.Library.IsActive
-				&& implementation.Library.Name.ToLower() == normalizedName)
+			.Where(implementation => implementation.Feature.IsActive && ((guildId != null && guildId == DiscordBot.Configuration.DiscordConfig.DiscordGuild) || implementation.Feature.IsPublic) && implementation.Library.IsActive
+				&& implementation.Library.Name.Equals(normalizedName, StringComparison.CurrentCultureIgnoreCase))
 			.OrderBy(implementation => implementation.Feature.SortOrder)
 			.ThenBy(implementation => implementation.Feature.Title)
 			.Select(implementation => new { implementation.Feature.Title, implementation.Status })

@@ -288,7 +288,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			var currentNames = (await tracker.ResolveLibrariesAsync(mapping, [libraryRoleId]))
 				.Select(item => item.Name).ToArray();
 			libraryName = currentNames.FirstOrDefault() ?? libraryName;
-			var statuses = currentNames.Length is 0 ? [] : await tracker.GetLibraryStatusesAsync(libraryName);
+			var statuses = currentNames.Length is 0 ? [] : await tracker.GetLibraryStatusesAsync(ctx.GuildId, libraryName);
 			var heading = $"Status for {libraryName.Bold()}".Header2();
 			List<string> statusLines = [heading];
 			if (statuses.Count is 0)
