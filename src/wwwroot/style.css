@@ -325,8 +325,14 @@ button {
 	overflow-wrap: anywhere;
 }
 
-.tracker-detail-description {
-	margin-bottom: 14px;
+.tracker-media-attachments {
+	margin-top: 16px;
+	border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, .08));
+	padding-top: 12px;
+}
+
+.tracker-media-attachment-heading {
+	margin-bottom: 10px;
 }
 
 .tracker-media-details {

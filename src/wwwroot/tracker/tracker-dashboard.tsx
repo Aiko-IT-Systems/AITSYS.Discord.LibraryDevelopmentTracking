@@ -194,72 +194,79 @@ export function TrackerDashboard({
 							</ButtonGroup>
 						</div>
 					</header>
-					<div className="tracker-detail-description">
+					<details key={currentTracker.id} className="tracker-media-details">
+						<summary className="tracker-media-summary">
+							<span className="tracker-media-summary-copy">
+								<Text variant="text-md/semibold" tag="span">
+									{currentTracker.media.length > 0 ? "Description & attachments" : "Description"}
+								</Text>
+							</span>
+							<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
+						</summary>
 						<TrackerDescription
 							value={currentTracker.description || "No description is available."}
 							onLinkError={(error) => showError(error, "Could not open link")}
 						/>
-					</div>
-					{currentTracker.media.length > 0 && (
-						<details className="tracker-media-details">
-							<summary className="tracker-media-summary">
-								<span className="tracker-media-summary-copy">
-									<Text variant="text-md/semibold" tag="span">Attachments</Text>
-									<Text variant="text-sm/normal" color="text-subtle" tag="span">{currentTracker.media.length} items</Text>
-								</span>
-								<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
-							</summary>
-							<div className="tracker-feature-media-groups">
-								{currentTracker.media.some((media) => !media.contentType.startsWith("video/")) && (
-									<section className="tracker-feature-media-group" aria-label="Images">
-										<Text variant="text-md/semibold" tag="h3">Images</Text>
-										<div className="tracker-feature-media">
-											{currentTracker.media.filter((media) => !media.contentType.startsWith("video/")).map((media) => (
-												<figure className="tracker-feature-media-item" key={media.id}>
-													<button
-														className="tracker-feature-media-preview"
-														type="button"
-														aria-label={`View image: ${media.description}`}
-														title={media.description}
-														onClick={() => {
-															const item = { url: new URL(media.url, window.location.origin).href, type: "image" as const, alt: media.description };
-															void (trackerDisabled
-																? openActivityMediaViewer([item], 0)
-																: openTrackedMediaInViewer(currentTracker.id, media.id, item)
-															).catch((cause) => showError(cause, "Couldn't open media"));
-														}}
-													>
-														<img src={media.url} alt="" loading="lazy" />
-													</button>
-													<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
+						{currentTracker.media.length > 0 && (
+							<section className="tracker-media-attachments" aria-label="Attachments">
+								<div className="tracker-media-summary-copy tracker-media-attachment-heading">
+									<Text variant="text-md/semibold" tag="h2">Attachments</Text>
+									<Text variant="text-sm/normal" color="text-subtle" tag="span">
+										{currentTracker.media.length} {currentTracker.media.length === 1 ? "item" : "items"}
+									</Text>
+								</div>
+								<div className="tracker-feature-media-groups">
+									{currentTracker.media.some((media) => !media.contentType.startsWith("video/")) && (
+										<section className="tracker-feature-media-group" aria-label="Images">
+											<Text variant="text-md/semibold" tag="h3">Images</Text>
+											<div className="tracker-feature-media">
+												{currentTracker.media.filter((media) => !media.contentType.startsWith("video/")).map((media) => (
+													<figure className="tracker-feature-media-item" key={media.id}>
+														<button
+															className="tracker-feature-media-preview"
+															type="button"
+															aria-label={`View image: ${media.description}`}
+															title={media.description}
+															onClick={() => {
+																const item = { url: new URL(media.url, window.location.origin).href, type: "image" as const, alt: media.description };
+																void (trackerDisabled
+																	? openActivityMediaViewer([item], 0)
+																	: openTrackedMediaInViewer(currentTracker.id, media.id, item)
+																).catch((cause) => showError(cause, "Couldn't open media"));
+															}}
+														>
+															<img src={media.url} alt="" loading="lazy" />
+														</button>
+														<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
+													</figure>
+												))}
+											</div>
+										</section>
+									)}
+									{currentTracker.media.some((media) => media.contentType.startsWith("video/")) && (
+										<section className="tracker-feature-media-group" aria-label="Videos">
+											<Text variant="text-md/semibold" tag="h3">Videos</Text>
+											<div className="tracker-feature-media-videos">
+												{currentTracker.media.filter((media) => media.contentType.startsWith("video/")).map((media) => (
+													<figure className="tracker-feature-media-video-item" key={media.id}>
+														<video
+															className="tracker-feature-media-video"
+															src={media.url}
+															controls
+															playsInline
+															preload="metadata"
+															aria-label={media.description}
+														/>
+														<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
 												</figure>
-											))}
-										</div>
-									</section>
-								)}
-								{currentTracker.media.some((media) => media.contentType.startsWith("video/")) && (
-									<section className="tracker-feature-media-group" aria-label="Videos">
-										<Text variant="text-md/semibold" tag="h3">Videos</Text>
-										<div className="tracker-feature-media-videos">
-											{currentTracker.media.filter((media) => media.contentType.startsWith("video/")).map((media) => (
-												<figure className="tracker-feature-media-video-item" key={media.id}>
-													<video
-														className="tracker-feature-media-video"
-														src={media.url}
-														controls
-														playsInline
-														preload="metadata"
-														aria-label={media.description}
-													/>
-													<figcaption><Text variant="text-sm/normal" color="text-subtle">{media.description}</Text></figcaption>
-											</figure>
-											))}
-										</div>
-									</section>
-								)}
-							</div>
-						</details>
-					)}
+												))}
+											</div>
+										</section>
+									)}
+								</div>
+							</section>
+						)}
+					</details>
 					</Card>
 					{!trackerDisabled && <>
 					<section
