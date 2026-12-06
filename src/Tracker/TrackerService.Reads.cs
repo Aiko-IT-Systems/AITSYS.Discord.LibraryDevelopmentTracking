@@ -75,7 +75,7 @@ public sealed partial class TrackerService
 		var normalizedName = libraryName.ToLowerInvariant();
 		var rows = await this._db.Implementations.AsNoTracking()
 			.Where(implementation => implementation.Feature.IsActive && ((guildId != null && guildId == DiscordBot.Configuration.DiscordConfig.DiscordGuild) || implementation.Feature.IsPublic) && implementation.Library.IsActive
-				&& implementation.Library.Name.Equals(normalizedName, StringComparison.CurrentCultureIgnoreCase))
+				&& implementation.Library.Name.ToLower() == normalizedName)
 			.OrderBy(implementation => implementation.Feature.SortOrder)
 			.ThenBy(implementation => implementation.Feature.Title)
 			.Select(implementation => new { implementation.Feature.Title, implementation.Status })
