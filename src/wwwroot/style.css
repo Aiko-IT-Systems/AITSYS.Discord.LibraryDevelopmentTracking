@@ -1988,6 +1988,91 @@ button {
 	overflow-wrap: anywhere;
 }
 
+.testing-record {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	padding: 12px;
+	border: 1px solid var(--border-subtle);
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+
+.testing-queue-card {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+
+.testing-queue-summary {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.testing-queue-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.testing-queue-meta .test-bot-avatar {
+	--test-bot-avatar-size: 20px;
+	--test-bot-avatar-font-size: 10px;
+}
+
+.testing-queue-actions {
+	max-width: 100%;
+}
+
+.testing-server-list {
+	display: grid;
+	gap: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.testing-server-list[hidden] {
+	display: none;
+}
+
+.testing-server-row {
+	border-top: 1px solid var(--border-subtle);
+	padding-block: 10px;
+}
+
+.testing-server-row:last-child {
+	padding-block-end: 0;
+}
+
+.testing-identity {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.testing-record-details {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+}
+
+.testing-status {
+	display: inline-flex;
+	border-radius: 6px;
+	padding: 2px 6px;
+	background: var(--background-mod-subtle);
+	color: var(--text-secondary);
+	font-size: 12px;
+	line-height: 16px;
+}
+
 .testing-app-slot-status:not(:empty) {
 	margin-block-start: 8px;
 }

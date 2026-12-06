@@ -3,6 +3,8 @@ import { useVisibleRefresh } from "./use-visible-refresh";
 import {
 	Button,
 	Card,
+	ChevronDownIcon,
+	ChevronUpIcon,
 	InlineNotice,
 	Modal,
 	ModalActionBar,
@@ -14,6 +16,7 @@ import {
 	TextInput,
 	LinkExternalSmallIcon,
 } from "@discord/mana";
+import { ViewerAvatar } from "./viewer-avatar";
 import { openActivityLink } from "./discord-actions";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { describeActivityError } from "../activity/http";
@@ -24,10 +27,11 @@ const adminRequests = "/api/v1/admin/bot-registration-requests";
 
 type Guild = { id: string; name: string };
 type TestingServer = Guild & { appSlotLimit?: number; freeAppSlots?: number | null };
-type BotReference = { guildId: string; botId: string; botName?: string | null };
-type ManagedBot = BotReference & { purpose?: string | null; revision: number; presentIn?: Guild[] };
+type BotReference = { guildId: string; botId: string; botName?: string | null; botAvatarHash?: string | null };
+type EditableInstallation = { guildId: string; purpose?: string | null; revision?: number | null };
+type ManagedBot = BotReference & EditableInstallation & { presentIn?: Guild[]; removalGuildIds?: string[]; editableInstallations?: EditableInstallation[] };
 type BotRequest = BotReference & { id: string; kind?: "registration" | "removal"; purpose?: string | null; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
-type StaffRequest = BotRequest & { serverName: string; requesterId: string; requesterName?: string | null };
+type StaffRequest = BotRequest & { serverName: string; requesterId: string; requesterName?: string | null; requesterAvatarHash?: string | null };
 export type TestingSelfServiceSnapshot = { guilds: TestingServer[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
 
 const postJson = (body: object): RequestInit => ({
@@ -81,12 +85,26 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const [botId, setBotId] = useState("");
 	const [purpose, setPurpose] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [expandedBots, setExpandedBots] = useState<ReadonlySet<string>>(() => new Set());
 	const [notice, setNotice] = useState("");
-	const [editing, setEditing] = useState<{ bot: ManagedBot; purpose: string } | null>(null);
+	const [editing, setEditing] = useState<{ bot: BotReference & EditableInstallation; purpose: string } | null>(null);
 	const [addingServer, setAddingServer] = useState<{ bot: ManagedBot; guildId: string; note: string } | null>(null);
-	const [removing, setRemoving] = useState<{ bot: ManagedBot; note: string } | null>(null);
-	const removalPending = ({ guildId, botId }: BotReference) => snapshot?.requests.some((request) =>
-		request.kind === "removal" && request.guildId === guildId && request.botId === botId && request.decision === null) ?? false;
+	const [removing, setRemoving] = useState<{ bot: ManagedBot; guildIds: string[]; note: string } | null>(null);
+	const registeredBots = new Map<string, ManagedBot[]>();
+	for (const bot of snapshot?.registered ?? []) {
+		const registrations = registeredBots.get(bot.botId);
+		if (registrations) registrations.push(bot);
+		else registeredBots.set(bot.botId, [bot]);
+	}
+	const hasPending = (botId: string, guildId: string, kind?: "removal") => snapshot?.requests.some((request) =>
+		(!kind || request.kind === kind) && request.guildId === guildId && request.botId === botId && request.decision === null) ?? false;
+	const removalTargets = (botId: string) => {
+		const registrations = registeredBots.get(botId) ?? [];
+		return (snapshot?.guilds ?? []).filter((server) => registrations.some((bot) => bot.removalGuildIds?.includes(server.id))
+			&& !hasPending(botId, server.id));
+	};
+	const removalServers = removing ? removalTargets(removing.bot.botId) : [];
+	const selectedRemovals = removalServers.filter((server) => removing?.guildIds.includes(server.id));
 	const requestTargets = (botId: string) => {
 		const registrations = snapshot?.registered?.filter((entry) => entry.botId === botId);
 		if (!snapshot || !registrations?.length) return [];
@@ -98,16 +116,14 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const guildName = (id: string) => snapshot?.guilds.find((entry) => entry.id === id)?.name ?? id;
 	const selectedGuild = snapshot?.guilds.some((entry) => entry.id === guild) ? guild : snapshot?.guilds[0]?.id ?? "";
 
-	async function submit(action: "request" | "claim" | "request-removal", target: BotReference, requestNote?: string, fromBotCard = false) {
+	async function submit(action: "request" | "claim", target: BotReference, requestNote?: string, fromBotCard = false) {
 		if (busy) return;
 		setBusy(true);
 		setNotice("");
 		try {
 			await fetchActivityJson(testingSelfServiceEndpoint, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
-			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : action === "request-removal"
-				? "Removal request submitted for staff review." : "Request submitted for staff review.");
-			if (action === "request-removal") setRemoving(null);
-			else if (fromBotCard) setAddingServer(null);
+			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for staff review.");
+			if (fromBotCard) setAddingServer(null);
 			else if (action === "request") {
 				setBotId("");
 				setPurpose("");
@@ -115,6 +131,25 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 			await refresh();
 		} catch (cause) {
 			onError(cause, action === "claim" ? "Couldn’t claim this bot" : "Couldn’t send your request");
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function sendRemovals() {
+		if (!removing || busy || selectedRemovals.length === 0 || selectedRemovals.length > 10
+			|| selectedRemovals.length !== removing.guildIds.length) return;
+		setBusy(true);
+		setNotice("");
+		try {
+			const { requested } = await fetchActivityJson<{ requested: number }>(testingSelfServiceEndpoint, postJson({
+				action: "request-removal", botId: removing.bot.botId, guildIds: removing.guildIds, purpose: removing.note,
+			}));
+			setRemoving(null);
+			setNotice(requested === 1 ? "Removal request submitted for staff review." : `${requested} removal requests submitted for staff review.`);
+			await refresh();
+		} catch (cause) {
+			onError(cause, "Couldn’t send your removal request");
 		} finally {
 			setBusy(false);
 		}
@@ -182,38 +217,78 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 						<div><Button type="submit" text="Send request" variant="primary" loading={busy} disabled={busy || !selectedGuild || !validId(botId.trim())} /></div>
 					</form>
 				</Card>
-				{!!snapshot.registered?.length && <Card padding={16}>
+				{registeredBots.size > 0 && <Card padding={16}>
 					<div className="form-stack">
 						<Text variant="heading-lg/semibold" tag="h2">Your registered bots</Text>
-						{snapshot.registered.map((bot) => <div className="test-bot-list-tools" key={bot.guildId + ":" + bot.botId}>
-							<div>
-								<Text variant="text-sm/semibold">{bot.botName ?? "Bot " + bot.botId}</Text>
-								<Text variant="text-sm/normal" color="text-secondary">Registered in {guildName(bot.guildId)}</Text>
-								{!!bot.presentIn?.length && <Text variant="text-sm/normal" color="text-secondary">
-									Present in {bot.presentIn.map((server) => server.name).join(", ")}
-								</Text>}
-								{bot.purpose && <Text variant="text-sm/normal" color="text-secondary" className="test-bot-request-note">{bot.purpose}</Text>}
-							</div>
-							<div className="test-bot-counts">
-								<Button text="Edit details" size="sm" variant="secondary" disabled={busy}
-									onClick={() => setEditing({ bot, purpose: bot.purpose ?? "" })} />
-								{requestTargets(bot.botId).length > 0 && <Button text="Request another server" size="sm" variant="secondary" disabled={busy}
-									onClick={() => setAddingServer({ bot, guildId: requestTargets(bot.botId)[0].id, note: "" })} />}
-								<Button text={removalPending(bot) ? "Removal requested" : "Request removal"} size="sm" variant="secondary"
-									disabled={busy || removalPending(bot)} onClick={() => setRemoving({ bot, note: "" })} />
-							</div>
-						</div>)}
+						{Array.from(registeredBots.values(), (registrations) => {
+							const bot = registrations[0];
+							const targets = removalTargets(bot.botId);
+							const installed = new Map(registrations.flatMap((entry) => entry.presentIn ?? []).map((server) => [server.id, server]));
+							const edits = new Map(registrations.flatMap((entry) => entry.editableInstallations ?? []).map((entry) => [entry.guildId, entry]));
+							const servers = new Map(installed);
+							for (const id of edits.keys()) if (!servers.has(id)) servers.set(id, { id, name: guildName(id) });
+							for (const server of targets) if (!servers.has(server.id)) servers.set(server.id, server);
+							for (const entry of registrations) if (!servers.has(entry.guildId))
+								servers.set(entry.guildId, { id: entry.guildId, name: guildName(entry.guildId) });
+							const anyPending = Array.from(servers.keys()).some((id) => hasPending(bot.botId, id, "removal"));
+							const expanded = expandedBots.has(bot.botId);
+							const serverListId = "testing-servers-" + bot.botId;
+							return <article className="testing-record" key={bot.botId}>
+								<div className="test-bot-list-tools">
+									<div className="test-bot-counts">
+										<BotIdentity bot={registrations.find((entry) => entry.botAvatarHash) ?? bot} onError={onError} heading />
+										<Button text={servers.size === 1 ? "1 server" : `${servers.size} servers`} size="sm" variant="secondary"
+											icon={expanded ? ChevronUpIcon : ChevronDownIcon} iconPosition="end"
+											aria-expanded={expanded} aria-controls={serverListId} onClick={() => setExpandedBots((previous) => {
+												const next = new Set(previous);
+												if (next.has(bot.botId)) next.delete(bot.botId);
+												else next.add(bot.botId);
+												return next;
+											})} />
+										{anyPending && !expanded && <span className="testing-status">Removal pending</span>}
+									</div>
+									<div className="test-bot-counts">
+										{requestTargets(bot.botId).length > 0 && <Button text="Request another server" size="sm" variant="secondary" disabled={busy}
+											onClick={() => setAddingServer({ bot, guildId: requestTargets(bot.botId)[0].id, note: "" })} />}
+										{(targets.length > 0 || anyPending) && <Button text="Request removal" size="sm" variant="critical-primary"
+											disabled={busy || targets.length === 0} onClick={() => setRemoving({ bot, guildIds: targets.length === 1 ? [targets[0].id] : [], note: "" })} />}
+									</div>
+								</div>
+								<ul id={serverListId} className="testing-server-list" aria-label="Servers" hidden={!expanded}>
+									{Array.from(servers.values()).sort((left, right) => left.name.localeCompare(right.name)).map((server) => {
+										const entry = registrations.find((registration) => registration.guildId === server.id);
+										const editable = edits.get(server.id) ?? entry;
+										return <li className="test-bot-list-tools testing-server-row" key={server.id}>
+											<div className="testing-record-details">
+												<div className="test-bot-counts">
+													<Text variant="text-sm/semibold">{server.name}</Text>
+													{entry && <span className="testing-status">Registered</span>}
+													{(installed.has(server.id) || edits.has(server.id)) && <span className="testing-status">Installed</span>}
+													{hasPending(bot.botId, server.id, "removal") && <span className="testing-status">Removal pending</span>}
+												</div>
+												{editable?.purpose && <Text variant="text-sm/normal" color="text-secondary" className="test-bot-request-note">{editable.purpose}</Text>}
+											</div>
+											{editable && <Button text="Edit details" size="sm" variant="secondary" disabled={busy}
+												aria-label={`Edit details for ${server.name}`}
+												onClick={() => setEditing({ bot: { ...editable, botId: bot.botId, botName: bot.botName }, purpose: editable.purpose ?? "" })} />}
+										</li>;
+									})}
+								</ul>
+							</article>;
+						})}
 					</div>
 				</Card>}
 				{snapshot.requests.length > 0 && <Card padding={16}>
 					<div className="form-stack">
 						<Text variant="heading-lg/semibold" tag="h2">Your requests</Text>
-						{snapshot.requests.map((request) => <div key={request.id}>
-							<Text variant="text-sm/normal">
-								{request.botName ?? "Bot " + request.botId} · {guildName(request.guildId)} · {request.kind === "removal" ? "Removal" : "Registration"} · {request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}
-							</Text>
-							{request.purpose && <Text variant="text-sm/normal" color="text-secondary" className="test-bot-request-note">{request.purpose}</Text>}
-						</div>)}
+						{snapshot.requests.map((request) => <article className="testing-record" key={request.id}>
+							<div className="test-bot-list-tools">
+								<BotIdentity bot={request} onError={onError} />
+								<span className="testing-status">{request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}</span>
+							</div>
+							<Text variant="text-sm/normal" color="text-secondary">{request.kind === "removal" ? "Removal" : "Registration"} · {guildName(request.guildId)}</Text>
+							{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
+						</article>)}
 					</div>
 				</Card>}
 			</div>
@@ -238,19 +313,31 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<ModalHeader title="Request bot removal" subtitle={removing?.bot.botName ?? removing?.bot.botId} />
 				<ModalBody>
 					{removing && <div className="form-stack">
-						<Text variant="text-sm/normal">If staff approve, this bot will be removed from {guildName(removing.bot.guildId)}. It won’t be removed from other servers.</Text>
+						<div className="mana-field">
+							<div aria-hidden="true" className="mana-field-label-container">
+								<Text className="mana-field-label" variant="text-sm/medium">Servers to remove from</Text>
+							</div>
+							<Select<string> label="Servers to remove from" placeholder="Choose one or more servers" fullWidth selectionMode="multiple"
+								value={selectedRemovals.map((server) => server.id)} options={removalServers.map((server) => ({ value: server.id, label: server.name }))}
+								disabled={busy || !removalServers.length} onChange={(guildIds) => setRemoving({ ...removing, guildIds })} />
+							{selectedRemovals.length !== removing.guildIds.length &&
+								<Text variant="text-sm/normal" role="status">A selected server is no longer available. Review your selection before sending.</Text>}
+						</div>
+						<Text variant="text-sm/normal" color="text-secondary">Staff review each server separately. Unselected servers won’t be affected.</Text>
 						<TextInput label="Reason for removal (optional)" value={removing.note} maxLength={500}
 							disabled={busy} onChange={(note) => setRemoving({ ...removing, note })} />
 					</div>}
 				</ModalBody>
 				<ModalActionBar actions={[
 					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setRemoving(null) },
-					{ text: "Send removal request", variant: "primary", loading: busy, disabled: busy || !removing || removalPending(removing.bot),
-						onClick: () => { if (removing && !removalPending(removing.bot)) void submit("request-removal", removing.bot, removing.note); } },
+					{ text: selectedRemovals.length > 1 ? `Send ${selectedRemovals.length} removal requests` : "Send removal request",
+						variant: "critical-primary", loading: busy, disabled: busy || !removing || !selectedRemovals.length
+							|| selectedRemovals.length > 10 || selectedRemovals.length !== removing.guildIds.length,
+						onClick: () => void sendRemovals() },
 				]} />
 			</Modal>
 			<Modal open={editing !== null} onClose={() => { if (!busy) setEditing(null); }} dismissable={!busy} size="md">
-				<ModalHeader title="Edit bot details" subtitle={editing?.bot.botName ?? editing?.bot.botId} />
+				<ModalHeader title="Edit bot details" subtitle={editing ? `${editing.bot.botName ?? editing.bot.botId} · ${guildName(editing.bot.guildId)}` : undefined} />
 				<ModalBody>
 					{editing && <TextInput label="What are you testing?" value={editing.purpose} maxLength={500}
 						disabled={busy} onChange={(note) => setEditing({ ...editing, purpose: note })} />}
@@ -270,6 +357,27 @@ function botAuthorizationUrl({ botId, guildId }: BotReference) {
 		client_id: botId, scope: "bot", permissions: "0", guild_id: guildId, disable_guild_select: "true",
 	}).toString();
 	return url.href;
+}
+
+function BotIdentity({ bot, onError, heading }: { bot: BotReference; onError: (cause: unknown, title: string) => void; heading?: boolean }) {
+	const name = bot.botName ?? "Bot " + bot.botId;
+	return <div className="testing-identity">
+		<ViewerAvatar viewer={{ id: bot.botId, username: name, avatarHash: bot.botAvatarHash }}
+			className="test-bot-avatar" onError={onError} />
+		<Text variant={heading ? "heading-md/semibold" : "text-sm/semibold"} tag={heading ? "h3" : "span"}>{name}</Text>
+	</div>;
+}
+
+function RequesterProfile({ request, onError, compact }: { request: StaffRequest; onError: (cause: unknown, title: string) => void; compact?: boolean }) {
+	const name = request.requesterName ?? "Discord user " + request.requesterId;
+	return <div className="testing-record-details">
+		{!compact && <Text variant="text-xs/medium" color="text-secondary">{request.kind === "removal" ? "Removal requested by" : "Registration requested by"}</Text>}
+		<div className="testing-identity">
+			<ViewerAvatar viewer={{ id: request.requesterId, username: name, avatarHash: request.requesterAvatarHash }}
+				className="test-bot-avatar" onError={onError} />
+			<Text variant="text-sm/semibold">{name}</Text>
+		</div>
+	</div>;
 }
 
 export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetchActivityJson, onError }: {
@@ -324,11 +432,17 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 				{requests === null ? <Text variant="text-sm/normal">Loading requests…</Text> : !requests.length
 					? <Text variant="text-sm/normal">No pending requests.</Text> : requests.map((request) => (
 						<Card key={request.id} padding={12}>
-							<div className="form-stack">
-								<Text variant="text-sm/semibold">{request.botName ?? "Bot " + request.botId} · {request.serverName}</Text>
-								<Text variant="text-sm/normal" color="text-secondary">{request.kind === "removal" ? "Removal" : "Registration"} requested by {request.requesterName ?? request.requesterId}</Text>
-								{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
-								<div className="test-bot-counts">
+							<div className="testing-queue-card">
+								<div className="testing-queue-summary">
+									<BotIdentity bot={request} onError={onError} />
+									<div className="testing-queue-meta">
+										<span className="testing-status">{request.kind === "removal" ? "Removal" : "Registration"}</span>
+										<Text variant="text-sm/normal" color="text-secondary">{request.serverName}</Text>
+										<RequesterProfile request={request} onError={onError} compact />
+									</div>
+									{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
+								</div>
+								<div className="test-bot-counts testing-queue-actions">
 									{request.kind !== "removal" && <Button text="Add to server" icon={LinkExternalSmallIcon} iconPosition="end" size="sm" variant="primary" disabled={readOnly || !validId(request.botId) || !validId(request.guildId)}
 										onClick={() => void openActivityLink(botAuthorizationUrl(request))
 											.catch((cause) => onError(cause, "Couldn’t open Discord bot authorization"))} />}
@@ -343,7 +457,8 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 				<ModalHeader title={approvingRemoval ? "Approve bot removal?" : approvingRegistration ? "Approve bot registration?" : "Decline bot request?"} subtitle={review?.request.serverName} />
 				<ModalBody>
 					{review && <div className="form-stack">
-						<Text variant="text-sm/normal">Bot {review.request.botId} · requester {review.request.requesterId}</Text>
+						<BotIdentity bot={review.request} onError={onError} />
+						<RequesterProfile request={review.request} onError={onError} />
 						<Text variant="text-sm/normal">{approvingRemoval
 							? `Remove this app from ${review.request.serverName}. Removing the integration also deletes its associated webhooks. The registry only retires the app once it’s verified absent from all managed servers.`
 							: approvingRegistration ? "Register this bot in the requested server with the requester as maintainer. The bot must already be there. Any existing registration in another server stays unchanged."
