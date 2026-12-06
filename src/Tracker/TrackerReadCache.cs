@@ -62,7 +62,7 @@ public sealed class TrackerReadCache(IDistributedCache cache, ILogger<TrackerRea
 		}
 		catch (Exception ex) when (!required && ex is not OperationCanceledException)
 		{
-			this._logger.LogDebug(ex, "Tracker read cache unavailable for {CacheKey}; using PostgreSQL.", key);
+			this._logger.LogDebug("Tracker read cache unavailable ({ExceptionType}); using PostgreSQL.", ex.GetType().Name);
 			return default;
 		}
 	}
@@ -81,7 +81,7 @@ public sealed class TrackerReadCache(IDistributedCache cache, ILogger<TrackerRea
 		}
 		catch (Exception ex) when (!required && ex is not OperationCanceledException)
 		{
-			this._logger.LogDebug(ex, "Tracker cache write failed for {CacheKey}.", key);
+			this._logger.LogDebug("Tracker cache write failed ({ExceptionType}).", ex.GetType().Name);
 		}
 	}
 
@@ -132,3 +132,5 @@ public sealed class TrackerReadCache(IDistributedCache cache, ILogger<TrackerRea
 
 	private static string GetKey(string key, string generation) => $"tracker-cache:{generation}:{key}";
 }
+
+internal sealed class PublicTrackerCacheUnavailableException : Exception;

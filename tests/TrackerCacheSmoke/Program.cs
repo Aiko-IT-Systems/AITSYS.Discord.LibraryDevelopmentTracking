@@ -9,6 +9,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -19,6 +20,7 @@ if (args.Length is not 0 && (args.Length is not 1 || !TryParsePort(args[0], out 
 var shared = new FaultInjectingCache();
 await VerifySharedCacheAsync(shared, shared, timeout.Token);
 await VerifyRecoveryAsync(shared, timeout.Token);
+await VerifyFailureLoggingAsync(timeout.Token);
 Console.WriteLine("Passed: shared generation, stale-fill isolation, remote SSE, generation loss, outage fallback, and retry.");
 
 if (args is [var portArgument] && TryParsePort(portArgument, out var port))
@@ -122,6 +124,26 @@ static async Task VerifyRecoveryAsync(FaultInjectingCache shared, CancellationTo
 	Expect(after is not null && after != before, "recovery rotates shared generation");
 }
 
+static async Task VerifyFailureLoggingAsync(CancellationToken cancellationToken)
+{
+	const string key = "tracker:sample-feature";
+	var logger = new RecordingLogger();
+	var storage = new FaultInjectingCache();
+	var cache = new TrackerReadCache(storage, logger);
+	var generation = await cache.GetGenerationAsync(cancellationToken);
+	Expect(generation is not null, "cache generation initializes before fault injection");
+
+	storage.Fail = true;
+	Expect(await cache.ReadAsync<string>(key, generation, null, cancellationToken) is null, "failed reads remain cache misses");
+	await cache.WriteAsync(key, "value", generation, TimeSpan.FromMinutes(1), null, cancellationToken);
+	Expect(logger.Entries is
+	[
+		("Tracker read cache unavailable (IOException); using PostgreSQL.", null),
+		("Tracker cache write failed (IOException).", null)
+	], "read and write failures log the exception type without the cache key or underlying exception");
+	Console.WriteLine("Passed: cache failures do not log keys or exception details.");
+}
+
 static bool TryParsePort(string input, out int port)
 	=> int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is >= 1 and <= 65535;
 
@@ -129,6 +151,17 @@ static void Expect(bool condition, string message)
 {
 	if (!condition)
 		throw new InvalidOperationException($"Failed: {message}.");
+}
+
+file sealed class RecordingLogger : ILogger<TrackerReadCache>
+{
+	internal List<(string Message, Exception? Exception)> Entries { get; } = [];
+
+	public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+	public bool IsEnabled(LogLevel logLevel) => logLevel is LogLevel.Debug;
+
+	public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		=> this.Entries.Add((formatter(state, null), exception));
 }
 
 file sealed class FaultInjectingCache : IDistributedCache

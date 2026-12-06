@@ -145,8 +145,6 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 	private sealed record PublicMediaLocation(string StorageKey, string ContentType);
 }
 
-internal sealed class PublicTrackerCacheUnavailableException : Exception;
-
 public enum PublicImplementationStatus { NotStarted, InProgress, InReview, ReadyForRelease, Released }
 public sealed record PublicCatalogueOverviewDto(IReadOnlyList<PublicFeatureSummaryDto> Features, IReadOnlyList<PublicFeatureStatsDto> Stats, int FeatureCount, int LibraryCount, int ImplementationCount);
 public sealed record PublicFeatureSummaryDto(string Key, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int LibraryCount);
