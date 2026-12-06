@@ -63,7 +63,7 @@ internal static class ActivityTestBotSelfService
 			var requests = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
 				.Where(row => row.RequesterId == user && eligible.Contains(row.GuildId))
 				.OrderByDescending(row => row.CreatedAt).Take(100)
-				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Decision, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
+				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
 			var registered = await ListRegisteredAsync(db, user, eligible, token);
 			var claimRows = claims.Select(row => new { row.GuildId, row.BotId, botName = MemberName(discord, row.GuildId, row.BotId) }).ToList();
 			if (localPreview && eligible.FirstOrDefault(id => id != primary) is { } previewGuild
@@ -72,7 +72,7 @@ internal static class ActivityTestBotSelfService
 
 			return Results.Json(new
 			{
-				guilds, requests = requests.Select(row => new { row.Id, row.GuildId, row.BotId, row.Decision, row.CreatedAt, row.ReviewedAt,
+				guilds, requests = requests.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.CreatedAt, row.ReviewedAt,
 					botName = !designPreview ? BotName(discord, row.GuildId, row.BotId) : null }), claims = claimRows,
 				registered = registered.Select(row => new
 				{
@@ -146,8 +146,11 @@ internal static class ActivityTestBotSelfService
 					return Results.Json(new { edited = true });
 				}
 
-				if (input.Action != "request")
-					return Error(400, "Choose whether to claim a bot or request a registration.");
+				var removing = input.Action is "request-removal";
+				if (input.Action is not ("request" or "request-removal"))
+					return Error(400, "Choose whether to claim a bot, request registration, or request removal.");
+				if (removing && discord.CurrentUser?.Id == botId)
+					return Error(400, "The tracker bot cannot be removed through Testing.");
 				var purpose = input.Purpose?.Trim();
 				if (purpose is { Length: > 500 } || purpose?.Any(char.IsControl) == true)
 					return Error(400, "Keep the note to 500 characters, without control characters.");
@@ -159,7 +162,10 @@ internal static class ActivityTestBotSelfService
 				var maintainers = await db.Set<TestBotRegistryEntry>().AsNoTracking()
 					.Where(row => row.GuildId == server && row.BotId == bot && row.RetiredAt == null)
 					.Select(row => row.MaintainerIds).SingleOrDefaultAsync(token);
-				if (maintainers?.Contains(requester, StringComparer.Ordinal) == true)
+				var maintainsBot = CanRequestRemoval(maintainers, requester);
+				if (removing && !maintainsBot)
+					return Error(403, "Only a current maintainer can request removal from that server.");
+				if (!removing && maintainsBot)
 					return Error(409, "You already maintain this bot in that server.");
 				if (await requests.AnyAsync(row => row.RequesterId == requester && row.GuildId == server && row.BotId == bot && row.Decision == null, token))
 					return Error(409, "You already have a pending request for that bot in this server.");
@@ -167,7 +173,11 @@ internal static class ActivityTestBotSelfService
 					|| await requests.CountAsync(row => row.RequesterId == requester && row.Decision == null, token) >= 10)
 					return Error(429, "Wait a minute between requests. You can have up to ten pending.");
 
-				requests.Add(new() { GuildId = server, BotId = bot, RequesterId = requester, Purpose = purpose, CreatedAt = now });
+				requests.Add(new()
+				{
+					GuildId = server, BotId = bot, RequesterId = requester, Purpose = purpose, CreatedAt = now,
+					Kind = removing ? TestBotRegistrationRequest.RemovalKind : TestBotRegistrationRequest.RegistrationKind
+				});
 				await db.SaveChangesAsync(token);
 				await transaction.CommitAsync(token);
 				if (!designPreview)
@@ -199,10 +209,10 @@ internal static class ActivityTestBotSelfService
 			context.Response.Headers.CacheControl = "no-store";
 			var entries = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
 				.Where(row => row.Decision == null && ids.Contains(row.GuildId)).OrderBy(row => row.CreatedAt).Take(100)
-				.Select(row => new { row.Id, row.GuildId, row.BotId, row.RequesterId, row.Purpose, row.CreatedAt }).ToArrayAsync(token);
+				.Select(row => new { row.Id, row.GuildId, row.BotId, row.RequesterId, row.Kind, row.Purpose, row.CreatedAt }).ToArrayAsync(token);
 			return Results.Json(entries.Select(row => new
 			{
-				row.Id, row.GuildId, row.BotId, row.RequesterId, row.Purpose, row.CreatedAt,
+				row.Id, row.GuildId, row.BotId, row.RequesterId, row.Kind, row.Purpose, row.CreatedAt,
 				botName = !designPreview ? BotName(discord, row.GuildId, row.BotId) : null,
 				requesterName = MemberName(discord, row.GuildId, row.RequesterId),
 				serverName = TryId(row.GuildId, out var guildId) ? designPreview ? PreviewServerName(guildId, config.DiscordGuild) : discord.Guilds.GetValueOrDefault(guildId)?.Name ?? row.GuildId : row.GuildId
@@ -210,7 +220,7 @@ internal static class ActivityTestBotSelfService
 		});
 
 		admin.MapPost("/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			TestBotRegistryService registry, Guid id, BotReview input, CancellationToken token) =>
+			TestBotRegistryService registry, GuildAppIntegrations integrations, ILogger<TestBotRegistryService> logger, Guid id, BotReview input, CancellationToken token) =>
 		{
 			var localPreview = designPreview && auth.IsDesignModeActive;
 			var reviewer = context.Items[typeof(ActivitySession)] as ActivitySession;
@@ -224,6 +234,9 @@ internal static class ActivityTestBotSelfService
 			var pending = await requests.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && ids.Contains(row.GuildId), token);
 			if (pending is null || pending.Decision is not null)
 				return Error(409, "That request is no longer pending.");
+
+			if (input.Decision == "approved" && pending.Kind == TestBotRegistrationRequest.RemovalKind)
+				return await ApproveRemovalAsync(discord, configured, db, pending.Id, actor, designPreview, localPreview, integrations, logger, token);
 
 			if (input.Decision == "approved" && !localPreview)
 			{
@@ -277,6 +290,119 @@ internal static class ActivityTestBotSelfService
 				return Error(ex.StatusCode, ex.Message);
 			}
 		});
+	}
+
+	internal static bool CanRequestRemoval(string[]? maintainers, string requester)
+		=> maintainers?.Contains(requester, StringComparer.Ordinal) is true;
+
+	private static async Task<IResult> ApproveRemovalAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
+		TrackerDbContext db, Guid id, string actor, bool designPreview, bool localPreview, GuildAppIntegrations integrations,
+		ILogger<TestBotRegistryService> logger, CancellationToken token)
+	{
+		// Serialize review with registration approvals and keep ownership stable while talking to Discord.
+		await using (var transaction = await db.Database.BeginTransactionAsync(token))
+		{
+			await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
+			var request = await db.Set<TestBotRegistrationRequest>().SingleOrDefaultAsync(row => row.Id == id, token);
+			if (request is null || request.Decision is not null || request.Kind != TestBotRegistrationRequest.RemovalKind)
+				return Error(409, "That removal request is no longer pending.");
+			if (!TryId(request.GuildId, out var guildId) || !configured.Contains(guildId)
+				|| !TryId(request.BotId, out var botId) || !TryId(request.RequesterId, out var requesterId)
+				|| discord.CurrentUser?.Id == botId)
+				return Error(409, "The requested app or server is not eligible for removal.");
+
+			var entries = await db.Set<TestBotRegistryEntry>().FromSql($"""
+				SELECT bot.*, bot.xmin FROM "TestBotRegistry" AS bot
+				WHERE bot."GuildId" = {request.GuildId} AND bot."BotId" = {request.BotId}
+				FOR UPDATE
+				""").AsNoTracking().ToArrayAsync(token);
+			var entry = entries.SingleOrDefault();
+			if (entry is null || !CanRequestRemoval(entry.MaintainerIds, request.RequesterId))
+				return Error(409, "The requester is no longer a maintainer in that server.");
+
+			// Preview approvals exercise the queue without mutating Discord.
+			if (designPreview && !localPreview)
+				return Error(403, "Discord removals are disabled in design preview.");
+
+			if (!localPreview)
+			{
+				if (!discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable || discord.CurrentUser is not { Id: not 0 } self)
+					return Error(409, "That server is unavailable for removal.");
+				using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+				deadline.CancelAfter(TimeSpan.FromSeconds(8));
+				try
+				{
+					var settings = await GuildRoleSettings.FindAsync(db, guildId, deadline.Token);
+					if (settings is null || await GetMemberAsync(guild, requesterId, deadline.Token) is not { IsBot: false } requester
+						|| !settings.AllowsTestBots(requester.RoleIds))
+						return Error(409, "The requester no longer has Testing access in that server.");
+
+					var listed = await guild.GetIntegrationsAsync(deadline.Token);
+					var matches = listed.Where(integration => TestBotRetirement.MatchesIntegration(integration, botId)).ToArray();
+					if (matches.Length > 1 || matches.Any(integration => TestBotRetirement.MatchesIntegration(integration, self.Id)))
+						return Error(409, "Discord did not return a single safe integration match. Review it in Server Settings.");
+
+					var targetMemberId = matches is [var match] ? TestBotRetirement.ReadIntegrationBotId(match) ?? botId : botId;
+					DiscordMember? member = null;
+					try
+					{
+						member = await guild.GetMemberAsync(targetMemberId, fetch: true, cancellationToken: deadline.Token);
+					}
+					catch (NotFoundException ex) when (TestBotRetirement.IsUnknownMember(ex.WebResponse.Response))
+					{
+					}
+
+					if (member is { IsBot: false } || member?.JoinedAt > request.CreatedAt
+						|| (entry.RetiredAt is not null && (member is not null || matches.Length is not 0)))
+						return Error(409, "This app’s installation changed after the request. Ask the maintainer to submit a new request.");
+
+					if (matches is [var integration])
+						await guild.DeleteIntegrationAsync(integration, deadline.Token);
+					else if (member is not null)
+						await member.RemoveAsync($"Testing removal approved by {actor} · request {request.Id:D}", deadline.Token);
+					else if (listed.Count >= GuildAppIntegrations.SlotLimit)
+						return Error(409, "Discord’s integration list is full, so absence can’t be verified. Check Server Settings first.");
+					else if (await TestBotRetirement.ReadPresenceAsync(discord, guildId, botId, deadline.Token) is not false)
+						return Error(409, "Discord could not confirm the app is gone from that server.");
+
+					integrations.Invalidate(guildId);
+				}
+				catch (UnauthorizedException)
+				{
+					return Error(409, "Discord denied removal. Check the tracker bot’s permissions and role position.");
+				}
+				catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException or Newtonsoft.Json.JsonException
+					|| (ex is OperationCanceledException && !token.IsCancellationRequested))
+				{
+					logger.LogWarning(ex, "Discord removal could not be confirmed for request {RequestId}.", request.Id);
+					return Error(503, "Discord could not confirm removal. The request is still pending.");
+				}
+			}
+
+			request.Decision = "approved";
+			request.ReviewerId = actor;
+			request.ReviewedAt = DateTimeOffset.UtcNow;
+			await db.SaveChangesAsync(CancellationToken.None);
+			await transaction.CommitAsync(CancellationToken.None);
+		}
+
+		// The Discord action and the queue decision are already complete. Retirement is a separate
+		// reconciliation so an unavailable second guild cannot undo a successful removal.
+		if (!localPreview)
+		{
+			try
+			{
+				var request = await db.Set<TestBotRegistrationRequest>().AsNoTracking().SingleAsync(row => row.Id == id, token);
+				if (TryId(request.BotId, out var botId))
+					await TestBotRetirement.ReconcileAsync(discord, db, configured, botId, actor, token);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				logger.LogWarning(ex, "Removal was approved for request {RequestId} but retirement reconciliation failed.", id);
+			}
+		}
+
+		return Results.Json(new { decision = "approved" });
 	}
 
 	internal static bool CanApproveAdditionalServer(TestBotRegistryEntry[] otherEntries, string requester)

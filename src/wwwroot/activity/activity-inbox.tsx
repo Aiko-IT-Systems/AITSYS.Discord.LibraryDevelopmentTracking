@@ -93,7 +93,7 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 						{updates.length ? <ul className="activity-inbox-items">
 							{updates.map((item) => <li key={item.id} className="activity-inbox-item">
 								<div>
-									<Text tag="p" variant="text-md/semibold">Bot registration {item.decision}{readIds.includes(item.id) ? "" : " · New"}</Text>
+									<Text tag="p" variant="text-md/semibold">Bot {item.kind === "removal" ? "removal" : "registration"} {item.decision}{readIds.includes(item.id) ? "" : " · New"}</Text>
 									<Text tag="p" variant="text-sm/normal" color="text-secondary">
 										{item.botName ?? `Application ${item.botId}`} · {botSnapshot?.guilds.find((guild) => guild.id === item.guildId)?.name}
 									</Text>

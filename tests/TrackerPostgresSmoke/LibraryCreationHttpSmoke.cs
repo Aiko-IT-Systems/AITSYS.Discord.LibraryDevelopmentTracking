@@ -188,6 +188,34 @@ internal static class LibraryCreationHttpSmoke
 
 		Console.WriteLine("Passed: real self-service HTTP can add a second server without changing the existing registration.");
 
+		using var forbiddenRemoval = await SubmitAsync(stranger, primary, "request-removal");
+		using var malformedRemoval = await SubmitAsync(owner, primary, "request-removal", new string('a', 501));
+		using var requestedRemoval = await SubmitAsync(owner, primary, "request-removal", "Done testing");
+		using var duplicateRemoval = await SubmitAsync(owner, primary, "request-removal");
+		if (forbiddenRemoval.StatusCode is not HttpStatusCode.Forbidden || malformedRemoval.StatusCode is not HttpStatusCode.BadRequest
+			|| requestedRemoval.StatusCode is not HttpStatusCode.OK || duplicateRemoval.StatusCode is not HttpStatusCode.Conflict)
+			throw new InvalidOperationException("Removal requests must be limited to current maintainers and reject invalid or duplicate requests.");
+
+		var removalQueue = await client.GetFromJsonAsync<JsonElement>(reviewPath, token);
+		var removalId = removalQueue.EnumerateArray().Single(row => row.GetProperty("kind").GetString() == "removal"
+			&& row.GetProperty("purpose").GetString() == "Done testing").GetProperty("id").GetGuid();
+		var removalEntry = entries.Single(row => row.GuildId == primary);
+		await db.Set<TestBotRegistryEntry>().Where(row => row.GuildId == primary && row.BotId == bot)
+			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, new[] { stranger }), token);
+		using var outdatedApproval = await ApproveAsync(removalId);
+		if (outdatedApproval.StatusCode is not HttpStatusCode.Conflict)
+			throw new InvalidOperationException("Staff approval must reject removal once maintenance changes.");
+		await db.Set<TestBotRegistryEntry>().Where(row => row.GuildId == primary && row.BotId == bot)
+			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, removalEntry.MaintainerIds), token);
+		using var previewApproval = await ApproveAsync(removalId);
+		using var repeatedApproval = await ApproveAsync(removalId);
+		var savedRemoval = await db.Set<TestBotRegistrationRequest>().AsNoTracking().SingleAsync(row => row.Id == removalId, token);
+		if (previewApproval.StatusCode is not HttpStatusCode.OK || repeatedApproval.StatusCode is not HttpStatusCode.Conflict
+			|| savedRemoval.Decision != "approved" || savedRemoval.ReviewerId != "987654321098765400"
+			|| await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt != null, token))
+			throw new InvalidOperationException("Preview must review removal once without retiring or touching a live bot.");
+		Console.WriteLine("Passed: maintainer-only removal requests, duplicate rejection, rechecked ownership, and offline review.");
+
 		async Task<HttpResponseMessage> ApproveAsync(Guid id)
 		{
 			using var request = new HttpRequestMessage(HttpMethod.Post, reviewPath + id)
@@ -198,11 +226,11 @@ internal static class LibraryCreationHttpSmoke
 			return await client.SendAsync(request, token);
 		}
 
-		async Task<HttpResponseMessage> SubmitAsync(string user, string guild)
+		async Task<HttpResponseMessage> SubmitAsync(string user, string guild, string action = "request", string purpose = "Second server test")
 		{
 			using var request = new HttpRequestMessage(HttpMethod.Post, memberPath)
 			{
-				Content = JsonContent.Create(new { action = "request", guildId = guild, botId = bot, purpose = "Second server test" })
+				Content = JsonContent.Create(new { action, guildId = guild, botId = bot, purpose })
 			};
 			request.Headers.Add("X-Smoke-User", user);
 			return await client.SendAsync(request, token);

@@ -26,8 +26,8 @@ type Guild = { id: string; name: string };
 type TestingServer = Guild & { appSlotLimit?: number; freeAppSlots?: number | null };
 type BotReference = { guildId: string; botId: string; botName?: string | null };
 type ManagedBot = BotReference & { purpose?: string | null; revision: number; presentIn?: Guild[] };
-type BotRequest = BotReference & { id: string; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
-type StaffRequest = BotRequest & { serverName: string; requesterId: string; purpose?: string | null; requesterName?: string | null };
+type BotRequest = BotReference & { id: string; kind?: "registration" | "removal"; purpose?: string | null; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
+type StaffRequest = BotRequest & { serverName: string; requesterId: string; requesterName?: string | null };
 export type TestingSelfServiceSnapshot = { guilds: TestingServer[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
 
 const postJson = (body: object): RequestInit => ({
@@ -84,6 +84,9 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const [notice, setNotice] = useState("");
 	const [editing, setEditing] = useState<{ bot: ManagedBot; purpose: string } | null>(null);
 	const [addingServer, setAddingServer] = useState<{ bot: ManagedBot; guildId: string; note: string } | null>(null);
+	const [removing, setRemoving] = useState<{ bot: ManagedBot; note: string } | null>(null);
+	const removalPending = ({ guildId, botId }: BotReference) => snapshot?.requests.some((request) =>
+		request.kind === "removal" && request.guildId === guildId && request.botId === botId && request.decision === null) ?? false;
 	const requestTargets = (botId: string) => {
 		const registrations = snapshot?.registered?.filter((entry) => entry.botId === botId);
 		if (!snapshot || !registrations?.length) return [];
@@ -95,14 +98,16 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const guildName = (id: string) => snapshot?.guilds.find((entry) => entry.id === id)?.name ?? id;
 	const selectedGuild = snapshot?.guilds.some((entry) => entry.id === guild) ? guild : snapshot?.guilds[0]?.id ?? "";
 
-	async function submit(action: "request" | "claim", target: BotReference, requestNote?: string, fromBotCard = false) {
+	async function submit(action: "request" | "claim" | "request-removal", target: BotReference, requestNote?: string, fromBotCard = false) {
 		if (busy) return;
 		setBusy(true);
 		setNotice("");
 		try {
 			await fetchActivityJson(testingSelfServiceEndpoint, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
-			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for staff review.");
-			if (fromBotCard) setAddingServer(null);
+			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : action === "request-removal"
+				? "Removal request submitted for staff review." : "Request submitted for staff review.");
+			if (action === "request-removal") setRemoving(null);
+			else if (fromBotCard) setAddingServer(null);
 			else if (action === "request") {
 				setBotId("");
 				setPurpose("");
@@ -194,6 +199,8 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 									onClick={() => setEditing({ bot, purpose: bot.purpose ?? "" })} />
 								{requestTargets(bot.botId).length > 0 && <Button text="Request another server" size="sm" variant="secondary" disabled={busy}
 									onClick={() => setAddingServer({ bot, guildId: requestTargets(bot.botId)[0].id, note: "" })} />}
+								<Button text={removalPending(bot) ? "Removal requested" : "Request removal"} size="sm" variant="secondary"
+									disabled={busy || removalPending(bot)} onClick={() => setRemoving({ bot, note: "" })} />
 							</div>
 						</div>)}
 					</div>
@@ -201,9 +208,12 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				{snapshot.requests.length > 0 && <Card padding={16}>
 					<div className="form-stack">
 						<Text variant="heading-lg/semibold" tag="h2">Your requests</Text>
-						{snapshot.requests.map((request) => <Text key={request.id} variant="text-sm/normal">
-							{request.botName ?? "Bot " + request.botId} · {guildName(request.guildId)} · {request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}
-						</Text>)}
+						{snapshot.requests.map((request) => <div key={request.id}>
+							<Text variant="text-sm/normal">
+								{request.botName ?? "Bot " + request.botId} · {guildName(request.guildId)} · {request.kind === "removal" ? "Removal" : "Registration"} · {request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}
+							</Text>
+							{request.purpose && <Text variant="text-sm/normal" color="text-secondary" className="test-bot-request-note">{request.purpose}</Text>}
+						</div>)}
 					</div>
 				</Card>}
 			</div>
@@ -222,6 +232,21 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setAddingServer(null) },
 					{ text: "Send request", variant: "primary", disabled: busy || !availableTargets.some((server) => server.id === addingServer?.guildId),
 						loading: busy, onClick: () => { if (addingServer) void submit("request", { guildId: addingServer.guildId, botId: addingServer.bot.botId }, addingServer.note, true); } },
+				]} />
+			</Modal>
+			<Modal open={removing !== null} onClose={() => { if (!busy) setRemoving(null); }} dismissable={!busy} size="md">
+				<ModalHeader title="Request bot removal" subtitle={removing?.bot.botName ?? removing?.bot.botId} />
+				<ModalBody>
+					{removing && <div className="form-stack">
+						<Text variant="text-sm/normal">If staff approve, this bot will be removed from {guildName(removing.bot.guildId)}. It won’t be removed from other servers.</Text>
+						<TextInput label="Reason for removal (optional)" value={removing.note} maxLength={500}
+							disabled={busy} onChange={(note) => setRemoving({ ...removing, note })} />
+					</div>}
+				</ModalBody>
+				<ModalActionBar actions={[
+					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setRemoving(null) },
+					{ text: "Send removal request", variant: "primary", loading: busy, disabled: busy || !removing || removalPending(removing.bot),
+						onClick: () => { if (removing && !removalPending(removing.bot)) void submit("request-removal", removing.bot, removing.note); } },
 				]} />
 			</Modal>
 			<Modal open={editing !== null} onClose={() => { if (!busy) setEditing(null); }} dismissable={!busy} size="md">
@@ -259,6 +284,8 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 	const [review, setReview] = useState<{ request: StaffRequest; decision: "approved" | "declined" } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [reviewError, setReviewError] = useState("");
+	const approvingRemoval = review?.decision === "approved" && review.request.kind === "removal";
+	const approvingRegistration = review?.decision === "approved" && !approvingRemoval;
 
 	async function load(signal?: AbortSignal) {
 		const refresh = ++requestRefresh.current;
@@ -299,13 +326,13 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 						<Card key={request.id} padding={12}>
 							<div className="form-stack">
 								<Text variant="text-sm/semibold">{request.botName ?? "Bot " + request.botId} · {request.serverName}</Text>
-								<Text variant="text-sm/normal" color="text-secondary">Requested by {request.requesterName ?? request.requesterId}</Text>
+								<Text variant="text-sm/normal" color="text-secondary">{request.kind === "removal" ? "Removal" : "Registration"} requested by {request.requesterName ?? request.requesterId}</Text>
 								{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
 								<div className="test-bot-counts">
-									<Button text="Add to server" icon={LinkExternalSmallIcon} iconPosition="end" size="sm" variant="primary" disabled={readOnly || !validId(request.botId) || !validId(request.guildId)}
+									{request.kind !== "removal" && <Button text="Add to server" icon={LinkExternalSmallIcon} iconPosition="end" size="sm" variant="primary" disabled={readOnly || !validId(request.botId) || !validId(request.guildId)}
 										onClick={() => void openActivityLink(botAuthorizationUrl(request))
-											.catch((cause) => onError(cause, "Couldn’t open Discord bot authorization"))} />
-									<Button text="Review approval" size="sm" variant="secondary" disabled={readOnly} onClick={() => { setReviewError(""); setReview({ request, decision: "approved" }); }} />
+											.catch((cause) => onError(cause, "Couldn’t open Discord bot authorization"))} />}
+									<Button text={request.kind === "removal" ? "Review removal" : "Review approval"} size="sm" variant="secondary" disabled={readOnly} onClick={() => { setReviewError(""); setReview({ request, decision: "approved" }); }} />
 									<Button text="Decline" size="sm" variant="critical-primary" disabled={readOnly} onClick={() => { setReviewError(""); setReview({ request, decision: "declined" }); }} />
 								</div>
 							</div>
@@ -313,17 +340,20 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 					))}
 			</div>
 			<Modal open={review !== null} onClose={() => { if (!busy) setReview(null); }} dismissable={!busy} size="md">
-				<ModalHeader title={review?.decision === "approved" ? "Approve bot registration?" : "Decline bot request?"} subtitle={review?.request.serverName} />
+				<ModalHeader title={approvingRemoval ? "Approve bot removal?" : approvingRegistration ? "Approve bot registration?" : "Decline bot request?"} subtitle={review?.request.serverName} />
 				<ModalBody>
 					{review && <div className="form-stack">
 						<Text variant="text-sm/normal">Bot {review.request.botId} · requester {review.request.requesterId}</Text>
-						<Text variant="text-sm/normal">{review.decision === "approved" ? "Register this bot in the requested server with the requester as maintainer. The bot must already be there. Any existing registration in another server stays unchanged." : "Close this request without changing the registry."}</Text>
+						<Text variant="text-sm/normal">{approvingRemoval
+							? `Remove this app from ${review.request.serverName}. Removing the integration also deletes its associated webhooks. The registry only retires the app once it’s verified absent from all managed servers.`
+							: approvingRegistration ? "Register this bot in the requested server with the requester as maintainer. The bot must already be there. Any existing registration in another server stays unchanged."
+								: "Close this request without changing the registry."}</Text>
 						{reviewError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{reviewError}</Text>}
 					</div>}
 				</ModalBody>
-				<ModalActionBar className={review?.decision === "approved" ? "test-bot-approve-action-bar" : undefined} actions={[
+				<ModalActionBar className={approvingRegistration ? "test-bot-approve-action-bar" : undefined} actions={[
 					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setReview(null) },
-					{ text: review?.decision === "approved" ? "Approve registration" : "Decline request", variant: review?.decision === "approved" ? "primary" : "critical-primary", disabled: busy, loading: busy, onClick: () => void decide() },
+					{ text: approvingRemoval ? "Approve and remove" : approvingRegistration ? "Approve registration" : "Decline request", variant: approvingRegistration ? "primary" : "critical-primary", disabled: busy || readOnly, loading: busy, onClick: () => void decide() },
 				]} />
 			</Modal>
 		</section>

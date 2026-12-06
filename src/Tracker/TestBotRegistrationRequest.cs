@@ -8,11 +8,14 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public sealed class TestBotRegistrationRequest
 {
+	internal const string RegistrationKind = "registration";
+	internal const string RemovalKind = "removal";
 	public Guid Id { get; set; } = Guid.NewGuid();
 	public required string GuildId { get; set; }
 	public required string BotId { get; set; }
 	public required string RequesterId { get; set; }
 	public string? Purpose { get; set; }
+	public string Kind { get; set; } = RegistrationKind;
 	public DateTimeOffset CreatedAt { get; set; }
 	public string? Decision { get; set; }
 	public DateTimeOffset? ReviewedAt { get; set; }
@@ -27,6 +30,7 @@ public sealed class TestBotRegistrationRequest
 		requests.Property(row => row.BotId).HasMaxLength(20);
 		requests.Property(row => row.RequesterId).HasMaxLength(20);
 		requests.Property(row => row.Purpose).HasMaxLength(500);
+		requests.Property(row => row.Kind).HasMaxLength(12).HasDefaultValue(RegistrationKind);
 		requests.Property(row => row.Decision).HasMaxLength(12);
 		requests.Property(row => row.ReviewerId).HasMaxLength(20);
 		requests.HasIndex(row => new { row.GuildId, row.BotId, row.RequesterId }).IsUnique().HasFilter("\"Decision\" IS NULL");
