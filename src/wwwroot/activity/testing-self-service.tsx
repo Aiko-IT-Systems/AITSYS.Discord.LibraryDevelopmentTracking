@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
 import {
 	Button,
@@ -10,6 +10,7 @@ import {
 	Modal,
 	ModalActionBar,
 	ModalBody,
+	ModalFooter,
 	ModalHeader,
 	Select,
 	TabBar,
@@ -90,6 +91,9 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	initialGuildId?: string | null;
 }) {
 	const [guild, setGuild] = useState(initialGuildId ?? "");
+	const [registrationOpen, setRegistrationOpen] = useState(false);
+	const [registrationError, setRegistrationError] = useState("");
+	const registrationFormId = useId();
 	const [botId, setBotId] = useState("");
 	const [purpose, setPurpose] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -128,17 +132,20 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		if (busy) return;
 		setBusy(true);
 		setNotice("");
+		setRegistrationError("");
 		try {
 			await fetchActivityJson(testingSelfServiceEndpoint, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
 			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for review.");
 			if (fromBotCard) setAddingServer(null);
 			else if (action === "request") {
+				setRegistrationOpen(false);
 				setBotId("");
 				setPurpose("");
 			}
 			await refresh();
 		} catch (cause) {
-			onError(cause, action === "claim" ? "Couldn’t claim this bot" : "Couldn’t send your request");
+			if (action === "request" && !fromBotCard) setRegistrationError(describeActivityError(cause));
+			else onError(cause, action === "claim" ? "Couldn’t claim this bot" : "Couldn’t send your request");
 		} finally {
 			setBusy(false);
 		}
@@ -215,20 +222,13 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 					</div>
 				</Card>}
 				<Card padding={16}>
-					<form className="form-stack" onSubmit={(event) => {
-						event.preventDefault();
-						if (selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
-					}}>
-						<Text variant="heading-lg/semibold" tag="h2">Request a registration</Text>
-						<RegistrationServerPicker guilds={snapshot.guilds} value={selectedGuild} onChange={setGuild} disabled={busy} />
-						<TextInput label="Application ID" value={botId} onChange={setBotId} required maxLength={20} disabled={busy} />
-						<TextInput label="What are you testing? (optional)" value={purpose} onChange={setPurpose} maxLength={500} disabled={busy} />
-						<div><Button type="submit" text="Send request" variant="primary" loading={busy} disabled={busy || !selectedGuild || !validId(botId.trim())} /></div>
-					</form>
-				</Card>
-				{registeredBots.size > 0 && <Card padding={16}>
 					<div className="form-stack">
-						<Text variant="heading-lg/semibold" tag="h2">Your registered bots</Text>
+						<div className="test-bot-list-tools">
+							<Text variant="heading-lg/semibold" tag="h2">Your registered bots</Text>
+							<Button text="Request registration" variant="primary" size="sm" disabled={busy}
+								onClick={() => { setRegistrationError(""); setRegistrationOpen(true); }} />
+						</div>
+						{registeredBots.size === 0 && <Text variant="text-sm/normal" color="text-secondary">No registered bots yet.</Text>}
 						{Array.from(registeredBots.values(), (registrations) => {
 							const bot = registrations[0];
 							const targets = removalTargets(bot.botId);
@@ -286,7 +286,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 							</article>;
 						})}
 					</div>
-				</Card>}
+				</Card>
 				{snapshot.requests.length > 0 && <Card padding={16}>
 					<div className="form-stack">
 						<Text variant="heading-lg/semibold" tag="h2">Your requests</Text>
@@ -301,6 +301,25 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 					</div>
 				</Card>}
 			</div>
+			<Modal open={registrationOpen} onClose={() => { if (!busy) setRegistrationOpen(false); }} dismissable={!busy} size="md">
+				<ModalHeader title="Request registration" />
+				<ModalBody>
+					<form id={registrationFormId} className="form-stack" onSubmit={(event) => {
+						event.preventDefault();
+						if (selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
+					}}>
+						<RegistrationServerPicker guilds={snapshot.guilds} value={selectedGuild} onChange={setGuild} disabled={busy} />
+						<TextInput label="Application ID" value={botId} onChange={setBotId} required maxLength={20} disabled={busy} />
+						<TextInput label="What are you testing? (optional)" value={purpose} onChange={setPurpose} maxLength={500} disabled={busy} />
+						{registrationError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{registrationError}</Text>}
+					</form>
+				</ModalBody>
+				<ModalFooter>
+					<Button text="Cancel" variant="secondary" disabled={busy} onClick={() => setRegistrationOpen(false)} />
+					<Button type="submit" form={registrationFormId} text="Send request" variant="primary"
+						loading={busy} disabled={busy || !selectedGuild || !validId(botId.trim())} />
+				</ModalFooter>
+			</Modal>
 			<Modal open={addingServer !== null} onClose={() => { if (!busy) setAddingServer(null); }} dismissable={!busy} size="md">
 				<ModalHeader title="Request another server" subtitle={addingServer?.bot.botName ?? addingServer?.bot.botId} />
 				<ModalBody>
