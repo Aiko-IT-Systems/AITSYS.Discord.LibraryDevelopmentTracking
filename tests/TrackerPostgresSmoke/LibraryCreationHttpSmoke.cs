@@ -200,12 +200,12 @@ internal static class LibraryCreationHttpSmoke
 		var removalId = removalQueue.EnumerateArray().Single(row => row.GetProperty("kind").GetString() == "removal"
 			&& row.GetProperty("purpose").GetString() == "Done testing").GetProperty("id").GetGuid();
 		var removalEntry = entries.Single(row => row.GuildId == primary);
-		await db.Set<TestBotRegistryEntry>().Where(row => row.GuildId == primary && row.BotId == bot)
+		await db.Set<TestBotRegistryEntry>().Where(row => row.BotId == bot)
 			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, new[] { stranger }), token);
 		using var outdatedApproval = await ApproveAsync(removalId);
 		if (outdatedApproval.StatusCode is not HttpStatusCode.Conflict)
 			throw new InvalidOperationException("Staff approval must reject removal once maintenance changes.");
-		await db.Set<TestBotRegistryEntry>().Where(row => row.GuildId == primary && row.BotId == bot)
+		await db.Set<TestBotRegistryEntry>().Where(row => row.BotId == bot)
 			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, removalEntry.MaintainerIds), token);
 		using var previewApproval = await ApproveAsync(removalId);
 		using var repeatedApproval = await ApproveAsync(removalId);
@@ -215,6 +215,75 @@ internal static class LibraryCreationHttpSmoke
 			|| await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt != null, token))
 			throw new InvalidOperationException("Preview must review removal once without retiring or touching a live bot.");
 		Console.WriteLine("Passed: maintainer-only removal requests, duplicate rejection, rechecked ownership, and offline review.");
+
+		const string batchBot = "987654321098765433";
+		db.Add(new TestBotRegistryEntry
+		{
+			GuildId = primary, BotId = batchBot, MaintainerIds = [owner], UpdatedAt = DateTimeOffset.UtcNow
+		});
+		await db.SaveChangesAsync(token);
+		using var forbiddenBatch = await BatchAsync(stranger, primary, secondary);
+		using var invalidBatch = await BatchAsync(owner, primary, "987654321098765439");
+		if (forbiddenBatch.StatusCode is not HttpStatusCode.Forbidden || invalidBatch.StatusCode is not HttpStatusCode.BadRequest
+			|| await db.Set<TestBotRegistrationRequest>().AnyAsync(row => row.BotId == batchBot, token))
+			throw new InvalidOperationException("A mixed invalid or unauthorized batch must save no requests.");
+
+		using var batched = await BatchAsync(owner, primary, secondary, secondary);
+		using var batchedDuplicate = await BatchAsync(owner, primary, secondary);
+		var batchRows = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
+			.Where(row => row.BotId == batchBot).ToArrayAsync(token);
+		if (batched.StatusCode is not HttpStatusCode.OK || batchedDuplicate.StatusCode is not HttpStatusCode.Conflict
+			|| batchRows.Length is not 2 || !batchRows.Select(row => row.GuildId).Order().SequenceEqual([primary, secondary])
+			|| batchRows.Any(row => row.Kind != TestBotRegistrationRequest.RemovalKind))
+			throw new InvalidOperationException("Batch removal must queue one independent request per server without a second registration.");
+
+		using var newDetails = await EditAsync(owner, null, "Cross-server purpose");
+		var savedDetails = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+			.SingleAsync(row => row.GuildId == secondary && row.BotId == batchBot, token);
+		if (newDetails.StatusCode is not HttpStatusCode.OK || savedDetails.MaintainerIds.Length is not 0)
+			throw new InvalidOperationException("Cross-server edit can add details without copying ownership.");
+
+		await db.Set<TestBotRegistryEntry>().Where(row => row.GuildId == secondary && row.BotId == batchBot)
+			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, new[] { stranger }), token);
+		savedDetails = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+			.SingleAsync(row => row.GuildId == secondary && row.BotId == batchBot, token);
+		using var staleEdit = await EditAsync(owner, null, "Stale edit");
+		using var liveEdit = await EditAsync(owner, savedDetails.Revision, "Updated cross-server purpose");
+		var edited = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+			.SingleAsync(row => row.GuildId == secondary && row.BotId == batchBot, token);
+		if (staleEdit.StatusCode is not HttpStatusCode.Conflict || liveEdit.StatusCode is not HttpStatusCode.OK
+			|| edited.Purpose != "Updated cross-server purpose" || !edited.MaintainerIds.SequenceEqual([stranger]))
+			throw new InvalidOperationException("Cross-server edit must check revisions without changing existing maintainer assignments.");
+
+		using var firstReview = await ApproveAsync(batchRows.Single(row => row.GuildId == primary).Id);
+		if (firstReview.StatusCode is not HttpStatusCode.OK
+			|| await db.Set<TestBotRegistrationRequest>().CountAsync(row => row.BotId == batchBot && row.Decision == "approved", token) is not 1)
+			throw new InvalidOperationException("Approving one server must leave the other pending.");
+		using var secondReview = await ApproveAsync(batchRows.Single(row => row.GuildId == secondary).Id);
+		if (secondReview.StatusCode is not HttpStatusCode.OK)
+			throw new InvalidOperationException("An active maintainer can request removal from either server, even if another maintainer is assigned there.");
+
+		Console.WriteLine("Passed: atomic multi-server removal and review, cross-server edits, stale conflicts, and preserved maintainer assignments.");
+
+		async Task<HttpResponseMessage> EditAsync(string user, uint? expectedRevision, string purpose)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Post, memberPath)
+			{
+				Content = JsonContent.Create(new { action = "edit", guildId = secondary, botId = batchBot, purpose, expectedRevision })
+			};
+			request.Headers.Add("X-Smoke-User", user);
+			return await client.SendAsync(request, token);
+		}
+
+		async Task<HttpResponseMessage> BatchAsync(string user, params string[] guildIds)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Post, memberPath)
+			{
+				Content = JsonContent.Create(new { action = "request-removal", guildIds, botId = batchBot, purpose = "Finished testing" })
+			};
+			request.Headers.Add("X-Smoke-User", user);
+			return await client.SendAsync(request, token);
+		}
 
 		async Task<HttpResponseMessage> ApproveAsync(Guid id)
 		{

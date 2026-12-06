@@ -18,6 +18,7 @@ internal static class ActivityTestBotSelfService
 {
 	private const long RosterAssignmentLock = 6983950242685933741L;
 	private const string PreviewClaimBot = "900000000000000101";
+	private const string PreviewRemovalBot = "900000000000000102";
 	private static readonly TimeSpan s_requestCooldown = TimeSpan.FromMinutes(1);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
@@ -47,14 +48,17 @@ internal static class ActivityTestBotSelfService
 					: guild.Members.GetValueOrDefault(session!.UserId))));
 			var memberServers = memberships.Where(item => item.member is { IsBot: false })
 				.OrderBy(item => item.guild.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+			var integrationSnapshots = localPreview ? [] : await Task.WhenAll(memberServers
+				.Where(item => settings.TryGetValue(Format(item.guild.Id), out var roles) && roles.AllowsTestBots(item.member!.RoleIds))
+				.Select(async item => (item.guild.Id, Snapshot: await integrations.ReadAsync(item.guild, token))));
+			var byGuild = integrationSnapshots.ToDictionary(item => item.Id, item => item.Snapshot);
 			var guilds = localPreview
 				? configured.Where(id => settings.ContainsKey(Format(id))).Order()
 					.Select(id => new TestingServer(Format(id), PreviewServerName(id, config.DiscordGuild),
 						GuildAppIntegrations.SlotLimit, id == config.DiscordGuild ? 1 : 0)).ToArray()
-				: await Task.WhenAll(memberServers
-					.Where(item => settings.TryGetValue(Format(item.guild.Id), out var roles) && roles.AllowsTestBots(item.member!.RoleIds))
-					.Select(async item => new TestingServer(Format(item.guild.Id), item.guild.Name,
-						GuildAppIntegrations.SlotLimit, (await integrations.ReadAsync(item.guild, token))?.Free)));
+				: memberServers.Where(item => byGuild.ContainsKey(item.guild.Id))
+					.Select(item => new TestingServer(Format(item.guild.Id), item.guild.Name,
+						GuildAppIntegrations.SlotLimit, byGuild[item.guild.Id]?.Free)).ToArray();
 			var eligible = guilds.Select(guild => guild.Id).ToArray();
 			var primary = Format(config.DiscordGuild);
 			var user = userId;
@@ -65,6 +69,10 @@ internal static class ActivityTestBotSelfService
 				.OrderByDescending(row => row.CreatedAt).Take(100)
 				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
 			var registered = await ListRegisteredAsync(db, user, eligible, token);
+			var registeredIds = registered.Select(row => row.BotId).Distinct().ToArray();
+			var registryEntries = await bots.AsNoTracking().Where(row => registeredIds.Contains(row.BotId) && eligible.Contains(row.GuildId))
+				.ToListAsync(token);
+			var byBot = registryEntries.ToLookup(row => row.BotId, StringComparer.Ordinal);
 			var claimRows = claims.Select(row => new { row.GuildId, row.BotId, botName = MemberName(discord, row.GuildId, row.BotId) }).ToList();
 			if (localPreview && eligible.FirstOrDefault(id => id != primary) is { } previewGuild
 				&& !await bots.AnyAsync(row => row.GuildId == previewGuild && row.BotId == PreviewClaimBot, token))
@@ -73,16 +81,34 @@ internal static class ActivityTestBotSelfService
 			return Results.Json(new
 			{
 				guilds, requests = requests.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.CreatedAt, row.ReviewedAt,
-					botName = !designPreview ? BotName(discord, row.GuildId, row.BotId) : null }), claims = claimRows,
-				registered = registered.Select(row => new
+					botAvatarHash = designPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
+					botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId) }), claims = claimRows,
+				registered = registered.Select(row =>
 				{
-					row.GuildId, row.BotId, row.Purpose, row.Revision,
-					botName = localPreview && row.BotId == PreviewClaimBot ? "Preview Bot" : BotName(discord, row.GuildId, row.BotId),
-					presentIn = TryId(row.BotId, out var botId)
-						? memberServers.Where(item => discord.CurrentUser?.Id == botId
-							|| item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot)
+					var parsed = TryId(row.BotId, out var botId);
+					var entries = byBot[row.BotId].ToArray();
+					var presentIn = localPreview
+						? guilds.Where(guild => entries.Any(entry => entry.GuildId == guild.Id && entry.RetiredAt is null)
+							|| row.BotId is PreviewRemovalBot).Select(guild => new { id = guild.Id, name = guild.Name }).ToArray()
+						: parsed ? memberServers.Where(item => discord.CurrentUser?.Id == botId
+							|| item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot
+							|| byGuild.GetValueOrDefault(item.guild.Id)?.BotIdsByIntegrationId.Values.Contains(botId) is true)
 							.Select(item => new { id = Format(item.guild.Id), name = item.guild.Name }).ToArray()
-						: []
+						: [];
+					var installed = eligible.Where(id => presentIn.Any(server => server.id == id)).ToArray();
+					return new
+					{
+						row.GuildId, row.BotId, row.Purpose, row.Revision, presentIn,
+						botAvatarHash = localPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
+						botName = localPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId),
+						removalGuildIds = !parsed || discord.CurrentUser?.Id == botId ? [] : installed
+							.Where(id => CanManageInstallation(entries, id, user)).ToArray(),
+						editableInstallations = installed.Where(id => CanManageInstallation(entries, id, user)).Select(id =>
+						{
+							var entry = entries.SingleOrDefault(candidate => candidate.GuildId == id);
+							return new { guildId = id, purpose = entry?.Purpose, revision = entry?.Revision };
+						}).ToArray()
+					};
 				})
 			});
 		});
@@ -94,6 +120,8 @@ internal static class ActivityTestBotSelfService
 			var localPreview = designPreview && auth.IsDesignModeActive;
 			if (session is null)
 				return Error(403, "Sign in to Discord in a configured server to use test-bot self-service.");
+			if (input.Action is "request-removal")
+				return await RequestRemovalsAsync(discord, configured, ids, session, input, db, localPreview, token);
 			if (!TryId(input.GuildId, out var guildId) || !configured.Contains(guildId) || !TryId(input.BotId, out var botId))
 				return Error(400, "Choose an available server and enter a valid bot ID.");
 
@@ -134,23 +162,32 @@ internal static class ActivityTestBotSelfService
 
 				if (input.Action == "edit")
 				{
-					var entry = await db.Set<TestBotRegistryEntry>().AsNoTracking()
-						.SingleOrDefaultAsync(row => row.GuildId == server && row.BotId == bot, token);
-					if (entry is null || entry.RetiredAt is not null || !entry.MaintainerIds.Contains(requester, StringComparer.Ordinal))
+					var candidates = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+						.Where(row => row.BotId == bot && ids.Contains(row.GuildId)).ToArrayAsync(token);
+					if (!CanManageInstallation(candidates, server, requester))
 						return Error(403, "Only a current maintainer can edit an active bot.");
-					if (input.ExpectedRevision != entry.Revision)
+					var verifiedInstall = localPreview || candidates.Any(row => row.GuildId == server && CanRequestRemoval(row.MaintainerIds, requester))
+						? false : await TestBotRetirement.ReadPresenceAsync(discord, guildId, botId, token) is true;
+					await using var editTransaction = await db.Database.BeginTransactionAsync(token);
+					await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
+					var entries = await LockBotRegistrationsAsync(db, bot, ids, token);
+					var entry = entries.SingleOrDefault(row => row.GuildId == server);
+					if (!CanManageInstallation(entries, server, requester))
+						return Error(403, "Only a current maintainer can edit an active bot.");
+					if (!localPreview && !CanRequestRemoval(entry?.MaintainerIds, requester) && !verifiedInstall)
+						return Error(409, "Discord couldn’t verify the app is installed in that server.");
+					if (input.ExpectedRevision != entry?.Revision)
 						return Error(409, "This bot changed. Refresh your bots before editing again.");
 
-					await registry.MutateAsync(new(server, bot, entry.MaintainerIds, input.Purpose,
-						entry.LibraryId, entry.Revision, "save"), requester, token);
+					// Cross-server edits never copy or replace maintainer assignments.
+					await registry.MutateAsync(new(server, bot, entry?.MaintainerIds ?? [], input.Purpose,
+						entry?.LibraryId, entry?.Revision, "save"), requester, token);
+					await editTransaction.CommitAsync(token);
 					return Results.Json(new { edited = true });
 				}
 
-				var removing = input.Action is "request-removal";
-				if (input.Action is not ("request" or "request-removal"))
+				if (input.Action is not "request")
 					return Error(400, "Choose whether to claim a bot, request registration, or request removal.");
-				if (removing && discord.CurrentUser?.Id == botId)
-					return Error(400, "The tracker bot cannot be removed through Testing.");
 				var purpose = input.Purpose?.Trim();
 				if (purpose is { Length: > 500 } || purpose?.Any(char.IsControl) == true)
 					return Error(400, "Keep the note to 500 characters, without control characters.");
@@ -162,10 +199,7 @@ internal static class ActivityTestBotSelfService
 				var maintainers = await db.Set<TestBotRegistryEntry>().AsNoTracking()
 					.Where(row => row.GuildId == server && row.BotId == bot && row.RetiredAt == null)
 					.Select(row => row.MaintainerIds).SingleOrDefaultAsync(token);
-				var maintainsBot = CanRequestRemoval(maintainers, requester);
-				if (removing && !maintainsBot)
-					return Error(403, "Only a current maintainer can request removal from that server.");
-				if (!removing && maintainsBot)
+				if (CanRequestRemoval(maintainers, requester))
 					return Error(409, "You already maintain this bot in that server.");
 				if (await requests.AnyAsync(row => row.RequesterId == requester && row.GuildId == server && row.BotId == bot && row.Decision == null, token))
 					return Error(409, "You already have a pending request for that bot in this server.");
@@ -176,7 +210,7 @@ internal static class ActivityTestBotSelfService
 				requests.Add(new()
 				{
 					GuildId = server, BotId = bot, RequesterId = requester, Purpose = purpose, CreatedAt = now,
-					Kind = removing ? TestBotRegistrationRequest.RemovalKind : TestBotRegistrationRequest.RegistrationKind
+					Kind = TestBotRegistrationRequest.RegistrationKind
 				});
 				await db.SaveChangesAsync(token);
 				await transaction.CommitAsync(token);
@@ -213,8 +247,10 @@ internal static class ActivityTestBotSelfService
 			return Results.Json(entries.Select(row => new
 			{
 				row.Id, row.GuildId, row.BotId, row.RequesterId, row.Kind, row.Purpose, row.CreatedAt,
-				botName = !designPreview ? BotName(discord, row.GuildId, row.BotId) : null,
-				requesterName = MemberName(discord, row.GuildId, row.RequesterId),
+				botAvatarHash = designPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
+				botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId),
+				requesterName = MemberName(discord, row.GuildId, row.RequesterId) ?? CachedUser(discord, row.RequesterId)?.Username,
+				requesterAvatarHash = CachedMember(discord, row.GuildId, row.RequesterId)?.AvatarHash ?? CachedUser(discord, row.RequesterId)?.AvatarHash,
 				serverName = TryId(row.GuildId, out var guildId) ? designPreview ? PreviewServerName(guildId, config.DiscordGuild) : discord.Guilds.GetValueOrDefault(guildId)?.Name ?? row.GuildId : row.GuildId
 			}));
 		});
@@ -295,6 +331,89 @@ internal static class ActivityTestBotSelfService
 	internal static bool CanRequestRemoval(string[]? maintainers, string requester)
 		=> maintainers?.Contains(requester, StringComparer.Ordinal) is true;
 
+	private static bool CanManageInstallation(TestBotRegistryEntry[] entries, string guild, string requester, bool reviewing = false)
+	{
+		var target = entries.SingleOrDefault(row => row.GuildId == guild);
+		if (target is { RetiredAt: not null })
+			return reviewing && CanRequestRemoval(target.MaintainerIds, requester);
+		return entries.Any(row => row.RetiredAt is null && CanRequestRemoval(row.MaintainerIds, requester));
+	}
+
+	private static async Task<IResult> RequestRemovalsAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
+		string[] managedGuilds, ActivitySession session, BotSubmission input, TrackerDbContext db, bool localPreview, CancellationToken token)
+	{
+		var requested = input.GuildIds ?? (input.GuildId is { } single ? [single] : []);
+		if (!TryId(input.BotId, out var botId) || requested.Length is 0 or > 10)
+			return Error(400, "Choose one to ten servers and a valid bot.");
+		if (discord.CurrentUser?.Id == botId)
+			return Error(400, "The tracker bot cannot be removed through Testing.");
+		var selected = new HashSet<ulong>();
+		foreach (var target in requested)
+		{
+			if (!TryId(target, out var guildId) || !configured.Contains(guildId))
+				return Error(400, "Choose only available servers.");
+			selected.Add(guildId);
+		}
+
+		var purpose = input.Purpose?.Trim();
+		if (purpose is { Length: > 500 } || purpose?.Any(char.IsControl) == true)
+			return Error(400, "Keep the note to 500 characters, without control characters.");
+
+		var requester = Format(session.UserId);
+		var bot = Format(botId);
+		var servers = selected.Select(Format).ToArray();
+		var entries = db.Set<TestBotRegistryEntry>();
+		var current = await entries.AsNoTracking().Where(row => row.BotId == bot && managedGuilds.Contains(row.GuildId)).ToArrayAsync(token);
+		foreach (var guildId in selected)
+		{
+			var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
+			if (settings is not { TestBotsEnabled: true }
+				|| !CanManageInstallation(current, Format(guildId), requester))
+				return Error(403, "You don’t have permission to request removal from every selected server.");
+			if (!localPreview && (!discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable || !session.GuildIds.Contains(guildId)
+				|| await GetMemberAsync(guild, session.UserId, token) is not { IsBot: false } member || !settings.AllowsTestBots(member.RoleIds)))
+				return Error(403, "You must have Testing access in each selected server.");
+		}
+		if (!localPreview)
+		{
+			var present = await Task.WhenAll(selected.Select(guildId => TestBotRetirement.ReadPresenceAsync(discord, guildId, botId, token)));
+			if (present.Any(result => result is not true))
+				return Error(409, "Discord couldn’t verify the app is installed in every selected server. Refresh and try again.");
+		}
+
+		await using var transaction = await db.Database.BeginTransactionAsync(token);
+		await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({requester}, 1948352171))", token);
+		await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
+		current = await LockBotRegistrationsAsync(db, bot, managedGuilds, token);
+		if (servers.Any(server => !CanManageInstallation(current, server, requester)))
+			return Error(403, "The bot’s maintainers changed. Refresh and try again.");
+
+		var requests = db.Set<TestBotRegistrationRequest>();
+		var now = DateTimeOffset.UtcNow;
+		var pending = requests.Where(row => row.RequesterId == requester && row.Decision == null);
+		if (await pending.AnyAsync(row => row.BotId == bot && servers.Contains(row.GuildId), token))
+			return Error(409, "You already have a pending request for this bot in a selected server.");
+		if ((!localPreview && await requests.AnyAsync(row => row.RequesterId == requester && row.CreatedAt > now - s_requestCooldown, token))
+			|| await pending.CountAsync(token) + servers.Length > 10)
+			return Error(429, "Wait a minute between submissions. You can have up to ten pending requests.");
+
+		requests.AddRange(servers.Select(server => new TestBotRegistrationRequest
+		{
+			GuildId = server, BotId = bot, RequesterId = requester, Purpose = purpose, CreatedAt = now, Kind = TestBotRegistrationRequest.RemovalKind
+		}));
+		await db.SaveChangesAsync(token);
+		await transaction.CommitAsync(token);
+		return Results.Json(new { claimed = false, requested = servers.Length });
+	}
+
+	private static Task<TestBotRegistryEntry[]> LockBotRegistrationsAsync(TrackerDbContext db, string bot, string[] guilds, CancellationToken token)
+		=> db.Set<TestBotRegistryEntry>().FromSql($"""
+			SELECT bot.*, bot.xmin FROM "TestBotRegistry" AS bot
+			WHERE bot."BotId" = {bot} AND bot."GuildId" = ANY({guilds})
+			ORDER BY bot."GuildId"
+			FOR UPDATE
+			""").AsNoTracking().ToArrayAsync(token);
+
 	private static async Task<IResult> ApproveRemovalAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
 		TrackerDbContext db, Guid id, string actor, bool designPreview, bool localPreview, GuildAppIntegrations integrations,
 		ILogger<TestBotRegistryService> logger, CancellationToken token)
@@ -311,14 +430,10 @@ internal static class ActivityTestBotSelfService
 				|| discord.CurrentUser?.Id == botId)
 				return Error(409, "The requested app or server is not eligible for removal.");
 
-			var entries = await db.Set<TestBotRegistryEntry>().FromSql($"""
-				SELECT bot.*, bot.xmin FROM "TestBotRegistry" AS bot
-				WHERE bot."GuildId" = {request.GuildId} AND bot."BotId" = {request.BotId}
-				FOR UPDATE
-				""").AsNoTracking().ToArrayAsync(token);
-			var entry = entries.SingleOrDefault();
-			if (entry is null || !CanRequestRemoval(entry.MaintainerIds, request.RequesterId))
-				return Error(409, "The requester is no longer a maintainer in that server.");
+			var entries = await LockBotRegistrationsAsync(db, request.BotId, configured.Select(Format).ToArray(), token);
+			var entry = entries.SingleOrDefault(row => row.GuildId == request.GuildId);
+			if (!CanManageInstallation(entries, request.GuildId, request.RequesterId, reviewing: true))
+				return Error(409, "The requester no longer has maintainer access to this installation.");
 
 			// Preview approvals exercise the queue without mutating Discord.
 			if (designPreview && !localPreview)
@@ -353,7 +468,7 @@ internal static class ActivityTestBotSelfService
 					}
 
 					if (member is { IsBot: false } || member?.JoinedAt > request.CreatedAt
-						|| (entry.RetiredAt is not null && (member is not null || matches.Length is not 0)))
+						|| (entry?.RetiredAt is not null && (member is not null || matches.Length is not 0)))
 						return Error(409, "This app’s installation changed after the request. Ask the maintainer to submit a new request.");
 
 					if (matches is [var integration])
@@ -453,8 +568,19 @@ internal static class ActivityTestBotSelfService
 		}
 	}
 
+	private static string? PreviewBotName(string botId) => botId switch
+	{
+		PreviewClaimBot => "Preview Bot",
+		PreviewRemovalBot => "Preview Cleanup Bot",
+		_ => null
+	};
+
 	private static string PreviewServerName(ulong id, ulong primary)
 		=> id == primary ? "Primary test server (preview)" : "Playground " + Format(id)[^Math.Min(4, Format(id).Length)..] + " (preview)";
+
+	private static string? BotAvatarHash(DiscordClient discord, string guildId, string botId)
+		=> CachedMember(discord, guildId, botId) is { IsBot: true, AvatarHash: { } memberHash } ? memberHash
+			: CachedUser(discord, botId) is { IsBot: true } user ? user.AvatarHash : null;
 
 	private static string? BotName(DiscordClient discord, string guildId, string botId)
 	{
@@ -469,8 +595,14 @@ internal static class ActivityTestBotSelfService
 	}
 
 	private static string? MemberName(DiscordClient discord, string guildId, string userId)
+		=> CachedMember(discord, guildId, userId)?.DisplayName;
+
+	private static DiscordMember? CachedMember(DiscordClient discord, string guildId, string userId)
 		=> TryId(guildId, out var guild) && TryId(userId, out var user) && discord.Guilds.TryGetValue(guild, out var server)
-			&& server.Members.TryGetValue(user, out var member) ? member.DisplayName : null;
+			? server.Members.GetValueOrDefault(user) : null;
+
+	private static DiscordUser? CachedUser(DiscordClient discord, string userId)
+		=> TryId(userId, out var user) ? discord.UserCache.GetValueOrDefault(user) : null;
 
 	private static bool TryId(string? value, out ulong id)
 		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0;
@@ -480,6 +612,6 @@ internal static class ActivityTestBotSelfService
 	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);
 
 	private sealed record TestingServer(string Id, string Name, int AppSlotLimit, int? FreeAppSlots);
-	private sealed record BotSubmission(string? Action, string? GuildId, string? BotId, string? Purpose, uint? ExpectedRevision);
+	private sealed record BotSubmission(string? Action, string? GuildId, string? BotId, string? Purpose, uint? ExpectedRevision, string[]? GuildIds = null);
 	private sealed record BotReview(string? Decision);
 }
