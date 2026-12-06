@@ -188,6 +188,29 @@ internal static class LibraryCreationHttpSmoke
 
 		Console.WriteLine("Passed: real self-service HTTP can add a second server without changing the existing registration.");
 
+		using var removeAsViewer = await RemoveIntegrationAsync(secondary, bot, "tracker-viewer.invalid");
+		using var unconfiguredRemoval = await RemoveIntegrationAsync("123456789012345680", bot);
+		using var incorrectIntegration = await RemoveIntegrationAsync(secondary, stranger);
+		using var previewRemoval = await RemoveIntegrationAsync(secondary, bot);
+		if (removeAsViewer.StatusCode is not HttpStatusCode.Forbidden || unconfiguredRemoval.StatusCode is not HttpStatusCode.NotFound
+			|| incorrectIntegration.StatusCode is not HttpStatusCode.Conflict || previewRemoval.StatusCode is not HttpStatusCode.OK
+			|| !(await previewRemoval.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("simulated").GetBoolean()
+			|| await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt != null, token))
+			throw new InvalidOperationException("Registry removal must reject viewers, the wrong server or integration, and simulate only in preview.");
+		Console.WriteLine("Passed: registry removal is admin-only and preview leaves Discord and registry data unchanged.");
+
+		async Task<HttpResponseMessage> RemoveIntegrationAsync(string guildId, string integrationId, string? host = null)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/bots/remove-integration")
+			{
+				Content = JsonContent.Create(new { guildId, botId = bot, integrationId })
+			};
+			if (host is not null)
+				request.Headers.Host = host;
+			request.Headers.Add("X-Smoke-User", "987654321098765400");
+			return await client.SendAsync(request, token);
+		}
+
 		using var forbiddenRemoval = await SubmitAsync(stranger, primary, "request-removal");
 		using var malformedRemoval = await SubmitAsync(owner, primary, "request-removal", new string('a', 501));
 		using var requestedRemoval = await SubmitAsync(owner, primary, "request-removal", "Done testing");

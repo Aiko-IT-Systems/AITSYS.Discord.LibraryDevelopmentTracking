@@ -30,6 +30,7 @@ export type RegistrySnapshot = {
 	suggestions?: JoinHint[];
 	recentInstallerHints?: JoinHint[];
 	integrationInstallers?: Record<string, string>;
+	integrationRemovalTargets?: Record<string, string>;
 	importAvailable?: boolean;
 	botGuilds?: Record<string, string[]>;
 };

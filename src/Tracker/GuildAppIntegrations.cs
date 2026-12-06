@@ -70,14 +70,20 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 		var installers = new Dictionary<ulong, DiscordUser>();
 		var ambiguous = new HashSet<ulong>();
 		var botIds = new Dictionary<ulong, ulong>();
+		var applications = new Dictionary<ulong, ulong>();
 		foreach (var integration in integrations)
 		{
 			if (!string.Equals(integration.Type, "discord", StringComparison.Ordinal))
 				continue;
 
 			++count;
-			if (integration.Id is not 0 && TestBotRetirement.ReadIntegrationBotId(integration) is ulong linkedBotId)
-				botIds[integration.Id] = linkedBotId;
+			if (integration.Id is not 0)
+			{
+				if (TestBotRetirement.ReadIntegrationBotId(integration) is ulong linkedBotId)
+					botIds[integration.Id] = linkedBotId;
+				if (integration.Application is { Id: not 0 } app)
+					applications[integration.Id] = app.Id;
+			}
 			// The pinned DisCatSharp release exposes application.bot as extension data. The
 			// application snowflake is not always the bot snowflake. A commands-only app
 			// still occupies a slot, but its installer isn't evidence of a bot install.
@@ -95,11 +101,22 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 		foreach (var botId in ambiguous)
 			installers.Remove(botId);
 
-		return new(count, installers, botIds);
+		return new(count, installers, botIds, applications);
 	}
 
-	internal sealed record Snapshot(int Apps, IReadOnlyDictionary<ulong, DiscordUser> Installers, IReadOnlyDictionary<ulong, ulong> BotIdsByIntegrationId)
+	internal sealed record Snapshot(int Apps, IReadOnlyDictionary<ulong, DiscordUser> Installers,
+		IReadOnlyDictionary<ulong, ulong> BotIdsByIntegrationId, IReadOnlyDictionary<ulong, ulong> ApplicationIdsByIntegrationId)
 	{
+		internal ulong? FindRemovalTarget(ulong botId, ulong trackerBotId)
+		{
+			if (botId is 0 || trackerBotId is 0 || botId == trackerBotId)
+				return null;
+			var matches = this.BotIdsByIntegrationId.Where(pair => pair.Value == botId).Select(pair => pair.Key)
+				.Union(this.ApplicationIdsByIntegrationId.Where(pair => pair.Value == botId).Select(pair => pair.Key)).ToArray();
+			return matches is [var id] && this.BotIdsByIntegrationId.GetValueOrDefault(id) != trackerBotId
+				&& this.ApplicationIdsByIntegrationId.GetValueOrDefault(id) != trackerBotId ? id : null;
+		}
+
 		public int Free => Math.Max(0, SlotLimit - this.Apps);
 	}
 }

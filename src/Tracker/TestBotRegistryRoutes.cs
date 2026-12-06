@@ -21,6 +21,22 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class TestBotRegistryRoutes
 {
+	private sealed record RegistryIntegrationRemoval(string? GuildId, string? BotId, string? IntegrationId);
+
+	private static bool TryRegistryId(string? value, out ulong id)
+		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0
+			&& TestBotJoinDiscovery.FormatId(id) == value;
+
+	internal static DiscordIntegration? MatchRemovableIntegration(IReadOnlyList<DiscordIntegration> listed,
+		ulong botId, ulong integrationId, ulong trackerBotId)
+	{
+		if (botId is 0 || integrationId is 0 || trackerBotId is 0 || botId == trackerBotId)
+			return null;
+		var matches = listed.Where(item => TestBotRetirement.MatchesIntegration(item, botId)).ToArray();
+		return matches is [var match] && match.Id == integrationId
+			&& !TestBotRetirement.MatchesIntegration(match, trackerBotId) ? match : null;
+	}
+
 	internal static IReadOnlySet<ulong> GetRegistryGuilds(DiscordConfig config)
 		=> (config.DiscordGuilds ?? []).Prepend(config.DiscordGuild).Where(id => id is not 0).ToHashSet();
 
@@ -122,7 +138,17 @@ internal static class TestBotRegistryRoutes
 				}
 			}
 			var people = directory.People.Concat(suggestedPeople).Concat(integrationPeople).DistinctBy(person => person.Id).ToArray();
-			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints, integrationInstallers,
+			var integrationRemovalTargets = new Dictionary<string, string>(StringComparer.Ordinal);
+			foreach (var bot in bots)
+			{
+				if (designPreview && auth.IsDesignModeActive && bot.RegistrationGuildId == guildId && bot.RetiredAt is null)
+					integrationRemovalTargets[bot.BotId] = bot.BotId;
+				else if (integration is not null && discord.CurrentUser is { Id: not 0 } self
+					&& TryRegistryId(bot.BotId, out var botId) && botId != self.Id
+					&& integration.FindRemovalTarget(botId, self.Id) is ulong integrationId)
+					integrationRemovalTargets[bot.BotId] = TestBotJoinDiscovery.FormatId(integrationId);
+			}
+			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints, integrationInstallers, integrationRemovalTargets,
 				importAvailable = !designPreview && guildId is not null });
 		});
 
@@ -215,6 +241,79 @@ internal static class TestBotRegistryRoutes
 				logger.LogWarning(ex, "Could not import test bots for guild {GuildId}.", selectedGuildId);
 				return Results.Json(new { message = "Could not complete the import. Refresh the registry before retrying." }, statusCode: StatusCodes.Status502BadGateway);
 			}
+		});
+
+		app.MapPost(ApiV1.Admin + "/bots/remove-integration", async (HttpContext context, ActivityAuthService auth,
+			TrackerDbContext db, GuildAppIntegrations integrations, RegistryIntegrationRemoval request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (!await authorize(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+				return Results.Json(new { message = "Sign into Discord to remove an integration." }, statusCode: StatusCodes.Status401Unauthorized);
+			if (!TryGetAllowedGuild(request.GuildId, guildIds, out var guildId))
+				return Results.NotFound(new { message = "That server is not configured for the bot registry." });
+			if (!TryRegistryId(request.BotId, out var botId) || !TryRegistryId(request.IntegrationId, out var integrationId))
+				return Results.BadRequest(new { message = "Choose a valid bot integration." });
+
+			var configured = guildIds.Select(TestBotJoinDiscovery.FormatId).ToArray();
+			var entries = db.Set<TestBotRegistryEntry>().AsNoTracking()
+				.Where(row => row.BotId == request.BotId && configured.Contains(row.GuildId));
+			if (!await entries.AnyAsync(token))
+				return Results.NotFound(new { message = "This bot is not registered." });
+
+			if (designPreview)
+			{
+				if (!auth.IsDesignModeActive || integrationId != botId
+					|| !await entries.AnyAsync(row => row.GuildId == request.GuildId && row.RetiredAt == null, token))
+					return Results.Conflict(new { message = "That integration is not available in design preview." });
+				return Results.Json(new { simulated = true, retired = false });
+			}
+			if (discord.CurrentUser is not { Id: not 0 } self || !discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
+				return Results.Conflict(new { message = "The selected server is unavailable." });
+			if (botId == self.Id)
+				return Results.BadRequest(new { message = "The tracker bot cannot be removed through Admin." });
+
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+			timeout.CancelAfter(TimeSpan.FromSeconds(8));
+			try
+			{
+				var listed = await guild.GetIntegrationsAsync(timeout.Token);
+				var match = MatchRemovableIntegration(listed, botId, integrationId, self.Id);
+				if (match is null)
+				{
+					integrations.Invalidate(guildId);
+					return Results.Conflict(new { message = "Discord no longer reports that exact bot integration. Refresh the registry before trying again." });
+				}
+				await guild.DeleteIntegrationAsync(match, timeout.Token);
+			}
+			catch (UnauthorizedException)
+			{
+				return Results.Conflict(new { message = "Discord denied integration removal. Check the tracker bot’s permissions." });
+			}
+			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException or Newtonsoft.Json.JsonException
+				|| (ex is OperationCanceledException && !token.IsCancellationRequested))
+			{
+				integrations.Invalidate(guildId);
+				logger.LogWarning(ex, "Discord could not confirm registry removal of integration {IntegrationId} in guild {GuildId}.", integrationId, guildId);
+				return Results.Json(new { message = "Discord couldn’t confirm removal. Refresh the registry to see whether it is still installed." },
+					statusCode: StatusCodes.Status503ServiceUnavailable);
+			}
+
+			integrations.Invalidate(guildId);
+			var actor = TestBotJoinDiscovery.FormatId(session.UserId);
+			logger.LogInformation("Admin {ActorId} removed bot {BotId} via integration {IntegrationId} in guild {GuildId}.", actor, botId, integrationId, guildId);
+			var retired = false;
+			try
+			{
+				retired = await TestBotRetirement.ReconcileAsync(discord, db, guildIds, botId, actor, token);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				logger.LogWarning(ex, "Integration was removed from guild {GuildId}, but bot {BotId} retirement reconciliation failed.", guildId, botId);
+			}
+
+			return Results.Json(new { simulated = false, retired });
 		});
 
 		app.MapPost(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth,

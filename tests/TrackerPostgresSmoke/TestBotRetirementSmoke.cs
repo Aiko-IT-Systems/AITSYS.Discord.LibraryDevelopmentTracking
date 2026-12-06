@@ -22,6 +22,18 @@ internal static class TestBotRetirementSmoke
 			]
 			""";
 		var items = DiscordJson.DeserializeIEnumerableObject<List<DiscordIntegration>>(payload, null);
+		var integrationSnapshot = GuildAppIntegrations.Summarize(items);
+		Expect(integrationSnapshot.FindRemovalTarget(102, 999) == 100
+			&& integrationSnapshot.FindRemovalTarget(111, 999) == 110 && integrationSnapshot.FindRemovalTarget(131, 999) is null
+			&& integrationSnapshot.FindRemovalTarget(101, 102) is null,
+			"registry exposes only matching Discord integrations and protects the tracker");
+		Expect(TestBotRegistryRoutes.MatchRemovableIntegration(items, 102, 100, 999)?.Id == 100
+			&& TestBotRegistryRoutes.MatchRemovableIntegration(items, 111, 110, 999)?.Id == 110
+			&& TestBotRegistryRoutes.MatchRemovableIntegration(items, 102, 110, 999) is null
+			&& TestBotRegistryRoutes.MatchRemovableIntegration(items, 101, 100, 102) is null
+			&& TestBotRegistryRoutes.MatchRemovableIntegration(items, 131, 130, 999) is null
+			&& TestBotRegistryRoutes.MatchRemovableIntegration([items[0], items[0]], 102, 100, 999) is null,
+			"direct removal requires an exact, unambiguous integration and never targets the tracker");
 		Expect(TestBotRetirement.IsUnknownMember("""{"code":10007}""")
 			&& !TestBotRetirement.IsUnknownMember("""{"code":10004}""")
 			&& !TestBotRetirement.IsUnknownMember("Not Found"), "only an explicit Unknown Member proves member absence");

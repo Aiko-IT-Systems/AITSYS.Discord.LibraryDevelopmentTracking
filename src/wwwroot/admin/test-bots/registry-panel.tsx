@@ -56,6 +56,8 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 	const registryId = useId();
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+	const [removal, setRemoval] = useState<{ guildId: string; guildName: string; botId: string; botName: string; integrationId: string } | null>(null);
+	const [removalError, setRemovalError] = useState("");
 	const [directory, setDirectory] = useState<MemberDirectory | null>(null);
 	const [manualIds, setManualIds] = useState(false);
 	const [manualMaintainers, setManualMaintainers] = useState("");
@@ -127,6 +129,32 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 			activeRequest.current = false;
 			setBusy(false);
 		}
+	}
+
+	async function removeIntegration() {
+		if (!removal || removal.guildId !== guildId || readOnly || activeRequest.current) return;
+		activeRequest.current = true;
+		setBusy(true);
+		setRemovalError("");
+		let refreshGuild = "";
+		try {
+			const { guildId: selected, botId, integrationId, guildName: server } = removal;
+			const result = await fetchActivityJson<{ simulated: boolean; retired: boolean }>(endpoint + "/remove-integration", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ guildId: selected, botId, integrationId }),
+			});
+			setRemoval(null);
+			refreshGuild = selected;
+			onSuccess?.(result.simulated ? "Removal previewed. No Discord changes were made."
+				: result.retired ? `Bot removed from ${server} and retired.` : `Bot removed from ${server}.`);
+		} catch (cause) {
+			setRemovalError(describeActivityError(cause));
+		} finally {
+			activeRequest.current = false;
+			setBusy(false);
+		}
+		if (refreshGuild) await load(refreshGuild);
 	}
 
 	async function previewImport() {
@@ -304,7 +332,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 				{snapshot && snapshot.guilds.length > 0 && (
 					<>
 						<div className="admin-list-tools test-bot-toolbar">
-							<Select<string> label="Registry server" value={guildId} disabled={busy || !!draft || !!confirmation}
+							<Select<string> label="Registry server" value={guildId} disabled={busy || !!draft || !!confirmation || !!removal}
 								options={snapshot.guilds.map((guild) => ({ label: guild.name, value: guild.id }))}
 								onChange={(value) => { setQuery(""); setExpandedBot(null); void load(value); }} />
 							<div className="admin-feature-search">
@@ -418,17 +446,15 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 													<dd className="test-bot-purpose">{bot.purpose}</dd>
 												</div>}
 											</dl>
-											{registeredElsewhere ? (
-												<div className="test-bot-actions">
+											<div className="test-bot-actions">
+												{registeredElsewhere ? (
 													<Button text="Open registration server" variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
 														onClick={() => {
 															setQuery(bot.botId);
 															setExpandedBot({ guildId: registrationGuildId, botId: bot.botId });
 															void load(registrationGuildId);
 														}} />
-												</div>
-											) : (
-												<div className="test-bot-actions">
+												) : (<>
 													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit bot" icon={PencilIcon}
 														variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
 													<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation}
@@ -436,13 +462,34 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 															setDialogError("");
 															setConfirmation({ draft: toDraft(bot), action: bot.retiredAt ? "restore" : "retire" });
 														}} />
-												</div>
-											)}
+												</>)}
+												{snapshot?.integrationRemovalTargets?.[bot.botId] && <Button text="Remove integration" variant="critical-primary" size="sm"
+													disabled={readOnly || busy || !!draft || !!confirmation || !!removal || !!importPreview} onClick={() => {
+														const integrationId = snapshot?.integrationRemovalTargets?.[bot.botId];
+														if (!guildId || !integrationId) return;
+														setRemovalError("");
+														setRemoval({ guildId, guildName, botId: bot.botId, botName: name, integrationId });
+													}} />}
+											</div>
 										</div>
 									</Card>
 								);
 							})}
 						</div>
+						<Modal open={removal !== null} onClose={() => { if (!activeRequest.current) setRemoval(null); }} dismissable={!busy} size="md">
+							<ModalHeader title="Remove bot integration?" subtitle={removal?.guildName} />
+							<ModalBody>
+								{removal && <div className="form-stack">
+									<Text variant="text-sm/normal">Remove {removal.botName} from {removal.guildName} and delete its associated webhooks? Other servers won’t be affected.</Text>
+									{removalError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{removalError}</Text>}
+								</div>}
+							</ModalBody>
+							<ModalActionBar actions={[
+								{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setRemoval(null) },
+								{ text: "Remove integration", variant: "critical-primary", disabled: readOnly || busy || removal?.guildId !== guildId,
+									loading: busy, onClick: () => void removeIntegration() },
+							]} />
+						</Modal>
 						<Modal open={importPreview !== null} onClose={() => { if (!activeRequest.current) setImportPreview(null); }} dismissable={!busy} size="md">
 							<ModalHeader title="Import bots from server" subtitle={guildName} />
 							<ModalBody>
