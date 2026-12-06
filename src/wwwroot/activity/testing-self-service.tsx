@@ -5,6 +5,7 @@ import {
 	Card,
 	ChevronDownIcon,
 	ChevronUpIcon,
+	Heading,
 	InlineNotice,
 	Modal,
 	ModalActionBar,
@@ -46,7 +47,7 @@ function AppSlotNotice({ server }: { server: TestingServer }) {
 		return <Text variant="text-sm/normal" color="text-secondary">App slot count unavailable.</Text>;
 	if (free === 0)
 		return <InlineNotice type="critical">
-			<strong>No app slots free.</strong> Staff may not be able to install another app.
+			<strong>No app slots free.</strong> Another app may not fit.
 		</InlineNotice>;
 	if (free <= 5)
 		return <InlineNotice type="warning">
@@ -71,6 +72,13 @@ function RegistrationServerPicker({ guilds, value, disabled, onChange }: {
 			options={guilds.map((entry) => ({ value: entry.id, label: entry.name }))} disabled={disabled} />
 		<div className="testing-app-slot-status" role="status">{selected && <AppSlotNotice server={selected} />}</div>
 	</div>;
+}
+
+function TestingHeader() {
+	return <header className="admin-page-header">
+		<Heading level={1}>Testing</Heading>
+		<Text variant="text-md/normal" color="text-subtle" tag="p">Register bots and manage where you test them.</Text>
+	</header>;
 }
 
 export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchActivityJson, onError, initialGuildId }: {
@@ -122,7 +130,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		setNotice("");
 		try {
 			await fetchActivityJson(testingSelfServiceEndpoint, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
-			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for staff review.");
+			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for review.");
 			if (fromBotCard) setAddingServer(null);
 			else if (action === "request") {
 				setBotId("");
@@ -146,7 +154,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				action: "request-removal", botId: removing.bot.botId, guildIds: removing.guildIds, purpose: removing.note,
 			}));
 			setRemoving(null);
-			setNotice(requested === 1 ? "Removal request submitted for staff review." : `${requested} removal requests submitted for staff review.`);
+			setNotice(requested === 1 ? "Removal request submitted for review." : `${requested} removal requests submitted for review.`);
 			await refresh();
 		} catch (cause) {
 			onError(cause, "Couldn’t send your removal request");
@@ -176,24 +184,25 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	if (!snapshot?.guilds.length)
 		return (
 			<TabBar.Panel id="test-bots" aria-label="Testing">
-				<Card padding={16}>
-					<div className="form-stack">
-						<Text variant="heading-lg/semibold" tag="h1">Testing</Text>
-						<Text variant="text-sm/normal">
-							{loadFailed ? "Couldn’t load your Testing access." : snapshot ? "You don’t have access to Testing in any configured server. Admin registrations are under Admin." : "Checking your Testing access…"}
-						</Text>
-						{(loadFailed || snapshot) && <div><Button text="Retry" variant="secondary"
-							onClick={() => void refresh().catch((cause) => onError(cause, "Couldn’t load Testing access"))} /></div>}
-					</div>
-				</Card>
+				<div className="form-stack">
+					<TestingHeader />
+					<Card padding={16}>
+						<div className="form-stack">
+							<Text variant="text-sm/normal">
+								{loadFailed ? "Couldn’t load your Testing access." : snapshot ? "You don’t have access to Testing in any configured server. Admin registrations are under Admin." : "Checking your Testing access…"}
+							</Text>
+							{(loadFailed || snapshot) && <div><Button text="Retry" variant="secondary"
+								onClick={() => void refresh().catch((cause) => onError(cause, "Couldn’t load Testing access"))} /></div>}
+						</div>
+					</Card>
+				</div>
 			</TabBar.Panel>
 		);
 
 	return (
 		<TabBar.Panel id="test-bots" aria-label="Testing">
 			<div className="form-stack">
-				<Text variant="heading-lg/semibold" tag="h1">Testing</Text>
-				<Text variant="text-sm/normal" color="text-secondary">Claim a bot Discord recorded you adding, or send staff a registration request.</Text>
+				<TestingHeader />
 				{notice && <Text variant="text-sm/normal" role="status">{notice}</Text>}
 				{snapshot.claims.length > 0 && <Card padding={16}>
 					<div className="form-stack">
@@ -323,7 +332,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 							{selectedRemovals.length !== removing.guildIds.length &&
 								<Text variant="text-sm/normal" role="status">A selected server is no longer available. Review your selection before sending.</Text>}
 						</div>
-						<Text variant="text-sm/normal" color="text-secondary">Staff review each server separately. Unselected servers won’t be affected.</Text>
+						<Text variant="text-sm/normal" color="text-secondary">Each server is reviewed separately. Unselected servers won’t be affected.</Text>
 						<TextInput label="Reason for removal (optional)" value={removing.note} maxLength={500}
 							disabled={busy} onChange={(note) => setRemoving({ ...removing, note })} />
 					</div>}
