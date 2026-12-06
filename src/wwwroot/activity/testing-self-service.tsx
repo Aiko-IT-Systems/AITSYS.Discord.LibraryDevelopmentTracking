@@ -314,7 +314,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 						{registrationError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{registrationError}</Text>}
 					</form>
 				</ModalBody>
-				<ModalFooter>
+				<ModalFooter className="testing-registration-actions">
 					<Button text="Cancel" variant="secondary" disabled={busy} onClick={() => setRegistrationOpen(false)} />
 					<Button type="submit" form={registrationFormId} text="Send request" variant="primary"
 						loading={busy} disabled={busy || !selectedGuild || !validId(botId.trim())} />

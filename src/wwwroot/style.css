@@ -2073,6 +2073,15 @@ button {
 	line-height: 16px;
 }
 
+.mana-modal-footer.testing-registration-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	align-items: center;
+	gap: var(--space-8, 8px);
+	padding-bottom: var(--mana-modal-padding, 16px);
+}
+
 .testing-app-slot-status:not(:empty) {
 	margin-block-start: 8px;
 }
