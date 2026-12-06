@@ -8,6 +8,7 @@ import type { PresenceEditor } from "./edit-presence";
 import { DiscordAnnouncementIcon, GitHubIcon, InviteIcon, LalaCatShrugIcon, LalaCatSmugIcon, PrivateFeatureIcon,
 	PublicFeatureIcon, ShareImageIcon } from "../icons";
 import { DashboardSkeleton } from "./dashboard-skeleton";
+import { TrackerDescription } from "./tracker-description";
 import { LibrariesTable } from "./libraries-table";
 import type { Library, TrackerDetails } from "./model";
 import { statuses, statusColors, StatusChart } from "./status-chart";
@@ -97,29 +98,18 @@ export function TrackerDashboard({
 					>
 					<header className="page-header">
 						<div className="page-title">
-							<div>
-								<Heading level={1}>
-									{currentTracker.title}
-								</Heading>
-								{trackerDisabled && <Chip text="Disabled" variant="grayDark" />}
-								<Text
-									variant="text-md/normal"
-									color="text-subtle"
-									tag="p"
-									className="tracker-description"
-								>
-									{currentTracker.description ||
-										"No description is available."}
-								</Text>
+							<div className="sync-state">
+								<i aria-hidden="true" />
+								{currentTracker.lastEditedAt
+									? <time dateTime={currentTracker.lastEditedAt}>
+										Updated {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentTracker.lastEditedAt))}
+									</time>
+									: "Loaded from database"}
 							</div>
+							<Heading level={1}>{currentTracker.title}</Heading>
+							{trackerDisabled && <Chip text="Disabled" variant="grayDark" />}
 						</div>
 						<div className="page-actions">
-							<span className="sync-state">
-								<i />
-								{currentTracker.lastEditedAt
-									? `Updated ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(currentTracker.lastEditedAt))}`
-									: "Loaded from database"}
-							</span>
 							<ButtonGroup size="md">
 								<ActionTooltipButton
 									aria-label="Open Gremlin documentation commit"
@@ -192,6 +182,12 @@ export function TrackerDashboard({
 							</ButtonGroup>
 						</div>
 					</header>
+					<div className="tracker-detail-description">
+						<TrackerDescription
+							value={currentTracker.description || "No description is available."}
+							onLinkError={(error) => showError(error, "Could not open link")}
+						/>
+					</div>
 					{currentTracker.media.length > 0 && (
 						<details className="tracker-media-details">
 							<summary className="tracker-media-summary">

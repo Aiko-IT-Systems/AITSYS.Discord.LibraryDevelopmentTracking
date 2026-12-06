@@ -2,7 +2,6 @@ import type { FeatureAdminController } from "./use-feature-admin";
 import { useState, useRef } from "react";
 import {
 	TextInput,
-	TextArea,
 	DatePicker,
 	Text,
 	Button,
@@ -21,6 +20,8 @@ import {
 } from "@discord/mana";
 import { parseDateOnly, formatDateOnly } from "../tracker/field-values";
 import { PublicFeatureIcon, PrivateFeatureIcon, RefreshIcon, EditIcon } from "../icons";
+
+import { TrackerDescriptionEditor } from "./tracker-description-editor";
 
 type TrackerAdminPanelProps = {
 	controller: FeatureAdminController;
@@ -121,12 +122,11 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 					value={featureEditTitle}
 					onChange={setFeatureEditTitle}
 				/>
-				<TextArea
-					label="Description"
-					rows={3}
-					maxLength={5000}
+				<TrackerDescriptionEditor
+					key={featureEditId ?? "new"}
 					value={featureEditDescription}
 					onChange={setFeatureEditDescription}
+					disabled={featureEditBusy || readOnly}
 				/>
 				<DatePicker
 					label="Discord release date (optional)"
