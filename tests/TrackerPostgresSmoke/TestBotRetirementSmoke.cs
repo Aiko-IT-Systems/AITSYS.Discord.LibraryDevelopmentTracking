@@ -1,0 +1,81 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+using DisCatSharp.Entities;
+using DisCatSharp.Net.Serialization;
+
+using Microsoft.EntityFrameworkCore;
+
+internal static class TestBotRetirementSmoke
+{
+	internal static void VerifyPresence()
+	{
+		const string payload = """
+			[
+				{"id":"100","type":"discord","application":{"id":"101","bot":{"id":"102","bot":true}},"scopes":["bot"]},
+				{"id":"110","type":"discord","application":{"id":"111"},"scopes":["applications.commands"]},
+				{"id":"120","type":"discord","application":{"id":"121"},"scopes":["bot"]},
+				{"id":"130","type":"twitch","application":{"id":"131"}}
+			]
+			""";
+		var items = DiscordJson.DeserializeIEnumerableObject<List<DiscordIntegration>>(payload, null);
+		Expect(TestBotRetirement.IsUnknownMember("""{"code":10007}""")
+			&& !TestBotRetirement.IsUnknownMember("""{"code":10004}""")
+			&& !TestBotRetirement.IsUnknownMember("Not Found"), "only an explicit Unknown Member proves member absence");
+		Expect(TestBotRetirement.ReadIntegrationPresence(items, 102) is true
+			&& TestBotRetirement.ReadIntegrationPresence(items, 111) is true,
+			"legacy distinct bot IDs and commands-only Discord app IDs count as presence");
+		Expect(TestBotRetirement.ReadIntegrationPresence([items[0], items[1], items[3]], 131) is false,
+			"unrelated third-party integrations don't count as bot presence");
+		Expect(TestBotRetirement.ReadIntegrationPresence(items, 999) is null
+			&& TestBotRetirement.ReadIntegrationPresence([.. Enumerable.Repeat(items[1], 50)], 999) is null,
+			"an ambiguous legacy bot ID or capped list cannot prove absence");
+	}
+
+	internal static async Task VerifyAsync(TrackerDbContext database, CancellationToken token)
+	{
+		const ulong botId = 987655;
+		const string bot = "987655";
+		const string actor = "998113";
+		HashSet<ulong> guilds = [987651, 987652];
+		database.AddRange(new[] { "987651", "987652", "987653" }.Select(guildId => new TestBotRegistryEntry
+		{
+			GuildId = guildId,
+			BotId = bot,
+			MaintainerIds = ["987657"],
+			Purpose = "Preserve me",
+			UpdatedAt = DateTimeOffset.UtcNow
+		}));
+		await database.SaveChangesAsync(token);
+
+		foreach (bool? secondGuild in new bool?[] { true, null })
+		{
+			Expect(!await TestBotRetirement.ReconcileAsync(database, guilds, botId, actor,
+				(guild, _) => Task.FromResult(guild is 987651 ? false : secondGuild), token),
+				"presence or unknown in the second guild prevents retirement");
+			Expect(await database.Set<TestBotRegistryEntry>().CountAsync(row => row.BotId == bot && row.RetiredAt == null, token) is 3,
+				"no registrations retire while presence is possible");
+		}
+
+		Expect(await TestBotRetirement.ReconcileAsync(database, guilds, botId, actor,
+			(_, _) => Task.FromResult<bool?>(false), token), "absence in both configured guilds retires their registrations");
+		Expect(await TestBotRetirement.ReconcileAsync(database, guilds, botId, actor,
+			(_, _) => Task.FromResult<bool?>(false), token), "duplicate removal events are idempotent");
+		var rows = await database.Set<TestBotRegistryEntry>().AsNoTracking().Where(row => row.BotId == bot).ToListAsync(token);
+		Expect(rows.Count(row => row.RetiredAt is not null) is 2 && rows.Single(row => row.GuildId == "987653").RetiredAt is null
+			&& rows.All(row => row.MaintainerIds.SequenceEqual(["987657"]) && row.Purpose == "Preserve me"),
+			"retirement is limited to configured guilds and preserves registry metadata");
+		Expect(await database.Set<TestBotRegistryAuditEntry>().CountAsync(row => row.BotId == bot
+			&& row.Action == "auto-retire" && row.ActorId == actor, token) is 2, "record one audit entry for each retired row");
+		Console.WriteLine("Passed: last-install retirement, uncertain presence, configured guild boundaries, and retained metadata.");
+	}
+
+	private static void Expect(bool condition, string message)
+	{
+		if (!condition)
+			throw new InvalidOperationException(message);
+	}
+}

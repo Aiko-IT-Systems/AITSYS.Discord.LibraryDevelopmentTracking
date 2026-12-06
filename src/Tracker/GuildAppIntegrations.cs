@@ -21,6 +21,13 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 	internal const int SlotLimit = 50;
 	private readonly ConcurrentDictionary<ulong, SemaphoreSlim> _refreshLocks = new();
 
+	internal ulong? ReadCachedBotId(ulong guildId, ulong integrationId)
+		=> cache.TryGetValue(("guild-app-integrations", guildId), out Snapshot? snapshot)
+			? snapshot?.BotIdsByIntegrationId.GetValueOrDefault(integrationId) : null;
+
+	internal void Invalidate(ulong guildId)
+		=> cache.Remove(("guild-app-integrations", guildId));
+
 	internal Task<Snapshot?> ReadAsync(DiscordGuild guild, CancellationToken token)
 		=> this.ReadAsync(guild.Id, guild.GetIntegrationsAsync, token);
 
@@ -62,12 +69,15 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 		var count = 0;
 		var installers = new Dictionary<ulong, DiscordUser>();
 		var ambiguous = new HashSet<ulong>();
+		var botIds = new Dictionary<ulong, ulong>();
 		foreach (var integration in integrations)
 		{
 			if (!string.Equals(integration.Type, "discord", StringComparison.Ordinal))
 				continue;
 
 			++count;
+			if (integration.Id is not 0 && TestBotRetirement.ReadIntegrationBotId(integration) is ulong linkedBotId)
+				botIds[integration.Id] = linkedBotId;
 			// The pinned DisCatSharp release exposes application.bot as extension data. The
 			// application snowflake is not always the bot snowflake. A commands-only app
 			// still occupies a slot, but its installer isn't evidence of a bot install.
@@ -85,10 +95,10 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 		foreach (var botId in ambiguous)
 			installers.Remove(botId);
 
-		return new(count, installers);
+		return new(count, installers, botIds);
 	}
 
-	internal sealed record Snapshot(int Apps, IReadOnlyDictionary<ulong, DiscordUser> Installers)
+	internal sealed record Snapshot(int Apps, IReadOnlyDictionary<ulong, DiscordUser> Installers, IReadOnlyDictionary<ulong, ulong> BotIdsByIntegrationId)
 	{
 		public int Free => Math.Max(0, SlotLimit - this.Apps);
 	}

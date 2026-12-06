@@ -105,6 +105,11 @@ public sealed partial class DiscordBot
 			this.DiscordClient.GuildAvailable += (client, args) => TestBotRegistryRoutes.RecordCachedBotsAsync(args.Guild, TrackerScopeFactory,
 				config.DiscordConfig, client.Logger, Shutdown.Token);
 			var registryGuilds = TestBotRegistryRoutes.GetRegistryGuilds(config.DiscordConfig);
+			this.DiscordClient.GuildIntegrationDeleted += (client, args) => TestBotRetirement.OnRemovalAsync(client, TrackerScopeFactory,
+				registryGuilds, args.Guild.Id, args.ApplicationId, Shutdown.Token, args.IntegrationId);
+			this.DiscordClient.GuildMemberRemoved += (client, args) => args.Member.IsBot
+				? TestBotRetirement.OnRemovalAsync(client, TrackerScopeFactory, registryGuilds, args.Guild.Id, args.Member.Id, Shutdown.Token)
+				: Task.CompletedTask;
 			this.DiscordClient.MessageCreated += (client, args) => TestBotJoinInteractions.OnJoinAsync(args.Guild, args.Message,
 				registryGuilds, TrackerScopeFactory, client.Logger, Shutdown.Token);
 			this.DiscordClient.ComponentInteractionCreated += (client, args) => TestBotJoinInteractions.OnInteractionAsync(args.Interaction,

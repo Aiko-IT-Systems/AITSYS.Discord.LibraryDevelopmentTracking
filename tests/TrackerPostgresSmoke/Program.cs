@@ -42,6 +42,7 @@ Console.WriteLine("Passed: Discord Markdown plain text and fenced code preservat
 
 using var integrationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await GuildAppIntegrationsSmoke.VerifyAsync(integrationTimeout.Token);
+TestBotRetirementSmoke.VerifyPresence();
 if (args is ["--guild-integrations"])
 	return;
 
@@ -92,6 +93,7 @@ try
 		""").SingleAsync(cancellationToken), "the legacy bot label column is removed");
 	Console.WriteLine("Passed: legacy registration upgrades without losing its retained metadata.");
 	await BotJoinDiscoverySmoke.VerifyAsync(setup, options, cancellationToken);
+	await TestBotRetirementSmoke.VerifyAsync(setup, cancellationToken);
 	await VerifyTestBotSelfServiceQueriesAsync(setup, cancellationToken);
 	await VerifyGuildRoleSettingsAsync(setup, options, cancellationToken);
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
