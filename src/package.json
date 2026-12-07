@@ -23,8 +23,8 @@
 	"scripts": {
 		"db:preview:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/restore-preview-db.ps1",
 		"dev:preview": "node ./scripts/dev-preview.mjs",
-		"build": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --asset-names=assets/[name]-[hash] --sourcemap --sources-content=false --minify --outfile=wwwroot/app.js && npm run build:public-site",
-		"build:dev": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --asset-names=assets/[name]-[hash] --sourcemap --sources-content=false --outfile=wwwroot/app.js",
+		"build": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --loader:.png=dataurl --asset-names=assets/[name]-[hash] --sourcemap --sources-content=false --minify --outfile=wwwroot/app.js && npm run build:public-site",
+		"build:dev": "esbuild wwwroot/main.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=automatic --loader:.woff2=file --loader:.png=dataurl --asset-names=assets/[name]-[hash] --sourcemap --sources-content=false --outfile=wwwroot/app.js",
 		"build:public-site": "esbuild wwwroot/public/site.ts --bundle --format=iife --platform=browser --target=es2022 --sourcemap --sources-content=false --minify --outfile=wwwroot/public/site.js",
 		"check": "tsc --noEmit"
 	}
