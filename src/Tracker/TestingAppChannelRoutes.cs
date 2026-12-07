@@ -87,7 +87,7 @@ internal static partial class TestingAppChannelRoutes
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			var query = q?.Trim().TrimStart('@') ?? "";
-			if (query.Length is < 2 or > 40 || query.Any(char.IsControl))
+			if (query.Length is 0 or > 40 || query.Any(char.IsControl))
 				return Results.Json(Array.Empty<GuestChoice>());
 			if (designPreview)
 			{

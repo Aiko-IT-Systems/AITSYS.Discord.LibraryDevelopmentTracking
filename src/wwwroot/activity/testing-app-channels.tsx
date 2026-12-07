@@ -54,7 +54,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 		const query = guestQuery.trim();
 		setGuestMatches([]);
 		setGuestError("");
-		if (query.length < 2) return;
+		if (!query.replace(/^@+/, "")) return;
 		const controller = new AbortController();
 		const timer = window.setTimeout(() => {
 			void fetchActivityJson<RegistryMember[]>(endpoint + "/members?q=" + encodeURIComponent(query), { signal: controller.signal })
