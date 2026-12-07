@@ -33,7 +33,7 @@ import {
 	ModalBody,
 	ModalActionBar,
 	TextInput,
-	TagGroup,
+	Combobox,
 	Checkbox,
 	ChevronSmallDownIcon,
 	PencilIcon,
@@ -55,6 +55,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 	const [showRetired, setShowRetired] = useState(false);
 	const [expandedBot, setExpandedBot] = useState<{ guildId: string; botId: string } | null>(null);
 	const registryId = useId();
+	const maintainerLabelId = useId();
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 	const [removal, setRemoval] = useState<{ guildId: string; guildName: string; botId: string; botName: string; integrationId: string } | null>(null);
@@ -284,12 +285,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 	};
 	const avatar = (id: string, fallback: string) => <ViewerAvatar key={id}
 		viewer={profiles.get(id) ?? { id, username: fallback }} className="test-bot-avatar" onError={onError} />;
-	const maintainerTag = (id: string) => {
-		const hash = profiles.get(id)?.avatarHash;
-		return { id, label: personLabel(id), accessibilityHint: "Delete to remove", icon: hash ? {
-			type: "avatar" as const, src: "https://cdn.discordapp.com/avatars/" + encodeURIComponent(id) + "/" + encodeURIComponent(hash) + ".webp?size=32",
-		} : undefined };
-	};
+
 	const renderMaintainers = (ids: string[], showLabel = true) => (
 		<div className="test-bot-maintainers">
 			{showLabel && <Text variant="text-sm/normal" tag="span">{ids.length ? "Maintainers:" : "Maintainers: None assigned"}</Text>}
@@ -600,20 +596,25 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 													setDraft({ ...draft, maintainers: parseIds(value) });
 												}} />
 										) : (
-											<div className="test-bot-picker">
-												<Text variant="text-sm/medium" tag="span">Maintainers (optional)</Text>
-												{draft.maintainers.length > 0 && <TagGroup label="Selected maintainers" layout="inline" className="test-bot-tags"
-													items={draft.maintainers.map(maintainerTag)} onRemove={(ids) => {
-														const maintainers = draft.maintainers.filter((id) => !ids.includes(id));
-														setDraft({ ...draft, maintainers });
-														setManualMaintainers(maintainers.join(", "));
-													}} />}
-												<MemberPicker label="Add maintainer" members={humanCandidates} excluded={draft.maintainers}
-													disabled={draft.maintainers.length >= 10} onChange={(id) => {
-														const maintainers = [...new Set([...draft.maintainers, id])];
-														setDraft({ ...draft, maintainers });
-														setManualMaintainers(maintainers.join(", "));
+											<div className="test-bot-picker test-bot-maintainer-field" onKeyDown={(event) => {
+												// Mana handles Escape for the listbox; don't also dismiss the editor.
+												if (event.key === "Escape" && event.defaultPrevented) event.stopPropagation();
+											}}>
+												<Text id={maintainerLabelId} variant="text-sm/medium" tag="span">Maintainers (optional)</Text>
+												<Combobox className="test-bot-maintainer-combobox" multiple aria-labelledby={maintainerLabelId}
+													placeholder="Search by name or username" value={draft.maintainers}
+													options={[...new Set([...draft.maintainers, ...humanCandidates.map((person) => person.id)])].map((id) => {
+														const person = profiles.get(id);
+														const name = personLabel(id);
+														return { value: id, label: person && name !== person.username ? name + " (@" + person.username + ")" : name,
+															disabled: draft.maintainers.length >= 10 && !draft.maintainers.includes(id) };
+													})}
+													onChange={(value) => {
+														if (!Array.isArray(value) || value.length > 10) return;
+														setDraft({ ...draft, maintainers: value });
+														setManualMaintainers(value.join(", "));
 													}} />
+												{draft.maintainers.length >= 10 && <Text variant="text-xs/normal" color="text-secondary">10 maintainers selected</Text>}
 											</div>
 										)}
 										{!directory && <Text variant="text-sm/normal" color="text-subtle" role="status">Loading member suggestions…</Text>}

@@ -1,12 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, Card, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, TagGroup, Text, TextInput, TrashIcon } from "@discord/mana";
+import { Button, Card, Combobox, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, Text, TextInput, TrashIcon } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { ViewerAvatar } from "./viewer-avatar";
 import { openActivityLink } from "./discord-actions";
 import { describeActivityError } from "./http";
 import type { ActivityJsonFetcher } from "./request-types";
 import { memberName, type RegistryMember } from "../admin/test-bots/model";
-import { MemberPicker } from "../admin/test-bots/pickers";
 
 type Server = { id: string; name: string; allowAppChannelCreation?: boolean };
 type Bot = { id: string; name: string; avatarHash?: string | null };
@@ -257,25 +256,37 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 					</div> : <ChannelField label="Visibility">
 						<Select<string> label="Visibility" fullWidth disabled={busy} value={draft.private ? "private" : "public"}
 							options={[{ value: "private", label: "Private" }, { value: "public", label: "Public in this server" }]}
-							onChange={(value) => setDraft({ ...draft, private: value === "private" })} />
+							onChange={(value) => { setGuestQuery(""); setDraft({ ...draft, private: value === "private" }); }} />
 						{!draft.private && <Text tag="p" variant="text-sm/normal" color="text-subtle">Uses the server’s normal channel permissions.</Text>}
 					</ChannelField>}
 					{draft.private && <ChannelField label="Allowed members (optional)">
-						{draft.guests.length > 0 && <TagGroup label="Allowed members" layout="inline" className="test-bot-tags"
-							items={draft.guests.map((id) => {
-								const member = guestPeople[id];
-								const hash = member?.avatarHash;
-								return { id, label: member ? memberName(member) : "Discord user " + id, accessibilityHint: "Delete to remove",
-									icon: hash ? { type: "avatar" as const, src: "https://cdn.discordapp.com/avatars/" + encodeURIComponent(id) + "/" + encodeURIComponent(hash) + ".webp?size=32" } : undefined };
-							})}
-							onRemove={busy ? undefined : (ids) => setDraft({ ...draft, guests: draft.guests.filter((id) => !ids.includes(id)) })} />}
-						<MemberPicker label="Add allowed member" members={guestMatches} excluded={draft.guests}
-							disabled={busy || draft.guests.length >= 20} disabledPlaceholder={busy ? "Saving…" : "20 members selected"}
-							onSearch={setGuestQuery} onChange={(id) => {
-								const member = guestMatches.find((person) => person.id === id);
-								if (member) setGuestPeople((previous) => ({ ...previous, [id]: member }));
-								setDraft({ ...draft, guests: [...new Set([...draft.guests, id])] });
-							}} />
+						<div className="test-bot-picker test-bot-maintainer-field"
+							onInput={(event) => { if (event.target instanceof HTMLInputElement) setGuestQuery(event.target.value); }}
+							onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setGuestQuery(""); }}
+							onKeyDown={(event) => {
+								if (event.key === "Escape" && event.defaultPrevented) {
+									event.stopPropagation();
+									setGuestQuery("");
+								}
+							}}>
+							<Combobox className="test-bot-maintainer-combobox" multiple aria-label="Allowed members (optional)"
+								placeholder="Search by name, username or ID" disabled={busy} value={draft.guests}
+								options={[...new Set([...draft.guests, ...guestMatches.map((person) => person.id)])].map((id) => {
+									const member = guestPeople[id] ?? guestMatches.find((person) => person.id === id);
+									const name = member ? memberName(member) : "Discord user " + id;
+									const label = member ? (name === member.username ? "@" + member.username : name + " (@" + member.username + ")") : name;
+									return { value: id, label: /^\d+$/.test(guestQuery) && id.includes(guestQuery) ? label + " · " + id : label,
+										disabled: draft.guests.length >= 20 && !draft.guests.includes(id) };
+								})}
+								onChange={(value) => {
+									if (!Array.isArray(value) || value.length > 20) return;
+									setGuestPeople((previous) => ({
+										...previous, ...Object.fromEntries(guestMatches.filter((person) => value.includes(person.id)).map((person) => [person.id, person])),
+									}));
+									setDraft({ ...draft, guests: value });
+								}} />
+							{draft.guests.length >= 20 && <Text variant="text-xs/normal" color="text-secondary">20 members selected</Text>}
+						</div>
 						<Text tag="p" variant="text-sm/normal" color="text-subtle">You’re included automatically. Server admins still have access.</Text>
 						{guestError && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{guestError}</Text>}
 					</ChannelField>}

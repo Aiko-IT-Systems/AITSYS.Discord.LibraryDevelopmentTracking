@@ -1963,6 +1963,30 @@ button {
 	align-self: center;
 }
 
+.test-bot-maintainer-field {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.test-bot-maintainer-combobox .mana-combobox-tag {
+	box-sizing: border-box;
+	min-width: 0;
+}
+
+.test-bot-maintainer-combobox .mana-combobox-tag-remove {
+	flex: 0 0 24px;
+	min-height: 24px;
+}
+
+.test-bot-maintainer-combobox .mana-combobox-input {
+	min-width: min(112px, 100%);
+}
+
+@media (pointer: coarse) {
+	.test-bot-maintainer-combobox .mana-combobox-input {
+		font-size: 16px;
+	}
+}
+
 .test-bot-picker-options {
 	max-height: min(162px, 30dvh);
 	overflow-y: auto;
