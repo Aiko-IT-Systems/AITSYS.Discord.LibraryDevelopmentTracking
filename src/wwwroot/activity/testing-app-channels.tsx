@@ -87,8 +87,13 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 	}, [endpoint, reload]);
 
 	const name = draft?.name.trim() ?? "";
-	const validName = name.length >= 2 && (draft?.category || /^[a-z0-9][a-z0-9-]*$/.test(name));
-	const valid = draft && (draft.target || (validName && (draft.category || draft.appIds.length > 0)));
+	const validName = name.length >= 2 && name.length <= 80 && (draft?.category || /^[a-z0-9][a-z0-9-]*$/.test(name));
+	const renaming = !!draft?.target && !draft.category && name !== draft.target.name;
+	const accessChanged = !!draft?.target && (draft.private !== draft.target.isPrivate
+		|| draft.private && (draft.guests.length !== draft.target.guestIds.length
+			|| draft.guests.some((id) => !draft.target!.guestIds.includes(id))));
+	const valid = draft && (draft.target ? (!renaming || validName) && (renaming || accessChanged)
+		: validName && (draft.category || draft.appIds.length > 0));
 	const newDraft = (category: boolean, parent?: Channel) => {
 		setError("");
 		setGuestQuery("");
@@ -111,12 +116,13 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
-					name, appIds: draft.appIds, private: draft.private, guestIds: draft.private ? draft.guests : [],
+					name: draft.target && !renaming ? undefined : name, appIds: draft.appIds, private: draft.private,
+					guestIds: draft.private ? draft.guests : [], renameOnly: renaming && !accessChanged,
 					category: draft.category, channelId: draft.target?.id, revision: draft.target?.revision,
 					targetCategoryId: draft.parent?.id, categoryRevision: draft.parent?.revision,
 				}),
 			});
-			onSuccess(draft.target ? "Access updated." : draft.category ? "Category created. Use its plus button to add channels." : "App channel created.");
+			onSuccess(draft.target ? renaming ? "App channel updated." : "Access updated." : draft.category ? "Category created. Use its plus button to add channels." : "App channel created.");
 			if (draft.parent) setExpanded((previous) => new Set([...previous, draft.parent!.id]));
 			setGuestQuery("");
 			setDraft(null);
@@ -157,7 +163,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			icon={LinkExternalSmallIcon} variant="secondary" size="sm"
 			onClick={() => void openActivityLink("https://discord.com/channels/" + server.id + "/" + channel.id)} />}
 		{!channel.protected && (channel.editable || snapshot?.managementEnabled === false) && <ActionTooltipButton
-			tooltip={snapshot?.managementEnabled === false ? "Editing is turned off for this server" : "Edit access"} disabled={snapshot?.managementEnabled === false} aria-label={`Edit access for ${channel.name}`}
+			tooltip={snapshot?.managementEnabled === false ? "Editing is turned off for this server" : channel.isCategory ? "Edit access" : "Edit app channel"} disabled={snapshot?.managementEnabled === false} aria-label={`${channel.isCategory ? "Edit access for" : "Edit app channel"} ${channel.name}`}
 			icon={PencilIcon} variant="secondary" size="sm" onClick={() => edit(channel)} />}
 		{!channel.protected && (channel.deletable || snapshot?.managementEnabled === false) && <ActionTooltipButton
 			tooltip={snapshot?.managementEnabled === false ? "Deletion is turned off for this server" : "Delete"} disabled={snapshot?.managementEnabled === false} aria-label={`Delete ${channel.name}`}
@@ -247,18 +253,16 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			{snapshot.channels.filter((channel) => !channel.isCategory && !categories.some((category) => channel.parentId === category.id)).map((channel) => channelRow(channel))}
 		</>}
 		<Modal open={draft !== null} onClose={() => { if (!busy) setDraft(null); }} dismissable={!busy} size="md">
-			<ModalHeader title={draft?.target ? "Edit access" : draft?.category ? "Create category" : "Create app channel"} subtitle={draft?.target?.name ?? draft?.parent?.name ?? server.name} />
+			<ModalHeader title={draft?.target ? draft.category ? "Edit access" : "Edit app channel" : draft?.category ? "Create category" : "Create app channel"} subtitle={draft?.target?.name ?? draft?.parent?.name ?? server.name} />
 			<ModalBody>
 				{draft && <div className="form-stack">
-					{!draft.target && <>
-						<TextInput label={draft.category ? "Category name" : "Channel name"} maxLength={80}
-							value={draft.name} disabled={busy} onChange={(name) => setDraft({ ...draft, name })} />
-						{!draft.category && <ChannelField label="Bot">
+					{(!draft.target || !draft.category) && <TextInput label={draft.category ? "Category name" : "Channel name"} maxLength={80}
+						value={draft.name} disabled={busy} onChange={(name) => setDraft({ ...draft, name })} />}
+					{!draft.target && !draft.category && <ChannelField label="Bot">
 							<Select<string> label="Bot" placeholder="Choose a bot" fullWidth disabled={busy} value={draft.appIds[0] ?? ""}
 								options={(snapshot?.apps ?? []).map(({ id, name }) => ({ value: id, label: name }))}
 								onChange={(value) => setDraft({ ...draft, appIds: value ? [value] : [] })} />
 						</ChannelField>}
-					</>}
 					{draft.parent ? <div className="mana-field">
 						<div className="mana-field-label-container">
 							<Text className="mana-field-label" variant="text-md/medium">Visibility</Text>
@@ -311,7 +315,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			</ModalBody>
 			<ModalActionBar actions={[
 				{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setDraft(null) },
-				{ text: draft?.target ? "Save access" : draft?.category ? "Create category" : "Create channel",
+				{ text: draft?.target ? draft.category ? "Save access" : "Save changes" : draft?.category ? "Create category" : "Create channel",
 					variant: "primary", loading: busy, disabled: busy || !valid, onClick: () => void save() },
 			]} />
 		</Modal>

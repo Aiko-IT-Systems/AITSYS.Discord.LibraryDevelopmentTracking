@@ -47,7 +47,7 @@ internal static partial class TestingAppChannelRoutes
 		public bool PreservesCustomAccess { get; init; }
 		public GuestChoice[] GuestMembers { get; init; } = [];
 	}
-	private sealed record ChannelInput(string? Name, string[]? AppIds, bool Private, string[]? GuestIds, bool Category, string? ChannelId, string? Revision, bool Delete = false, string? TargetCategoryId = null, string? CategoryRevision = null);
+	private sealed record ChannelInput(string? Name, string[]? AppIds, bool Private, string[]? GuestIds, bool Category, string? ChannelId, string? Revision, bool Delete = false, string? TargetCategoryId = null, string? CategoryRevision = null, bool RenameOnly = false);
 	private sealed record Access(DiscordGuild Guild, DiscordMember Member, GuildRoleSettings Settings, Dictionary<ulong, BotChoice> Apps, ulong TrackerId);
 	private sealed record ChannelSnapshot(BotChoice[] Apps, ChannelRow[] Channels, bool AllowCategories, bool CanCreate, bool ManagementEnabled = true);
 
@@ -132,7 +132,9 @@ internal static partial class TestingAppChannelRoutes
 				var access = await AuthorizeAsync(context, db, discord, configured, guildId, token);
 				if (access is null)
 					return Error(403, "App channel management is not available in this server.");
-				if (!TryIds(input.GuestIds ?? [], MaxGuests, out var guests))
+				if (input.RenameOnly && (input.ChannelId is null || input.Delete || input.Name is null))
+					return Error(400, "Choose an app channel and a new name.");
+				if (!TryIds(input.RenameOnly ? [] : input.GuestIds ?? [], MaxGuests, out var guests))
 					return Error(400, $"Choose at most {MaxGuests} distinct server member IDs.");
 				if (!input.Private && guests.Length > 0)
 					return Error(400, "A public channel does not need a member allowlist.");
@@ -159,6 +161,17 @@ internal static partial class TestingAppChannelRoutes
 						return Error(409, "The channel or its permissions changed. Refresh before continuing.");
 					if (input.Delete)
 						return await DeleteAsync(db, discord, access, target, channels, managed!, reason, token);
+					var newName = input.Name?.Trim();
+					if (input.RenameOnly && target.Type != ChannelType.Application)
+						return Error(400, "Only individual app channels can be renamed.");
+					newName = target.Type == ChannelType.Application && newName != target.Name ? newName : null;
+					if (newName is not null && !IsValidAppChannelName(newName))
+						return Error(400, "Use 2–80 lowercase letters, digits or hyphens for the channel name.");
+					if (newName is not null && channels.Any(channel => channel.Id != target.Id && channel.ParentId == target.ParentId
+						&& string.Equals(channel.Name, newName, StringComparison.OrdinalIgnoreCase)))
+						return Error(409, "That name is already in use at this location.");
+					if (input.RenameOnly && newName is null)
+						return Results.Json(new { updated = 0 });
 					var children = target.Type == ChannelType.Category
 						? channels.Where(channel => channel.ParentId == target.Id).ToArray() : [];
 					// Tighten child permissions before their category, so a private update cannot leave a public child behind.
@@ -172,6 +185,12 @@ internal static partial class TestingAppChannelRoutes
 						if (channel.Type == ChannelType.Category && TrackerAppChannelProtection.IsProtectedTarget(channel,
 							await access.Guild.GetChannelsAsync(token), access.TrackerId))
 							return Partial(created, updated, TrackerAppChannelProtection.Message);
+						if (input.RenameOnly)
+						{
+							await VerifyUpdateAsync(discord, channel, null, reason, token, newName);
+							updated++;
+							continue;
+						}
 						var overwrites = channel.Type == ChannelType.Application && !HasSimpleOverwrites(access, channel)
 							? TestingChannelAccessOverwrites.PlanEdit(id, IsPrivate(channel, id), input.Private,
 								people.Where(person => person != access.Member.Id || !channel.PermissionOverwrites.Any(overwrite =>
@@ -180,7 +199,7 @@ internal static partial class TestingAppChannelRoutes
 							: BuildOverwrites(id, input.Private, people, StructuralOverwrites(access, channel));
 						if (overwrites is null)
 							return Partial(created, updated, "This change would replace custom Discord access. Adjust it in Discord instead.");
-						await VerifyUpdateAsync(discord, channel, overwrites, reason, token);
+						await VerifyUpdateAsync(discord, channel, overwrites, reason, token, channel.Id == target.Id ? newName : null);
 						updated++;
 					}
 					return Results.Json(new { updated });
@@ -424,7 +443,9 @@ internal static partial class TestingAppChannelRoutes
 				})], settings.AllowAppChannelCreation && settings.AllowAppChannelCategories, canCreate, settings.AllowAppChannelCreation));
 			if (!settings.AllowAppChannelCreation)
 				return Error(403, "App channel management is turned off in this server.");
-			if (!TryIds(input.GuestIds ?? [], MaxGuests, out var guests))
+			if (input.RenameOnly && (input.ChannelId is null || input.Delete || input.Name is null))
+				return Error(400, "Choose an app channel and a new name.");
+			if (!TryIds(input.RenameOnly ? [] : input.GuestIds ?? [], MaxGuests, out var guests))
 				return Error(400, "Choose valid Discord user IDs.");
 			var guestIds = input.Private ? guests.Select(Format).ToArray() : [];
 			if (input.Delete && input.ChannelId is null)
@@ -449,12 +470,28 @@ internal static partial class TestingAppChannelRoutes
 						rows[parentIndex] = rows[parentIndex] with { Revision = Guid.NewGuid().ToString("N") };
 					return Results.Json(new { deleted });
 				}
+				var newName = input.Name?.Trim();
+				if (input.RenameOnly && row.IsCategory)
+					return Error(400, "Only individual app channels can be renamed.");
+				newName = !row.IsCategory && newName != row.Name ? newName : null;
+				if (newName is not null && !IsValidAppChannelName(newName))
+					return Error(400, "Use 2–80 lowercase letters, digits or hyphens for the channel name.");
+				if (newName is not null && rows.Any(channel => channel.Id != row.Id && channel.ParentId == row.ParentId
+					&& string.Equals(channel.Name, newName, StringComparison.OrdinalIgnoreCase)))
+					return Error(409, "That name is already in use at this location.");
+				if (input.RenameOnly)
+				{
+					if (newName is not null)
+						rows[current] = row with { Name = newName, Revision = Guid.NewGuid().ToString("N") };
+					return Results.Json(new { updated = newName is null ? 0 : 1 });
+				}
 				var updated = 0;
 				for (var i = 0; i < rows.Count; i++)
 				{
 					if (i != current && (!row.IsCategory || rows[i].ParentId != row.Id))
 						continue;
-					rows[i] = rows[i] with { IsPrivate = input.Private, GuestIds = guestIds, Revision = Guid.NewGuid().ToString("N") };
+					rows[i] = rows[i] with { Name = i == current && newName is not null ? newName : rows[i].Name,
+						IsPrivate = input.Private, GuestIds = guestIds, Revision = Guid.NewGuid().ToString("N") };
 					updated++;
 				}
 				return Results.Json(new { updated });
@@ -694,7 +731,7 @@ internal static partial class TestingAppChannelRoutes
 		var related = channel.Type == ChannelType.Category
 			? channels.Where(child => child.ParentId == channel.Id).Append(channel) : [channel];
 		var key = string.Join(";", related.OrderBy(child => child.Id)
-			.Select(child => $"{child.Id}:{child.ParentId}:{child.ApplicationId}:{child.Type}:" + string.Join(",", child.PermissionOverwrites
+			.Select(child => $"{child.Id}:{child.ParentId}:{child.ApplicationId}:{child.Type}:{child.Name.Length}:{child.Name}:" + string.Join(",", child.PermissionOverwrites
 				.OrderBy(x => x.Id).ThenBy(x => x.Type).Select(x => $"{x.Id}:{x.Type}:{(ulong)x.Allowed}:{(ulong)x.Denied}"))));
 		return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
 	}
@@ -711,17 +748,22 @@ internal static partial class TestingAppChannelRoutes
 		return [.. result];
 	}
 
-	private static async Task VerifyUpdateAsync(DiscordClient discord, DiscordChannel channel, DiscordOverwriteBuilder[] plan, string reason, CancellationToken token)
+	private static async Task VerifyUpdateAsync(DiscordClient discord, DiscordChannel channel, DiscordOverwriteBuilder[]? plan, string reason, CancellationToken token, string? name)
 	{
 		await channel.ModifyAsync(edit =>
 		{
-			edit.PermissionOverwrites = plan;
+			if (name is not null)
+				edit.Name = name;
+			if (plan is not null)
+				edit.PermissionOverwrites = plan;
 			edit.AuditLogReason = reason;
 		}, cancellationToken: token);
 		var current = await discord.GetChannelAsync(channel.Id, fetch: true, cancellationToken: token);
-		if (!plan.All(expected => current.PermissionOverwrites.Any(actual => actual.Id == expected.Target && actual.Type == expected.Type
+		if (name is not null && current.Name != name)
+			throw new HttpRequestException("Discord did not retain the requested channel name.");
+		if (plan is not null && (!plan.All(expected => current.PermissionOverwrites.Any(actual => actual.Id == expected.Target && actual.Type == expected.Type
 			&& actual.Allowed == expected.Allowed && actual.Denied == expected.Denied))
-			|| current.PermissionOverwrites.Count != plan.Length)
+			|| current.PermissionOverwrites.Count != plan.Length))
 			throw new HttpRequestException("Discord did not retain the requested permission overwrites.");
 	}
 
@@ -733,6 +775,9 @@ internal static partial class TestingAppChannelRoutes
 		var normalized = InvalidNameCharacter().Replace(name.ToLowerInvariant(), "-").Trim('-');
 		return normalized.Length > 0 ? normalized[..Math.Min(normalized.Length, 60)] : $"app-{id}";
 	}
+
+	private static bool IsValidAppChannelName(string name)
+		=> name.Length is >= 2 and <= 80 && ChannelName().IsMatch(name);
 
 	[GeneratedRegex("^[a-z0-9][a-z0-9-]*$")]
 	private static partial Regex ChannelName();

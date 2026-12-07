@@ -443,6 +443,44 @@ internal static class LibraryCreationHttpSmoke
 		using var afterDelete = await SendAsync(HttpMethod.Get);
 		if ((await afterDelete.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").GetArrayLength() is not 0)
 			throw new InvalidOperationException("Deleted app channels must not remain in the preview.");
+		var newApp = new { name = "rename-fixture", appIds = new[] { "900000000000000101" }, @private = true, guestIds = new[] { "987654321098765401" } };
+		using var renameFixture = await SendAsync(HttpMethod.Post, newApp);
+		renameFixture.EnsureSuccessStatusCode();
+		using var renameSnapshot = await SendAsync(HttpMethod.Get);
+		var renameRow = (await renameSnapshot.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().Single();
+		var rename = new { channelId = renameRow.GetProperty("id").GetString(), revision = renameRow.GetProperty("revision").GetString(),
+			name = "renamed-fixture", renameOnly = true };
+		using var invalidRename = await SendAsync(HttpMethod.Post, rename with { name = "Bad Name" });
+		using var foreignRename = await SendAsync(HttpMethod.Post, rename, "987654321098765402");
+		if (invalidRename.StatusCode != HttpStatusCode.BadRequest || foreignRename.StatusCode != HttpStatusCode.NotFound)
+			throw new InvalidOperationException("App channel renaming must validate the name and session scope.");
+		using var renamed = await SendAsync(HttpMethod.Post, rename);
+		renamed.EnsureSuccessStatusCode();
+		using var staleRename = await SendAsync(HttpMethod.Post, rename);
+		if (staleRename.StatusCode != HttpStatusCode.Conflict)
+			throw new InvalidOperationException("App channel renaming must invalidate the previous revision.");
+		using var foundRenamed = await SendAsync(HttpMethod.Get);
+		var updatedRename = (await foundRenamed.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().Single();
+		if (updatedRename.GetProperty("name").GetString() != rename.name
+			|| updatedRename.GetProperty("appId").GetString() != newApp.appIds[0]
+			|| updatedRename.GetProperty("parentId").GetString() != placement[0]
+			|| !updatedRename.GetProperty("isPrivate").GetBoolean()
+			|| updatedRename.GetProperty("guestIds").EnumerateArray().Single().GetString() != newApp.guestIds[0])
+			throw new InvalidOperationException("Rename-only must preserve the bot, category, privacy and allowed members.");
+		using var duplicateSibling = await SendAsync(HttpMethod.Post, newApp);
+		duplicateSibling.EnsureSuccessStatusCode();
+		using var duplicateRename = await SendAsync(HttpMethod.Post, rename with { name = newApp.name, revision = updatedRename.GetProperty("revision").GetString() });
+		if (duplicateRename.StatusCode != HttpStatusCode.Conflict)
+			throw new InvalidOperationException("The new name must not collide with another channel in the same category.");
+		using var renameCleanupSnapshot = await SendAsync(HttpMethod.Get);
+		foreach (var item in (await renameCleanupSnapshot.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray())
+		{
+			using var cleanup = await SendAsync(HttpMethod.Post, new { channelId = item.GetProperty("id").GetString(),
+				revision = item.GetProperty("revision").GetString(), delete = true });
+			cleanup.EnsureSuccessStatusCode();
+		}
+		Console.WriteLine("Passed: rename preserves app channel access, rejects invalid/duplicate names and stale revisions.");
+
 		using var emptyCategory = await SendAsync(HttpMethod.Post, new { name = "Empty Apps", category = true, @private = true });
 		emptyCategory.EnsureSuccessStatusCode();
 		using var foundEmpty = await SendAsync(HttpMethod.Get);
