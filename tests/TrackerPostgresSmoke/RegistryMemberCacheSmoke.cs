@@ -162,6 +162,17 @@ internal static class RegistryMemberCacheSmoke
 		var guest = MakeMember(human, "alice", "Bee", false);
 		var members = new[] { guest, MakeMember(requester, "alice2", "Bee requester", false), MakeMember(bot, "alice3", "Bee bot", true) }
 			.ToDictionary(member => member.Id);
+		if (TestingAppChannelRoutes.ReadGuestOptions(members, () => true, requester) is not [var eligible] || eligible.Id != guest.Id
+			|| TestingAppChannelRoutes.ReadGuestOptions(members, () => false, requester) is not null)
+			throw new InvalidOperationException("Preload returns eligible humans only, and skips a cold cache.");
+		var connected = true;
+		bool DisconnectDuringPreload() { var wasConnected = connected; connected = false; return wasConnected; }
+		if (TestingAppChannelRoutes.ReadGuestOptions(members, DisconnectDuringPreload, requester) is not null)
+			throw new InvalidOperationException("Preload discards a snapshot if the cache disconnects before it finishes.");
+		var largeRoster = Enumerable.Range(1, 501).ToDictionary(id => (ulong)id, _ => guest);
+		if (TestingAppChannelRoutes.ReadGuestOptions(largeRoster, () => true, requester) is not null)
+			throw new InvalidOperationException("Large guilds use bounded search rather than sending the whole membership list.");
+		Console.WriteLine("Passed: Testing preloads only complete, bounded member snapshots.");
 		var restReads = 0;
 		Task<DiscordMember?> Fetch(ulong id)
 		{

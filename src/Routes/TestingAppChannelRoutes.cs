@@ -28,6 +28,7 @@ internal static partial class TestingAppChannelRoutes
 	private const int MaxGuildCategories = 50;
 	private const int MaxChannelsPerCategory = 50;
 	private const int MaxGuests = 20;
+	private const int MaxPreloadedMembers = 500;
 	private const int CategoryAnchorPosition = 9999;
 	private const string AuditReason = "Tracker Testing self-service";
 
@@ -86,6 +87,22 @@ internal static partial class TestingAppChannelRoutes
 			}
 		});
 
+		routes.MapGet("/member-options", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (designPreview)
+				return await CanSearchPreviewMembersAsync(context, auth, db, configured, guildId, token)
+					? Results.Json(new { members = s_previewGuests }) : Results.NotFound();
+
+			var access = await AuthorizeAsync(context, db, discord, configured, guildId, token, includeApps: false);
+			if (access is null)
+				return Results.NotFound();
+
+			var guild = access.Guild;
+			var members = ReadGuestOptions(guild.Members, () => health.HasLiveGuildMemberCache(guild), access.Member.Id);
+			return Results.Json(new { members = members?.Select(ToGuest).ToArray() });
+		});
+
 		routes.MapGet("/members", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, string? q, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
@@ -94,9 +111,7 @@ internal static partial class TestingAppChannelRoutes
 				return Results.Json(Array.Empty<GuestChoice>());
 			if (designPreview)
 			{
-				if (!auth.IsDesignModeActive || context.Items[typeof(ActivitySession)] is not ActivitySession
-					|| !DiscordSnowflake.TryParseCanonical(guildId, out var previewId) || !configured.Contains(previewId)
-					|| await GuildRoleSettings.FindAsync(db, previewId, token) is not { AllowAppChannelCreation: true })
+				if (!await CanSearchPreviewMembersAsync(context, auth, db, configured, guildId, token))
 					return Results.NotFound();
 				return Results.Json(s_previewGuests.Where(person => person.Username.Contains(query, StringComparison.OrdinalIgnoreCase) || person.Id == query));
 			}
@@ -495,17 +510,35 @@ internal static partial class TestingAppChannelRoutes
 		};
 	}
 
+	private static async Task<bool> CanSearchPreviewMembersAsync(HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+		IReadOnlySet<ulong> configured, string guildId, CancellationToken token)
+		=> auth.IsDesignModeActive && context.Items[typeof(ActivitySession)] is ActivitySession
+			&& DiscordSnowflake.TryParseCanonical(guildId, out var id) && configured.Contains(id)
+			&& await GuildRoleSettings.FindAsync(db, id, token) is { AllowAppChannelCreation: true };
+
+	internal static DiscordMember[]? ReadGuestOptions(IReadOnlyDictionary<ulong, DiscordMember> members, Func<bool> cacheIsReady, ulong requesterId)
+	{
+		if (!cacheIsReady() || members.Count > MaxPreloadedMembers)
+			return null;
+
+		var options = members.Values.Where(member => IsEligibleGuest(member, requesterId))
+			.OrderBy(member => member.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(member => member.Id).ToArray();
+		return cacheIsReady() && members.Count <= MaxPreloadedMembers ? options : null;
+	}
+
+	private static bool IsEligibleGuest(DiscordMember member, ulong requesterId)
+		=> !member.IsBot && member.Id != requesterId;
+
 	internal static async Task<DiscordMember[]> FindGuestMembersAsync(IReadOnlyDictionary<ulong, DiscordMember> members,
 		Func<bool> cacheIsReady, ulong requesterId, string query, Func<ulong, Task<DiscordMember?>> fetchMember,
 		Func<Task<IReadOnlyList<DiscordMember>>> searchMembers)
 	{
-		bool Eligible(DiscordMember member) => !member.IsBot && member.Id != requesterId;
 		var exactId = DiscordSnowflake.TryParseCanonical(query, out var memberId) && query.Length >= 17;
 		if (cacheIsReady())
 		{
 			DiscordMember[] matches = exactId
-				? members.GetValueOrDefault(memberId) is { } member && Eligible(member) ? [member] : []
-				: [.. members.Where(pair => Eligible(pair.Value))
+				? members.GetValueOrDefault(memberId) is { } member && IsEligibleGuest(member, requesterId) ? [member] : []
+				: [.. members.Where(pair => IsEligibleGuest(pair.Value, requesterId))
 					.Select(pair => pair.Value)
 					.Where(member => member.Username.StartsWith(query, StringComparison.OrdinalIgnoreCase)
 						|| member.DisplayName.StartsWith(query, StringComparison.OrdinalIgnoreCase))
@@ -514,8 +547,8 @@ internal static partial class TestingAppChannelRoutes
 				return matches;
 		}
 		if (exactId)
-			return await fetchMember(memberId) is { } member && Eligible(member) ? [member] : [];
-		return [.. (await searchMembers()).Where(Eligible).Take(MaxGuests)];
+			return await fetchMember(memberId) is { } member && IsEligibleGuest(member, requesterId) ? [member] : [];
+		return [.. (await searchMembers()).Where(member => IsEligibleGuest(member, requesterId)).Take(MaxGuests)];
 	}
 
 	private static GuestChoice ToGuest(DiscordMember member)

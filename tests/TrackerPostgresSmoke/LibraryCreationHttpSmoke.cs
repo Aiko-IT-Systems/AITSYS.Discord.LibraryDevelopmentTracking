@@ -502,6 +502,19 @@ internal static class LibraryCreationHttpSmoke
 		var empty = (await foundEmpty.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().Single();
 		if (!empty.GetProperty("isCategory").GetBoolean() || !empty.GetProperty("canAddChannel").GetBoolean() || !empty.GetProperty("editable").GetBoolean())
 			throw new InvalidOperationException("An empty category has its own add and access actions.");
+		using var optionRequest = new HttpRequestMessage(HttpMethod.Get, endpoint + "/member-options");
+		optionRequest.Headers.Add("X-Smoke-User", "987654321098765400");
+		using var memberOptions = await client.SendAsync(optionRequest, token);
+		memberOptions.EnsureSuccessStatusCode();
+		var options = (await memberOptions.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("members");
+		if (memberOptions.Headers.CacheControl?.NoStore is not true || options.GetArrayLength() is not 3
+			|| !options.EnumerateArray().Any(option => option.GetProperty("username").GetString() == "mika"))
+			throw new InvalidOperationException("The private member-options route returns only preview fixtures and forbids HTTP caching.");
+		using var otherOptions = new HttpRequestMessage(HttpMethod.Get, "/api/v1/activity/testing/app-channels/999999999999999999/member-options");
+		otherOptions.Headers.Add("X-Smoke-User", "987654321098765400");
+		using var outOfScope = await client.SendAsync(otherOptions, token);
+		if (outOfScope.StatusCode != HttpStatusCode.NotFound)
+			throw new InvalidOperationException("Preload must not expose any unconfigured server roster.");
 		using var lookup = new HttpRequestMessage(HttpMethod.Get, endpoint + "/members?q=mi");
 		lookup.Headers.Add("X-Smoke-User", "987654321098765400");
 		using var matching = await client.SendAsync(lookup, token);

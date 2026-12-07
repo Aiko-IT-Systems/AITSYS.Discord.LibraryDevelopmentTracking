@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Button, Card, Combobox, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, Text, TextInput, TrashIcon } from "@discord/mana";
 import { CapacityNotice } from "./capacity-notice";
+import { useAppChannelMembers } from "./use-app-channel-members";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { ViewerAvatar } from "./viewer-avatar";
 import { openActivityLink } from "./discord-actions";
@@ -77,28 +78,13 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 	const [loadError, setLoadError] = useState("");
 	const [error, setError] = useState("");
 	const [guestQuery, setGuestQuery] = useState("");
-	const [guestMatches, setGuestMatches] = useState<RegistryMember[]>([]);
 	const [guestPeople, setGuestPeople] = useState<Record<string, RegistryMember>>({});
-	const [guestError, setGuestError] = useState("");
+	const { members: guestMatches, error: guestError, preloading: preloadingGuests, localSearch } =
+		useAppChannelMembers(endpoint, draft?.private === true, guestQuery, fetchActivityJson);
+
+	const guestMatchesById = useMemo(() => new Map(guestMatches.map((member) => [member.id, member])), [guestMatches]);
 
 	const requestChannels = useEffectEvent((signal: AbortSignal) => fetchActivityJson<Snapshot>(endpoint, { signal }));
-	const requestGuests = useEffectEvent((query: string, signal: AbortSignal) =>
-		fetchActivityJson<RegistryMember[]>(endpoint + "/members?q=" + encodeURIComponent(query), { signal }));
-
-	useEffect(() => {
-		const query = guestQuery.trim();
-		setGuestMatches([]);
-		setGuestError("");
-		if (!query.replace(/^@+/, "")) return;
-		const controller = new AbortController();
-		const timer = window.setTimeout(() => {
-			void requestGuests(query, controller.signal)
-				.then((matches) => { if (!controller.signal.aborted) setGuestMatches(matches); })
-				.catch((cause: unknown) => { if (!controller.signal.aborted) setGuestError(describeActivityError(cause, "Could not find members.")); });
-		}, 250);
-		return () => { controller.abort(); window.clearTimeout(timer); };
-	}, [endpoint, guestQuery]);
-
 	useEffect(() => {
 		const controller = new AbortController();
 		setRefreshing(true);
@@ -324,7 +310,11 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 					</ChannelField>}
 					{draft.private && <ChannelField label="Allowed members (optional)">
 						<div className="test-bot-picker test-bot-maintainer-field"
-							onInput={(event) => { if (event.target instanceof HTMLInputElement) setGuestQuery(event.target.value); }}
+							onInput={(event) => {
+								if (!(event.target instanceof HTMLInputElement)) return;
+								const query = event.target.value;
+								setGuestQuery(localSearch && !/^\d+$/.test(query) ? "" : query);
+							}}
 							onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setGuestQuery(""); }}
 							onKeyDown={(event) => {
 								if (event.key === "Escape" && event.defaultPrevented) {
@@ -335,7 +325,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 							<Combobox className="test-bot-maintainer-combobox" multiple aria-label="Allowed members (optional)"
 								placeholder="Search by name, username or ID" disabled={busy} value={draft.guests}
 								options={[...new Set([...draft.guests, ...guestMatches.map((person) => person.id)])].map((id) => {
-									const member = guestPeople[id] ?? guestMatches.find((person) => person.id === id);
+									const member = guestPeople[id] ?? guestMatchesById.get(id);
 									const name = member ? memberName(member) : "Discord user " + id;
 									const label = member ? (name === member.username ? "@" + member.username : name + " (@" + member.username + ")") : name;
 									return { value: id, label: /^\d+$/.test(guestQuery) && id.includes(guestQuery) ? label + " · " + id : label,
@@ -353,6 +343,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 						<Text tag="p" variant="text-sm/normal" color="text-subtle">{draft.target?.preservesCustomAccess
 							? "This edits the direct allowlist only. Existing role and custom member permissions are kept."
 							: "You’re included automatically. Server admins still have access."}</Text>
+						{preloadingGuests && <Text role="status" variant="text-sm/normal" color="text-subtle">Loading member suggestions…</Text>}
 						{guestError && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{guestError}</Text>}
 					</ChannelField>}
 					{error && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{error}</Text>}
