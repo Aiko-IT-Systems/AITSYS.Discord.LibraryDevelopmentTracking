@@ -5,6 +5,7 @@ import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-typ
 import { GitHubSyncPanel } from "./github-sync";
 import { LibraryManagementPanel } from "./library-management";
 import { ServerSettingsPanel } from "./server-settings";
+import { AdminAppChannels } from "./app-channels";
 import { SystemHealthPanel } from "./system-health";
 import { TestBotRegistryPanel } from "./test-bots/registry-panel";
 import { TrackerAdminPanel } from "./tracker-admin-panel";
@@ -70,6 +71,8 @@ export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, show
 					}}
 				/>
 		</> },
+		{ id: "admin-app-channels", label: "App Channels", content: <AdminAppChannels readOnly={readOnly} fetchActivityJson={fetchActivityJson}
+			onError={showError} onSuccess={(message) => { clearError(); featureAdmin.setAdminStatus(message); }} /> },
 		{ id: "admin-servers", label: "Servers", content: <ServerSettingsPanel readOnly={readOnly} fetchActivityJson={fetchActivityJson} onSaved={() => {
 			clearError();
 			featureAdmin.setAdminStatus("Server settings saved.");

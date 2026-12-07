@@ -1,0 +1,89 @@
+.admin-app-channels,
+.admin-app-channel-toolbar {
+	display: grid;
+	gap: 12px;
+	min-width: 0;
+}
+
+.admin-app-channel-heading,
+.admin-app-channel-tools,
+.admin-app-channel-title,
+.admin-app-channel-people,
+.admin-app-channel-person {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.admin-app-channel-heading {
+	justify-content: space-between;
+}
+
+.admin-app-channel-tools,
+.admin-app-channel-title,
+.admin-app-channel-people {
+	flex-wrap: wrap;
+}
+
+.admin-app-channel-person {
+	overflow-wrap: anywhere;
+}
+
+.admin-app-channel-person .test-bot-avatar {
+	flex-shrink: 0;
+}
+
+.admin-app-channel-title a {
+	color: var(--text-link);
+	overflow-wrap: anywhere;
+}
+
+.admin-app-channel-facts {
+	display: grid;
+	gap: 6px;
+	margin: 8px 0 0;
+	font-size: 13px;
+}
+
+.admin-app-channel-facts > div {
+	display: grid;
+	grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
+	gap: 8px;
+	align-items: baseline;
+}
+
+.admin-app-channel-facts dt {
+	color: var(--text-secondary);
+}
+
+.admin-app-channel-facts dd {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+	margin: 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+	.admin-app-channel-toolbar .admin-app-channel-heading {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+
+	.admin-app-channel-facts > div {
+		grid-template-columns: 1fr;
+		gap: 4px;
+	}
+}
+
+.admin-app-channel-missing summary {
+	cursor: pointer;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.admin-app-channel-missing[open] .admin-app-channel-people {
+	margin-top: 8px;
+}

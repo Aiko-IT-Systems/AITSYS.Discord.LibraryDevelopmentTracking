@@ -31,6 +31,7 @@ internal static class ActivityGuildSettingsRoutes
 	{
 		var guildIds = TestBotRegistryRoutes.GetRegistryGuilds(config);
 		var routes = app.MapGroup(ApiV1.Admin + "/servers");
+		AdminAppChannelRoutes.Map(routes, discord, guildIds, designPreview, authorize, authorizeRead);
 		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth) =>
 		{
 			if (!await authorizeRead(context, auth))

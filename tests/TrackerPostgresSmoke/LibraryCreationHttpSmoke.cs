@@ -104,6 +104,7 @@ internal static class LibraryCreationHttpSmoke
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 		await VerifyServerSettingsAsync(client, cancellationToken);
 		await VerifyReadOnlyAdminRoutesAsync(client, cancellationToken);
+		await VerifyAdminAppChannelInventoryAsync(client, cancellationToken);
 		await using (var appChannelScope = app.Services.CreateAsyncScope())
 			await VerifyAppChannelsAsync(client, appChannelScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), cancellationToken);
 		await using (var botScope = app.Services.CreateAsyncScope())
@@ -550,6 +551,39 @@ internal static class LibraryCreationHttpSmoke
 		Console.WriteLine("Passed: real Server Settings endpoints enforce server scope, revisions, and one role per library.");
 	}
 
+	private static async Task VerifyAdminAppChannelInventoryAsync(HttpClient client, CancellationToken token)
+	{
+		const string root = "/api/v1/admin/servers/";
+		const string path = root + "123456789012345678/app-channels";
+		const string other = root + "123456789012345679/app-channels";
+		const string linked = "900000000000000211";
+		var before = await client.GetFromJsonAsync<JsonElement>(path, token);
+		var channels = before.GetProperty("channels").EnumerateArray().ToArray();
+		var matched = channels.Single(channel => channel.GetProperty("id").GetString() == linked);
+		if (channels.Length != 3 || !matched.GetProperty("registered").GetBoolean()
+			|| matched.GetProperty("explicitUsers").GetArrayLength() != 1
+			|| channels.Count(channel => !channel.GetProperty("registered").GetBoolean()) != 2
+			|| before.GetProperty("botsWithoutVisibleChannels").GetArrayLength() != 1)
+			throw new InvalidOperationException("The app channel inventory must distinguish direct grants, unmatched channels and bots without visible channels.");
+
+		using var outside = await client.GetAsync(root + "999999999999999999/app-channels", token);
+		using var unknown = await client.DeleteAsync(path + "/900000000000000299", token);
+		if (outside.StatusCode is not HttpStatusCode.NotFound || unknown.StatusCode is not HttpStatusCode.NotFound)
+			throw new InvalidOperationException("Unconfigured guilds and unknown deletion targets must be rejected.");
+
+		using var deleted = await client.DeleteAsync(path + "/" + linked, token);
+		deleted.EnsureSuccessStatusCode();
+		using var duplicate = await client.DeleteAsync(path + "/" + linked, token);
+		if (duplicate.StatusCode is not HttpStatusCode.NotFound)
+			throw new InvalidOperationException("A repeated app channel deletion must be harmless.");
+		var after = await client.GetFromJsonAsync<JsonElement>(path, token);
+		var otherGuild = await client.GetFromJsonAsync<JsonElement>(other, token);
+		if (after.GetProperty("channels").GetArrayLength() != 2 || after.GetProperty("botsWithoutVisibleChannels").GetArrayLength() != 2
+			|| otherGuild.GetProperty("channels").GetArrayLength() != 3)
+			throw new InvalidOperationException("App channel removal must refresh the missing-bot summary only in the selected guild.");
+		Console.WriteLine("Passed: Admin app channel inventory, direct grants, unmatched statuses, read-only and server-scoped preview deletion.");
+	}
+
 	private static async Task VerifyReadOnlyAdminRoutesAsync(HttpClient client, CancellationToken token)
 	{
 		async Task<HttpStatusCode> StatusAsync(HttpMethod method, string path)
@@ -563,7 +597,7 @@ internal static class LibraryCreationHttpSmoke
 		}
 
 		const string root = "/api/v1/admin/";
-		foreach (var path in new[] { "libraries", "servers/", "servers/123456789012345678/settings", "bots", "bot-registration-requests/" })
+		foreach (var path in new[] { "libraries", "servers/", "servers/123456789012345678/settings", "servers/123456789012345678/app-channels", "bots", "bot-registration-requests/" })
 			if (await StatusAsync(HttpMethod.Get, root + path) is not HttpStatusCode.OK)
 				throw new InvalidOperationException($"Admin viewers must have read access to {path}.");
 
@@ -571,7 +605,7 @@ internal static class LibraryCreationHttpSmoke
 		{
 			(HttpMethod.Post, "libraries"), (HttpMethod.Put, "servers/123456789012345678/settings"),
 			(HttpMethod.Post, "bots"), (HttpMethod.Post, "bot-registration-requests/00000000-0000-0000-0000-000000000001"),
-			(HttpMethod.Get, "bots/members"), (HttpMethod.Get, "bots/import")
+			(HttpMethod.Get, "bots/members"), (HttpMethod.Get, "bots/import"), (HttpMethod.Delete, "servers/123456789012345678/app-channels/900000000000000211")
 		})
 			if (await StatusAsync(method, root + path) is not HttpStatusCode.Forbidden)
 				throw new InvalidOperationException($"Admin viewers must not be able to edit or use write-only tools at {path}.");
