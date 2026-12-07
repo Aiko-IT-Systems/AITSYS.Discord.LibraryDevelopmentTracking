@@ -25,6 +25,7 @@ internal static partial class TestingAppChannelRoutes
 	private const Permissions GuestPermissions = View | Permissions.ReadMessageHistory;
 	private const int MaxAppsPerCategory = 10;
 	private const int MaxGuests = 20;
+	private const int CategoryAnchorPosition = 9999;
 	private static readonly ConcurrentDictionary<(ulong User, string Guild), List<ChannelRow>> s_previewChannels = new();
 	private static long s_previewId = 900000000000001000L;
 	private const string AuditReason = "Tracker Testing self-service";
@@ -219,19 +220,25 @@ internal static partial class TestingAppChannelRoutes
 				{
 					parent = await access.Guild.CreateChannelCategoryAsync(name, BuildOverwrites(id, input.Private, people, []), reason, token);
 					created.Add(Format(parent.Id));
-					await RecordAsync(db, access, parent, token);
-					// Position is a guild-level channel ordering operation. Do not copy the Internal category's permissions.
-					await parent.ModifyAsync(edit =>
+					try
 					{
-						edit.Position = anchor.Position;
-						edit.AuditLogReason = reason;
-					}, cancellationToken: token);
-					var reordered = await access.Guild.GetChannelsAsync(token);
-					if (reordered.FirstOrDefault(channel => channel.Id == parent.Id) is not { } category
-						|| reordered.FirstOrDefault(channel => channel.Id == anchor.Id) is not { } before
-						|| (category.Position, category.Id).CompareTo((before.Position, before.Id)) >= 0)
-						return Partial(created, updated, "Discord did not place the category before the configured anchor. No app channels were added.");
-					parent = category;
+						await anchor.ModifyAsync(edit =>
+						{
+							edit.Position = CategoryAnchorPosition;
+							edit.AuditLogReason = reason;
+						}, cancellationToken: token);
+					}
+					catch (Exception ex) when (IsDiscordError(ex) || ex is OperationCanceledException)
+					{
+						logger.LogWarning(ex, "Could not move the Testing anchor {AnchorId} to the end of guild {GuildId} after creating category {CategoryId}.", anchor.Id, id, parent.Id);
+						if (await RollBackCategoryAsync(discord, access, parent, reason, logger))
+						{
+							created.Remove(Format(parent.Id));
+							return Error(409, "Discord could not move the placement category to the end. The new category was removed.");
+						}
+						return Partial(created, updated, "Discord could not move the placement category to the end. The new category may still exist; check Discord before retrying.");
+					}
+					await RecordAsync(db, access, parent, token);
 				}
 
 				foreach (var appId in apps)
@@ -263,6 +270,32 @@ internal static partial class TestingAppChannelRoutes
 				gate.Release();
 			}
 		});
+	}
+
+	private static async Task<bool> RollBackCategoryAsync(DiscordClient discord, Access access, DiscordChannel created, string reason, ILogger logger)
+	{
+		// A browser disconnect must not cancel cleanup of a category Discord already created.
+		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+		try
+		{
+			var current = await discord.GetChannelAsync(created.Id, fetch: true, cancellationToken: timeout.Token);
+			if (current.Id != created.Id || current.GuildId != access.Guild.Id || current.Type != ChannelType.Category
+				|| current.Name != created.Name || Revision(current, []) != Revision(created, [])
+				|| TrackerAppChannelProtection.IsProtected(current, access.TrackerId)
+				|| (await access.Guild.GetChannelsAsync(timeout.Token)).Any(channel => channel.ParentId == current.Id))
+				return false;
+			await current.DeleteAsync(reason + " (placement rollback)", timeout.Token);
+			return true;
+		}
+		catch (NotFoundException)
+		{
+			return true;
+		}
+		catch (Exception ex) when (IsDiscordError(ex) || ex is OperationCanceledException)
+		{
+			logger.LogWarning(ex, "Could not roll back new Testing category {CategoryId} in guild {GuildId}.", created.Id, access.Guild.Id);
+			return false;
+		}
 	}
 
 	private static async Task<IResult> DeleteAsync(TrackerDbContext db, DiscordClient discord, Access access, DiscordChannel target,
