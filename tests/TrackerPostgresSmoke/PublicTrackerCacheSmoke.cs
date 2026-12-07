@@ -39,6 +39,25 @@ internal static class PublicTrackerCacheSmoke
 			IsPublic = true
 		};
 		setup.Add(media);
+		setup.Implementations.AddRange(
+			new FeatureImplementation
+			{
+				Feature = feature,
+				Library = new TrackedLibrary { Key = "public-count-a", Name = "Public Count A", Language = "C#" },
+				Status = ImplementationStatus.InProgress
+			},
+			new FeatureImplementation
+			{
+				Feature = feature,
+				Library = new TrackedLibrary { Key = "public-count-b", Name = "Public Count B", Language = "c#" },
+				Status = ImplementationStatus.InProgress
+			},
+			new FeatureImplementation
+			{
+				Feature = feature,
+				Library = new TrackedLibrary { Key = "public-count-c", Name = "Public Count C", Language = "Python" },
+				Status = ImplementationStatus.Released
+			});
 		setup.Add(new TrackedFeature { Key = "private-cache-smoke", Title = "Private fixture title", Description = "**Not public**", IsActive = true });
 		await setup.SaveChangesAsync(token);
 
@@ -84,8 +103,18 @@ internal static class PublicTrackerCacheSmoke
 		using var catalogue = JsonDocument.Parse(initialSummary);
 		var summaryFeature = catalogue.RootElement.GetProperty("features").EnumerateArray().Single(item => item.GetProperty("key").GetString() == feature.Key);
 		Expect(summaryFeature.GetProperty("description").GetString() == plain && !summaryFeature.TryGetProperty("description_markdown", out _), "the public catalogue returns only plain description text");
-		Expect(catalogue.RootElement.GetProperty("stats").EnumerateArray().Any(item => item.GetProperty("key").GetString() == feature.Key),
-			"the public overview includes stats for the same published tracker");
+		var stats = catalogue.RootElement.GetProperty("stats").EnumerateArray().Single(item => item.GetProperty("key").GetString() == feature.Key);
+		var statuses = stats.GetProperty("statusCounts").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!, item => item.GetProperty("count").GetInt32());
+		Expect(summaryFeature.GetProperty("libraryCount").GetInt32() is 3 && statuses.Count is 5
+			&& statuses["InProgress"] is 2 && statuses["Released"] is 1 && statuses["NotStarted"] is 0,
+			"the public overview keeps one count per status, including zeros");
+		var languages = stats.GetProperty("languageBreakdown").EnumerateArray().ToArray();
+		Expect(languages.Length is 2 && languages[0].GetProperty("language").GetString() == "C#"
+			&& languages[0].GetProperty("statusCounts").GetProperty("InProgress").GetInt32() is 2
+			&& languages[0].GetProperty("statusCounts").GetProperty("Released").GetInt32() is 0
+			&& languages[1].GetProperty("language").GetString() == "Python"
+			&& languages[1].GetProperty("statusCounts").GetProperty("Released").GetInt32() is 1,
+			"the public overview merges language casing and preserves independent counts and order");
 		foreach (var legacy in new[] { "/public/api/summary", "/public/api/stats", "/api/v1/trackers", "/api/v1/public/trackers/stats" })
 		{
 			using var obsolete = await http.GetAsync(legacy, token);

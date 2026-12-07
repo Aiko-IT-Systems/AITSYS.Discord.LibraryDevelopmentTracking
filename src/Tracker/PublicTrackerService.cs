@@ -12,6 +12,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadCache cache, FeatureMediaStore mediaStore)
 {
 	private const string OverviewCacheKey = "public:catalogue:overview:v6";
+	private static readonly string[] s_statusNames = Enum.GetNames<PublicImplementationStatus>();
 	private static readonly JsonSerializerOptions s_pullRequestJsonOptions = new() { PropertyNameCaseInsensitive = true };
 	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private readonly PublicTrackerDbContext _db = db;
@@ -32,16 +33,21 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 		var features = rows.GroupBy(row => new { row.FeatureId, row.FeatureKey, row.Title, row.Description, row.Category, row.DiscordReleaseDate })
 			.Select(group =>
 			{
-				var libraries = group.Where(row => row.LibraryName is not null && row.Language is not null && row.Status is not null).ToList();
+				var libraries = group.Where(HasLibraryStatus).ToList();
+				var statusCounts = CountStatuses(libraries);
 				var languageBreakdown = libraries.GroupBy(row => row.Language!, StringComparer.OrdinalIgnoreCase)
 					.OrderBy(language => language.Key, StringComparer.OrdinalIgnoreCase)
-					.Select(language => new PublicLanguageCountDto(language.Key, Enum.GetValues<PublicImplementationStatus>()
-						.ToDictionary(status => status.ToString(), status => language.Count(row => row.Status == status.ToString()))))
+					.Select(language =>
+					{
+						var counts = CountStatuses(language);
+						return new PublicLanguageCountDto(language.Key, s_statusNames.ToDictionary(status => status, status => counts.GetValueOrDefault(status)));
+					})
 					.ToList();
-				var statusCounts = Enum.GetValues<PublicImplementationStatus>()
-					.Select(status => new PublicStatusCountDto(status.ToString(), libraries.Count(row => row.Status == status.ToString())))
-					.ToList();
-				return (Summary: new PublicFeatureSummaryDto(group.Key.FeatureKey, group.Key.Title, PublicDescriptionText.FromMarkdown(group.Key.Description), group.Key.Category, group.Key.DiscordReleaseDate, libraries.Count), Stats: new PublicFeatureStatsDto(group.Key.FeatureKey, statusCounts, languageBreakdown));
+				var summary = new PublicFeatureSummaryDto(group.Key.FeatureKey, group.Key.Title, PublicDescriptionText.FromMarkdown(group.Key.Description),
+					group.Key.Category, group.Key.DiscordReleaseDate, libraries.Count);
+				var stats = new PublicFeatureStatsDto(group.Key.FeatureKey,
+					[.. s_statusNames.Select(status => new PublicStatusCountDto(status, statusCounts.GetValueOrDefault(status)))], languageBreakdown);
+				return (Summary: summary, Stats: stats);
 			})
 			.OrderByDescending(item => item.Summary.DiscordReleaseDate.HasValue)
 			.ThenByDescending(item => item.Summary.DiscordReleaseDate)
@@ -83,7 +89,7 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 		var media = mediaRows.Select(row => new PublicFeatureMediaDto(row.MediaId, row.Description, row.ContentType,
 			$"{ApiV1.Public}/trackers/{Uri.EscapeDataString(key)}/media/{row.MediaId:D}")).ToList();
 		return new PublicFeatureDetailsDto(first.FeatureKey, first.Title, PublicDescriptionText.FromMarkdown(first.Description), first.Description, first.Category, references, media,
-			[.. rows.Where(row => row.LibraryName is not null && row.Language is not null && row.Status is not null).Select(row => new PublicLibraryStatusDto(
+			[.. rows.Where(HasLibraryStatus).Select(row => new PublicLibraryStatusDto(
 				row.LibraryName!,
 				row.Language!,
 				row.RepositoryUrl,
@@ -141,6 +147,20 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 			gate.Release();
 		}
 	}
+
+	private static Dictionary<string, int> CountStatuses(IEnumerable<PublicFeatureRow> libraries)
+	{
+		var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+		foreach (var library in libraries)
+		{
+			var status = library.Status!;
+			counts[status] = counts.GetValueOrDefault(status) + 1;
+		}
+		return counts;
+	}
+
+	private static bool HasLibraryStatus(PublicFeatureRow row)
+		=> row is { LibraryName: not null, Language: not null, Status: not null };
 
 	private sealed record PublicMediaLocation(string StorageKey, string ContentType);
 }
