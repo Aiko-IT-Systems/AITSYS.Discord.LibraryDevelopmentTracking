@@ -312,7 +312,8 @@ internal static partial class TestingAppChannelRoutes
 				var current = await discord.GetChannelAsync(expected.Id, fetch: true, cancellationToken: token);
 				if (TrackerAppChannelProtection.IsProtected(current, access.TrackerId))
 					return DeleteResult(deleted, TrackerAppChannelProtection.Message);
-				if (!IsManaged(access, current, managed) || Revision(current, []) != Revision(expected, []))
+				if (!MatchesDeletionCustody(access.Guild.Id, current, managed, requireActivityManagement: target.Type == ChannelType.Category)
+					|| Revision(current, []) != Revision(expected, []))
 					return DeleteResult(deleted, "A channel changed during deletion. No further channels were removed.");
 				if (current.Type == ChannelType.Category && (await access.Guild.GetChannelsAsync(token)).Any(channel => channel.ParentId == current.Id))
 					return DeleteResult(deleted, "The category is no longer empty. The category was kept.");
@@ -338,10 +339,20 @@ internal static partial class TestingAppChannelRoutes
 	private static IResult DeleteResult(List<string> deleted, string message)
 		=> Results.Json(new { message, deleted = deleted.Count }, statusCode: 409);
 
-	private static bool IsManaged(Access access, DiscordChannel channel, IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
-		=> channel.GuildId == access.Guild.Id && managed.TryGetValue(channel.Id, out var saved)
-			&& (channel.Type == ChannelType.Category ? saved.ApplicationId is null
-				: channel.Type == ChannelType.Application && channel.ApplicationId is { } app && saved.ApplicationId == Format(app));
+	internal static bool MatchesDeletionCustody(ulong guildId, DiscordChannel channel,
+		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed, bool requireActivityManagement)
+	{
+		if (channel.GuildId != guildId)
+			return false;
+		var hasRecord = managed.TryGetValue(channel.Id, out var saved);
+		return channel.Type switch
+		{
+			ChannelType.Category => hasRecord && saved!.ApplicationId is null,
+			ChannelType.Application when channel.ApplicationId is > 0 and { } app
+				=> hasRecord ? saved!.ApplicationId == Format(app) : !requireActivityManagement,
+			_ => false
+		};
+	}
 
 	private static bool CanAdd(Access access, DiscordChannel category, IReadOnlyList<DiscordChannel> channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
@@ -351,7 +362,7 @@ internal static partial class TestingAppChannelRoutes
 	private static bool CanDelete(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
 	{
-		if (TrackerAppChannelProtection.IsProtectedTarget(channel, channels, access.TrackerId) || !IsManaged(access, channel, managed))
+		if (TrackerAppChannelProtection.IsProtectedTarget(channel, channels, access.TrackerId) || !MatchesDeletionCustody(access.Guild.Id, channel, managed, requireActivityManagement: false))
 			return false;
 		if (channel.Type == ChannelType.Application)
 			return CanList(access, channel) && HasSimpleOverwrites(access, channel)
@@ -362,7 +373,7 @@ internal static partial class TestingAppChannelRoutes
 		var children = channels.Where(child => child.ParentId == channel.Id).ToArray();
 		return children.Length is 0
 			? managed[channel.Id].CreatorId == Format(access.Member.Id)
-			: IsOwnedCategory(access, channel, channels) && children.All(child => IsManaged(access, child, managed));
+			: IsOwnedCategory(access, channel, channels) && children.All(child => MatchesDeletionCustody(access.Guild.Id, child, managed, requireActivityManagement: true));
 	}
 
 	private static async Task<Dictionary<ulong, ManagedTestingChannel>> ReadManagedAsync(TrackerDbContext db, string guildId, CancellationToken token)

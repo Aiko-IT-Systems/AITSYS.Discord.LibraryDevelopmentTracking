@@ -26,7 +26,35 @@ internal static class TestingAppChannelSmoke
 		var publicPlan = TestingAppChannelRoutes.BuildOverwrites(guild, false, [guest], [botOverwrite]);
 		Expect(publicPlan.Length is 1 && publicPlan[0].Target == bot, "Public access removes only the managed privacy overwrites.");
 		VerifyCustomOverwrites(guild, bot);
+		VerifyDeletionCustody();
 		Console.WriteLine("Passed: Testing app channel permission plans.");
+	}
+
+	private static void VerifyDeletionCustody()
+	{
+		const ulong guildId = 123456789012345678;
+		const ulong channelId = 123456789012345679;
+		const string appId = "123456789012345680";
+		DiscordChannel Decode(int type, string app) => Newtonsoft.Json.JsonConvert.DeserializeObject<DiscordChannel>($$"""
+			{"id":"{{channelId}}","guild_id":"{{guildId}}","type":{{type}},"name":"fixture","application_id":{{app}},"permission_overwrites":[]}
+			""")!;
+		var appChannel = Decode(21, $"\"{appId}\"");
+		var unlinked = Decode(21, "null");
+		var category = Decode(4, "null");
+		var managed = new Dictionary<ulong, ManagedTestingChannel>();
+		bool Check(DiscordChannel channel, bool cascade = false, ulong guild = guildId)
+			=> TestingAppChannelRoutes.MatchesDeletionCustody(guild, channel, managed, requireActivityManagement: cascade);
+		Expect(Check(appChannel), "A manually created, app-linked channel does not require an Activity record for standalone deletion.");
+		Expect(!Check(appChannel, cascade: true) && !Check(category), "Category deletion still requires records for both the category and its children.");
+		Expect(!Check(unlinked) && !Check(appChannel, guild: guildId + 1), "Unlinked and wrong-guild targets are ineligible.");
+		var record = new ManagedTestingChannel { GuildId = guildId.ToString(), ChannelId = channelId.ToString(), CreatorId = "123456789012345682", ApplicationId = appId };
+		managed[channelId] = record;
+		Expect(Check(appChannel) && Check(appChannel, cascade: true), "Activity-created channels remain eligible for either deletion path.");
+		record.ApplicationId = "123456789012345681";
+		Expect(!Check(appChannel) && !Check(appChannel, cascade: true), "A mismatching management record must not grant deletion.");
+		record.ApplicationId = null;
+		Expect(Check(category, cascade: true), "An Activity-managed category retains its existing deletion eligibility.");
+		Console.WriteLine("Passed: standalone app channel deletion allows missing Activity records, not category cascades.");
 	}
 
 	private static void VerifyCustomOverwrites(ulong guild, ulong bot)
