@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { Button, Card, Combobox, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, Text, TextInput, TrashIcon } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { ViewerAvatar } from "./viewer-avatar";
@@ -43,12 +43,17 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
 	const [busy, setBusy] = useState(false);
 	const [reload, setReload] = useState(0);
+	const [refreshing, setRefreshing] = useState(true);
 	const [loadError, setLoadError] = useState("");
 	const [error, setError] = useState("");
 	const [guestQuery, setGuestQuery] = useState("");
 	const [guestMatches, setGuestMatches] = useState<RegistryMember[]>([]);
 	const [guestPeople, setGuestPeople] = useState<Record<string, RegistryMember>>({});
 	const [guestError, setGuestError] = useState("");
+
+	const requestChannels = useEffectEvent((signal: AbortSignal) => fetchActivityJson<Snapshot>(endpoint, { signal }));
+	const requestGuests = useEffectEvent((query: string, signal: AbortSignal) =>
+		fetchActivityJson<RegistryMember[]>(endpoint + "/members?q=" + encodeURIComponent(query), { signal }));
 
 	useEffect(() => {
 		const query = guestQuery.trim();
@@ -57,25 +62,29 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 		if (!query.replace(/^@+/, "")) return;
 		const controller = new AbortController();
 		const timer = window.setTimeout(() => {
-			void fetchActivityJson<RegistryMember[]>(endpoint + "/members?q=" + encodeURIComponent(query), { signal: controller.signal })
+			void requestGuests(query, controller.signal)
 				.then((matches) => { if (!controller.signal.aborted) setGuestMatches(matches); })
 				.catch((cause: unknown) => { if (!controller.signal.aborted) setGuestError(describeActivityError(cause, "Could not find members.")); });
 		}, 250);
 		return () => { controller.abort(); window.clearTimeout(timer); };
-	}, [endpoint, fetchActivityJson, guestQuery]);
+	}, [endpoint, guestQuery]);
 
 	useEffect(() => {
 		const controller = new AbortController();
-		void fetchActivityJson<Snapshot>(endpoint, { signal: controller.signal }).then((data) => {
+		setRefreshing(true);
+		setLoadError("");
+		void requestChannels(controller.signal).then((data) => {
 			if (!controller.signal.aborted) {
 				setSnapshot(data);
 				setLoadError("");
 			}
 		}, (cause: unknown) => {
 			if (!controller.signal.aborted) setLoadError(describeActivityError(cause, "Could not load app channels."));
+		}).finally(() => {
+			if (!controller.signal.aborted) setRefreshing(false);
 		});
 		return () => controller.abort();
-	}, [endpoint, fetchActivityJson, reload]);
+	}, [endpoint, reload]);
 
 	const name = draft?.name.trim() ?? "";
 	const validName = name.length >= 2 && (draft?.category || /^[a-z0-9][a-z0-9-]*$/.test(name));
@@ -193,7 +202,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 							options={servers.map(({ id, name }) => ({ value: id, label: name }))} onChange={selectServer} />
 					</div>
 					<ActionTooltipButton aria-label="Refresh app channels" tooltip="Refresh app channels" icon={RefreshIcon}
-							variant="secondary" size="md" disabled={busy || !!draft || !!deleting} onClick={() => setReload((value) => value + 1)} />
+							variant="secondary" size="md" loading={refreshing} aria-busy={refreshing} disabled={refreshing || busy || !!draft || !!deleting} onClick={() => setReload((value) => value + 1)} />
 					{snapshot?.allowCategories && <Button text="Create category" variant="secondary" size="md"
 							onClick={() => newDraft(true)} />}
 					{snapshot && !readOnly && <Button text="Create app channel" variant="primary" size="md" disabled={!snapshot.canCreate || !snapshot.apps.length}
@@ -206,6 +215,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			<Text role="alert" variant="text-sm/normal">{loadError}</Text>
 			<Button text="Retry" variant="secondary" size="sm" onClick={() => setReload((value) => value + 1)} />
 		</div> : !snapshot ? <Text role="status" variant="text-sm/normal">Loading app channels…</Text> : <>
+			{refreshing && <Text role="status" variant="text-sm/normal" color="text-secondary">Refreshing app channels…</Text>}
 			{!readOnly && !snapshot.apps.length && <Text variant="text-sm/normal" color="text-secondary">You don’t maintain any registered bots in this server yet.</Text>}
 			{!readOnly && snapshot.apps.length > 0 && !snapshot.canCreate && <Text variant="text-sm/normal" color="text-secondary">An admin needs to choose a default category for this server.</Text>}
 			{!snapshot.channels.length && (readOnly || snapshot.apps.length > 0) && <Text variant="text-sm/normal" color="text-secondary">No app channels yet.</Text>}
