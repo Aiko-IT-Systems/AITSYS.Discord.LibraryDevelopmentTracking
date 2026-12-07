@@ -1,5 +1,6 @@
+import { ActivityPageHeading } from "../activity/activity-heading";
 import { useEffect, useState } from "react";
-import { Heading, TabBar, Text } from "@discord/mana";
+import { TabBar, Text } from "@discord/mana";
 import { TestBotRequestQueue } from "../activity/testing-self-service";
 import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-types";
 import { GitHubSyncPanel } from "./github-sync";
@@ -90,11 +91,9 @@ export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, show
 	];
 	return (
 		<TabBar.Panel id="admin" aria-label="Administration">
-			<section className="admin-page" aria-labelledby="admin-page-heading">
-				<header className="admin-page-header">
-					<Heading level={1} id="admin-page-heading">Administration</Heading>
-					<Text variant="text-md/normal" color="text-subtle" tag="p">{readOnly ? "Read-only access" : "Manage settings and access"}</Text>
-				</header>
+			<section className="activity-page" aria-labelledby="admin-page-heading">
+				<ActivityPageHeading id="admin-page-heading" title="Administration"
+					description={readOnly ? "Read-only access" : "Manage settings and access."} />
 				<div className="admin-section-surface">
 					<TabBar type="top-pill" selectedItem={selected} onItemSelect={(id) => {
 						if (typeof id !== "string" || !sections.some((section) => section.id === id)) return;

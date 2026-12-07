@@ -1,3 +1,4 @@
+import { ActivitySectionHeading } from "../activity/activity-heading";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Card, Chip, IconButton, SearchBar, Text, RefreshIcon } from "@discord/mana";
 
@@ -71,9 +72,7 @@ export function GitHubSyncPanel({ load, onError }: {
 
 	return (
 		<section className="admin-content-section" aria-label="GitHub Sync">
-			<header className="admin-content-section-heading">
-				<Text variant="heading-lg/semibold" tag="h2">GitHub Sync</Text>
-			</header>
+			<ActivitySectionHeading title="GitHub Sync" description="Review tracked pull requests and release sync." />
 			<div className="admin-access-content github-sync" aria-busy={loading}>
 				{snapshot && (
 					<Card padding={12}>

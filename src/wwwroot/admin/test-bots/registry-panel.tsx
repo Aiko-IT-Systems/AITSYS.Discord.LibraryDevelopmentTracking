@@ -1,3 +1,4 @@
+import { ActivitySectionHeading } from "../../activity/activity-heading";
 import { useState, useId, useEffectEvent, useEffect, useMemo } from "react";
 import { emptyRegistryDraft, memberName, toRegistryDraft } from "./model";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
@@ -92,11 +93,8 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 
 	return (
 		<section className="admin-content-section" aria-label="Bot Registry">
-			<header className="admin-content-section-heading">
-				<Text variant="heading-lg/semibold" tag="h2">Bot Registry</Text>
-			</header>
+			<ActivitySectionHeading title="Bot Registry" description="Keep track of bots, who maintains them, and what they’re testing." />
 			<div className="admin-access-content test-bot-registry" aria-busy={busy}>
-				<Text variant="text-sm/normal" color="text-secondary">Keep track of bots, who maintains them, and what they’re testing.</Text>
 				{snapshot && !snapshot.guilds.length && <Text variant="text-sm/normal">No registry servers are configured.</Text>}
 				{snapshot && snapshot.guilds.length > 0 && (
 					<>
@@ -152,7 +150,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 							<Switch label="Show retired bots" checked={showRetired} onChange={(value) => { setShowRetired(value); setExpandedBot(null); }} />
 						</div>
 						{!visibleBots.length && !busy && <Text variant="text-sm/normal">{query ? "No bots match this search." : showRetired ? "No retired bots listed here." : "No active bots listed here."}</Text>}
-						<div key={guildId + ":" + showRetired} className="test-bot-list" role="region" aria-label="Bot results" tabIndex={0}>
+						<div key={guildId + ":" + showRetired} className="test-bot-list activity-list" role="region" aria-label="Bot results" tabIndex={0}>
 							{visibleBots.map((bot) => {
 								const name = botDisplayName(bot.botId);
 								const registrationGuildId = bot.registrationGuildId;
@@ -166,13 +164,14 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 								const shownMaintainers = bot.maintainerIds.slice(0, 4);
 								const moreMaintainers = bot.maintainerIds.length - shownMaintainers.length;
 								return (
-									<Card key={bot.botId} padding={12} className="test-bot-row">
+									<article key={bot.botId} className="activity-list-item test-bot-row">
 										<div className="test-bot-row-header">
 											{avatar(bot.botId, name)}
 											<button type="button" className="test-bot-disclosure" aria-label={"Details for " + name}
 												aria-expanded={isExpanded} aria-controls={detailsId}
 												onClick={() => setExpandedBot(isExpanded ? null : { guildId, botId: bot.botId })}>
 												<Text variant="text-md/semibold" tag="span">{name}</Text>
+												{bot.libraryId && <Text variant="text-xs/normal" color="text-subtle" tag="span">{libraryName(bot.libraryId)}</Text>}
 											</button>
 											<div className="test-bot-maintainer-preview" role="group" aria-label="Maintainers">
 												{shownMaintainers.map((id) => avatar(id, "Discord user " + id))}
@@ -182,56 +181,62 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 										</div>
 										<div id={detailsId} className="test-bot-row-details" hidden={!isExpanded}>
 											{bot.retiredAt && <div><Chip text="Retired" /></div>}
-											<dl className="test-bot-facts">
-												<div>
-													<dt>Library</dt>
-													<dd>{libraryName(bot.libraryId)}</dd>
-												</div>
-												<div>
-													<dt>Bot ID</dt>
-													<dd className="test-bot-snowflake">{bot.botId}</dd>
-												</div>
-												<div>
-													<dt>Last observed</dt>
-													<dd>{bot.lastSeenAt ? new Date(bot.lastSeenAt).toLocaleString() : "Not observed yet"}</dd>
-												</div>
-												<div>
-													<dt>Seen in</dt>
-													<dd>{locations.length ? locations.join(", ") : "No match in member cache"}</dd>
-												</div>
-												<div className="test-bot-fact-wide">
-													<dt>App channels in this server</dt>
-													<dd>{snapshot.appChannels == null ? "Unavailable" : appChannels.length === 0 ? "None visible" :
-														<div className="test-bot-counts">{appChannels.map((channel) => {
-															if (channel.preview)
-																return <button key={channel.id} type="button" className="test-bot-channel-link"
-																	onClick={() => onSuccess?.("This is a sample channel. Live channel links open in Discord.")}>#{channel.name}</button>;
-															const href = "https://discord.com/channels/" + guildId + "/" + channel.id;
-															return <a key={channel.id} className="test-bot-channel-link" href={href} target="_blank" rel="noopener noreferrer"
-																onClick={(event) => {
-																	if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-																	event.preventDefault();
-																	void openActivityLink(href).catch((cause) => onError(cause, "Couldn't open the app channel"));
-																}}>#{channel.name}</a>;
-														})}</div>}</dd>
-												</div>
-												{registeredElsewhere && registrationServer && <div>
-													<dt>Registered in</dt>
-													<dd>{registrationServer}</dd>
-												</div>}
-												{installerId && <div>
-													<dt>Added by</dt>
-													<dd className="test-bot-identity">{avatar(installerId, "Discord user " + installerId)} {personLabel(installerId)}</dd>
-												</div>}
-												<div className="test-bot-fact-wide">
-													<dt>Maintainers</dt>
-													<dd>{bot.maintainerIds.length ? renderMaintainers(bot.maintainerIds, false) : "None assigned"}</dd>
-												</div>
-												{bot.purpose && <div className="test-bot-fact-wide">
-													<dt>Purpose</dt>
-													<dd className="test-bot-purpose">{bot.purpose}</dd>
-												</div>}
-											</dl>
+											<div className="test-bot-detail-columns">
+												<section className="test-bot-detail-group" aria-labelledby={detailsId + "-registration"}>
+													<Text id={detailsId + "-registration"} tag="h3" variant="text-sm/semibold">Registration</Text>
+													<dl className="test-bot-facts">
+														<div>
+															<dt>Bot ID</dt>
+															<dd className="test-bot-snowflake">{bot.botId}</dd>
+														</div>
+														<div>
+															<dt>Last observed</dt>
+															<dd>{bot.lastSeenAt ? new Date(bot.lastSeenAt).toLocaleString() : "Not observed yet"}</dd>
+														</div>
+														<div>
+															<dt>Seen in</dt>
+															<dd>{locations.length ? locations.join(", ") : "No match in member cache"}</dd>
+														</div>
+														{registeredElsewhere && registrationServer && <div>
+															<dt>Registered in</dt>
+															<dd>{registrationServer}</dd>
+														</div>}
+														{installerId && <div>
+															<dt>Added by</dt>
+															<dd className="test-bot-identity">{avatar(installerId, "Discord user " + installerId)} {personLabel(installerId)}</dd>
+														</div>}
+														{bot.purpose && <div>
+															<dt>Purpose</dt>
+															<dd className="test-bot-purpose">{bot.purpose}</dd>
+														</div>}
+													</dl>
+												</section>
+												<section className="test-bot-detail-group" aria-labelledby={detailsId + "-access"}>
+													<Text id={detailsId + "-access"} tag="h3" variant="text-sm/semibold">Access</Text>
+													<dl className="test-bot-facts">
+														<div>
+															<dt>App channels in this server</dt>
+															<dd>{snapshot.appChannels == null ? "Unavailable" : appChannels.length === 0 ? "None visible" :
+																<div className="test-bot-counts">{appChannels.map((channel) => {
+																	if (channel.preview)
+																		return <button key={channel.id} type="button" className="test-bot-channel-link"
+																			onClick={() => onSuccess?.("This is a sample channel. Live channel links open in Discord.")}>#{channel.name}</button>;
+																	const href = "https://discord.com/channels/" + guildId + "/" + channel.id;
+																	return <a key={channel.id} className="test-bot-channel-link" href={href} target="_blank" rel="noopener noreferrer"
+																		onClick={(event) => {
+																			if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+																			event.preventDefault();
+																			void openActivityLink(href).catch((cause) => onError(cause, "Couldn't open the app channel"));
+																		}}>#{channel.name}</a>;
+																})}</div>}</dd>
+														</div>
+														<div>
+															<dt>Maintainers</dt>
+															<dd>{bot.maintainerIds.length ? renderMaintainers(bot.maintainerIds, false) : "None assigned"}</dd>
+														</div>
+													</dl>
+												</section>
+											</div>
 											<div className="test-bot-actions">
 												{registeredElsewhere ? (
 													<Button text="Open registration server" variant="secondary" size="sm" disabled={busy || !!draft || !!confirmation}
@@ -254,7 +259,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 													}} />}
 											</div>
 										</div>
-									</Card>
+									</article>
 								);
 							})}
 						</div>

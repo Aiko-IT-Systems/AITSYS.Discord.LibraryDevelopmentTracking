@@ -1,3 +1,4 @@
+import { ActivitySectionHeading } from "../activity/activity-heading";
 import type { TrackerDetails, Library } from "./model";
 import type { PresenceEditor } from "./edit-presence";
 import { useState, useRef, useMemo } from "react";
@@ -12,7 +13,6 @@ import {
 } from "./library-display";
 import { statuses } from "./status-chart";
 import {
-	Heading,
 	Text,
 	Switch,
 	SearchBar,
@@ -147,14 +147,8 @@ export function LibrariesTable({
 	);
 	return (
 		<section className="surface libraries-panel">
-			<header className="surface-heading">
-				<div>
-					<Heading level={2}>Libraries</Heading>
-					<Text variant="text-sm/normal" color="text-subtle" tag="p">
-						Implementation state for this feature
-					</Text>
-				</div>
-				<div className="library-table-controls">
+			<ActivitySectionHeading className="surface-heading" title="Libraries" description="Implementation state for this feature"
+				actions={<div className="library-table-controls">
 					<Switch
 						label="Show only my libraries"
 						checked={ownLibrariesFilter}
@@ -201,8 +195,8 @@ export function LibrariesTable({
 							}
 						/>
 					</BasePopover>
-				</div>
-			</header>
+				</div>}
+			/>
 			<div className="table-wrap">
 				<Table stickyHeader>
 					<TableHeader>

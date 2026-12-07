@@ -14,6 +14,7 @@ import {
 } from "@discord/mana";
 import type { RefObject } from "react";
 import type { Chart } from "chart.js";
+import { ActivitySectionHeading } from "../activity/activity-heading";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { openActivityLink, openActivityMediaViewer, openTrackedMediaInViewer } from "../activity/discord-actions";
 import type { ViewerIdentity } from "../activity/session";
@@ -306,21 +307,9 @@ export function TrackerDashboard({
 					</section>
 					<section className="chart-grid">
 						<article className="surface chart-panel">
-							<header className="surface-heading">
-								<div>
-									<Heading level={2}>
-										Language support
-									</Heading>
-									<Text
-										variant="text-sm/normal"
-										color="text-subtle"
-										tag="p"
-									>
-										Implementation status
-										grouped by language
-									</Text>
-								</div>
-								<ActionTooltipButton
+							<ActivitySectionHeading className="surface-heading" title="Language support"
+								description="Implementation status grouped by language"
+								actions={<ActionTooltipButton
 									aria-label="Share"
 									tooltip="Share chart"
 									variant="secondary"
@@ -335,8 +324,8 @@ export function TrackerDashboard({
 											"language",
 										)
 									}
-								/>
-							</header>
+								/>}
+							/>
 							<div className="chart-canvas">
 								<StatusChart
 									kind="bar"

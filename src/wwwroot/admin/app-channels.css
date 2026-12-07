@@ -1,11 +1,18 @@
 .admin-app-channels,
-.admin-app-channel-toolbar {
+.admin-app-channel-filters {
 	display: grid;
 	gap: 12px;
 	min-width: 0;
 }
 
-.admin-app-channel-heading,
+.admin-app-channel-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto;
+	align-items: start;
+	gap: 8px 16px;
+}
+
+.admin-app-channel-identity,
 .admin-app-channel-title,
 .admin-app-channel-people,
 .admin-app-channel-person {
@@ -15,22 +22,25 @@
 	min-width: 0;
 }
 
-.admin-app-channel-heading {
-	justify-content: space-between;
+.admin-app-channel-identity > svg {
+	flex-shrink: 0;
+	color: var(--text-subtle);
 }
 
-.admin-app-channel-tools {
+.admin-app-channel-copy {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 8px;
+	gap: 2px;
 	min-width: 0;
-	width: min(100%, 16rem);
 }
 
 .admin-app-channel-title,
 .admin-app-channel-people {
 	flex-wrap: wrap;
+}
+
+.admin-app-channel-title h3 {
+	margin: 0;
+	overflow-wrap: anywhere;
 }
 
 .admin-app-channel-person {
@@ -48,20 +58,16 @@
 
 .admin-app-channel-facts {
 	display: grid;
-	gap: 6px;
-	margin: 8px 0 0;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+	gap: 6px 12px;
+	margin: 0;
 	font-size: 13px;
 }
 
-.admin-app-channel-facts > div {
-	display: grid;
-	grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
-	gap: 8px;
-	align-items: baseline;
-}
-
 .admin-app-channel-facts dt {
-	color: var(--text-secondary);
+	font-size: 12px;
+	color: var(--text-subtle);
+	margin-block-end: 4px;
 }
 
 .admin-app-channel-facts dd {
@@ -73,16 +79,10 @@
 	overflow-wrap: anywhere;
 }
 
-@media (max-width: 520px) {
-	.admin-app-channel-toolbar .admin-app-channel-heading {
-		align-items: flex-start;
-		flex-direction: column;
-	}
-
-	.admin-app-channel-facts > div {
-		grid-template-columns: 1fr;
-		gap: 4px;
-	}
+.admin-app-channel-facts .admin-app-channel-role-access {
+	margin-block-start: 2px;
+	color: var(--text-subtle);
+	font-size: 12px;
 }
 
 .admin-app-channel-missing summary {
@@ -93,4 +93,21 @@
 
 .admin-app-channel-missing[open] .admin-app-channel-people {
 	margin-top: 8px;
+}
+
+@media (max-width: 680px) {
+	.admin-app-channel-row {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.admin-app-channel-facts {
+		grid-column: 1 / -1;
+		grid-row: 2;
+		margin-inline-start: 28px;
+	}
+
+	.admin-app-channel-action {
+		grid-column: 2;
+		grid-row: 1;
+	}
 }

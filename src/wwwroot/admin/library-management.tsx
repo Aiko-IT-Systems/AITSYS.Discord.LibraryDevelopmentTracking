@@ -1,3 +1,4 @@
+import { ActivitySectionHeading } from "../activity/activity-heading";
 import { useEffect, useEffectEvent, useState, useRef } from "react";
 import { HttpError, describeActivityError } from "../activity/http";
 import { ActionTooltipButton } from "../action-tooltip-button";
@@ -296,9 +297,7 @@ export function LibraryManagementPanel({ readOnly, load, loadUsage, createLibrar
 
 	return (
 		<section className="admin-content-section" aria-label="Library Management">
-			<header className="admin-content-section-heading">
-				<Text variant="heading-lg/semibold" tag="h2">Library Management</Text>
-			</header>
+			<ActivitySectionHeading title="Library Management" description="Browse and manage the libraries shown in the tracker." />
 			<div className="admin-access-content library-management" aria-busy={pending}>
 				{mode === "list" && (
 					<>

@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Button, Card, Combobox, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, Text, TextInput, TrashIcon } from "@discord/mana";
+import { ActivitySectionHeading, ActivitySectionStatus } from "./activity-heading";
 import { CapacityNotice } from "./capacity-notice";
 import { useAppChannelMembers } from "./use-app-channel-members";
 import { ActionTooltipButton } from "../action-tooltip-button";
@@ -196,7 +197,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 		const app = channel.appId ? botsById.get(channel.appId) : undefined;
 		const botName = app?.name ?? channel.appId ?? "";
 		return <div key={channel.id}
-			className={nested ? "testing-channel-row testing-server-row" : "testing-channel-row testing-record"}>
+			className={nested ? "activity-list-item testing-channel-row testing-channel-child" : "activity-list-item testing-channel-row"}>
 			<div className="testing-identity">
 				<HashmarkIcon size={20} aria-hidden="true" />
 				<div className="testing-record-details">
@@ -220,28 +221,25 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 	if (readOnly && !snapshot?.channels.length && servers.length === 1) return null;
 	return <Card padding={16}>
 	<div className="form-stack">
-		<header className="testing-app-channel-heading">
-			<div className="testing-app-channel-header-row">
-				<Text variant="heading-lg/semibold" tag="h2">App channels</Text>
-				<div className="testing-app-channel-toolbar">
-					<div className="testing-app-channel-server">
+		<ActivitySectionHeading className="testing-app-channel-section" title="App channels"
+			description={readOnly ? "Open app channels for your registered bots." : "Open and manage app channels for your registered bots."}
+			actions={<>
+				<div className="activity-server-controls">
 						<Select<string> label="Server for app channels" fullWidth value={server.id} disabled={busy || !!draft || !!deleting}
 							options={servers.map(({ id, name }) => ({ value: id, label: name }))} onChange={selectServer} />
-					</div>
 					<ActionTooltipButton aria-label="Refresh app channels" tooltip="Refresh app channels" icon={RefreshIcon}
 							variant="secondary" size="md" loading={refreshing} aria-busy={refreshing} disabled={refreshing || busy || !!draft || !!deleting} onClick={() => setReload((value) => value + 1)} />
+				</div>
+				<div className="activity-section-buttons">
 					{snapshot?.allowCategories && <Button text="Create category" variant="secondary" size="md" disabled={!hasEligibleBot || serverFull || categoriesFull}
 							onClick={() => newDraft(true)} />}
 					{snapshot && !readOnly && <Button text="Create app channel" variant="primary" size="md" disabled={!hasEligibleBot || serverFull || defaultFull || !snapshot.canCreate}
 							onClick={() => newDraft(false)} />}
 				</div>
-			</div>
-			<Text tag="p" variant="text-sm/normal" color="text-secondary">{readOnly ? "Open app channels for your registered bots." : "Open and manage app channels for your registered bots."}</Text>
-		</header>
-		{loadError ? <div className="test-bot-list-tools">
-			<Text role="alert" variant="text-sm/normal">{loadError}</Text>
-			<Button text="Retry" variant="secondary" size="sm" onClick={() => setReload((value) => value + 1)} />
-		</div> : !snapshot ? <Text role="status" variant="text-sm/normal">Loading app channels…</Text> : <>
+			</>}
+		/>
+		{loadError ? <ActivitySectionStatus error onRetry={() => setReload((value) => value + 1)}>{loadError}</ActivitySectionStatus>
+			: !snapshot ? <ActivitySectionStatus loading>Loading app channels…</ActivitySectionStatus> : <>
 			{refreshing && <Text role="status" variant="text-sm/normal" color="text-secondary">Refreshing app channels…</Text>}
 			{!readOnly && <>
 				{snapshot.serverChannels && <CapacityNotice free={snapshot.serverChannels.remaining} limit={snapshot.serverChannels.limit}
@@ -254,11 +252,12 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			{!readOnly && !snapshot.apps.length && <Text variant="text-sm/normal" color="text-secondary">You don’t maintain any registered bots in this server yet.</Text>}
 			{!readOnly && snapshot.apps.length > 0 && !snapshot.canCreate && <Text variant="text-sm/normal" color="text-secondary">An admin needs to choose a default category for this server.</Text>}
 			{!snapshot.channels.length && (readOnly || snapshot.apps.length > 0) && <Text variant="text-sm/normal" color="text-secondary">No app channels yet.</Text>}
+			{snapshot.channels.length > 0 && <div className="activity-list" role="region" aria-label="App channel list">
 			{categories.map((category) => {
 				const children = childrenByParent.get(category.id) ?? [];
 				const isOpen = expanded.has(category.id);
 				const groupId = "testing-app-category-" + category.id;
-				return <article className="testing-record" key={category.id}>
+				return <article className="activity-list-item testing-channel-category" key={category.id}>
 					<div className="testing-channel-row">
 						<div className="test-bot-counts">
 							<Text variant="text-sm/semibold">{category.name}</Text>
@@ -278,10 +277,11 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 					</div>
 					{!readOnly && category.childSlots && <CapacityNotice free={category.childSlots.remaining} limit={category.childSlots.limit}
 						slotLabel="channel" emptyDetail="This app category is full." lowDetail="This app category is nearly full." />}
-					{isOpen && <div id={groupId}>{children.map((channel) => channelRow(channel, true))}</div>}
+					{isOpen && <div id={groupId} className="testing-channel-children">{children.map((channel) => channelRow(channel, true))}</div>}
 				</article>;
 			})}
 			{standaloneChannels.map((channel) => channelRow(channel))}
+			</div>}
 		</>}
 		<Modal open={draft !== null} onClose={() => { if (!busy) setDraft(null); }} dismissable={!busy} size="md">
 			<ModalHeader title={draft?.target ? draft.category ? "Edit access" : "Edit app channel" : draft?.category ? "Create category" : "Create app channel"} subtitle={draft?.target?.name ?? draft?.parent?.name ?? server.name} />
@@ -355,7 +355,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 					variant: "primary", loading: busy, disabled: busy || !valid, onClick: () => void save() },
 			]} />
 		</Modal>
-		<Modal open={deleting !== null} onClose={() => { if (!busy) setDeleting(null); }} dismissable={!busy} size="md">
+		<Modal open={deleting !== null} onClose={() => { if (!busy) setDeleting(null); }} dismissable={!busy} role="alertdialog" size="sm">
 			<ModalHeader title={deleting?.isCategory ? "Delete category?" : "Delete app channel?"} subtitle={deleting?.name} />
 			<ModalBody>
 				<Text tag="p" variant="text-sm/normal">{deleting?.isCategory && deleteChildren.length

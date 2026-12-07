@@ -1,18 +1,18 @@
+import { ActivityPageHeading, ActivitySectionHeading } from "./activity-heading";
 import { CapacityNotice } from "./capacity-notice";
 import { TestingAppChannels } from "./testing-app-channels";
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
 import {
 	Button,
 	Card,
 	ChevronDownIcon,
 	ChevronUpIcon,
-	Heading,
+	Chip,
 	InlineNotice,
 	Modal,
 	ModalActionBar,
 	ModalBody,
-	ModalFooter,
 	ModalHeader,
 	Select,
 	TabBar,
@@ -70,13 +70,6 @@ function RegistrationServerPicker({ guilds, value, disabled, onChange }: {
 	</div>;
 }
 
-function TestingHeader() {
-	return <header className="admin-page-header">
-		<Heading level={1}>Testing</Heading>
-		<Text variant="text-md/normal" color="text-subtle" tag="p">Register bots and manage where you test them.</Text>
-	</header>;
-}
-
 export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchActivityJson, onError, onSuccess, initialGuildId }: {
 	snapshot: TestingSelfServiceSnapshot | null;
 	loadFailed: boolean;
@@ -105,7 +98,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		measure();
 		return () => { observer.disconnect(); list.style.removeProperty("max-block-size"); };
 	}, [snapshot?.requests]);
-	const registrationFormId = useId();
+	const registrationForm = useRef<HTMLFormElement>(null);
 	const [botId, setBotId] = useState("");
 	const [purpose, setPurpose] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -163,6 +156,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		return () => { controller.abort(); window.clearTimeout(timer); window.clearTimeout(deadline); };
 	}, [visibilityPath]);
 	const visibilityPending = !!visibilityPath && visibility?.path !== visibilityPath;
+	const canSubmitRegistration = !busy && !visibilityPending && !!selectedGuild && isDiscordSnowflake(botId.trim());
 	const privateBotNotice = visibility?.path === visibilityPath && visibility.botPublic === false
 		? <InlineNotice type="warning"><strong>This bot is private.</strong> Enable Public Bot in the Discord Developer Portal until registration is complete. You can turn it off again after the bot is added.</InlineNotice>
 		: null;
@@ -228,8 +222,8 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	if (!snapshot?.guilds.length)
 		return (
 			<TabBar.Panel id="test-bots" aria-label="Testing">
-				<div className="form-stack">
-					<TestingHeader />
+				<div className="activity-page">
+					<ActivityPageHeading title="Testing" description="Register bots and manage where you test them." />
 					<Card padding={16}>
 						<div className="form-stack">
 							<Text variant="text-sm/normal">
@@ -245,11 +239,11 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 
 	return (
 		<TabBar.Panel id="test-bots" aria-label="Testing">
-			<div className="form-stack">
-				<TestingHeader />
+			<div className="activity-page">
+				<ActivityPageHeading title="Testing" description="Register bots and manage where you test them." />
 				{snapshot.claims.length > 0 && <Card padding={16}>
 					<div className="form-stack">
-						<Text variant="heading-lg/semibold" tag="h2">Ready to claim</Text>
+						<ActivitySectionHeading title="Ready to claim" />
 						{snapshot.claims.map((claim) => <div className="test-bot-list-tools" key={claim.guildId + ":" + claim.botId}>
 							<Text variant="text-sm/normal">{claim.botName ?? "Bot " + claim.botId} · {guildName(claim.guildId)}</Text>
 							<Button text="Claim as maintainer" size="sm" variant="secondary" disabled={busy}
@@ -259,11 +253,10 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				</Card>}
 				<Card padding={16}>
 					<div className="form-stack">
-						<div className="test-bot-list-tools">
-							<Text variant="heading-lg/semibold" tag="h2">Your registered bots</Text>
+						<ActivitySectionHeading title="Your registered bots" actions={
 							<Button text="Request registration" variant="primary" size="md" disabled={busy}
 								onClick={() => { setRegistrationError(""); setRegistrationOpen(true); }} />
-						</div>
+						} />
 						{registeredBots.size === 0 && <Text variant="text-sm/normal" color="text-secondary">No registered bots yet.</Text>}
 						{Array.from(registeredBots.values()).sort(([left], [right]) =>
 							(left.botName ?? left.botId).localeCompare(right.botName ?? right.botId, undefined, { numeric: true, sensitivity: "base" })
@@ -328,17 +321,21 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<TestingAppChannels servers={snapshot.guilds} fetchActivityJson={fetchActivityJson} onError={onError} onSuccess={onSuccess} />
 				{snapshot.requests.length > 0 && <Card padding={16}>
 					<div className="form-stack">
-						<Text variant="heading-lg/semibold" tag="h2">Your requests</Text>
+						<ActivitySectionHeading title="Your requests" />
 						{snapshot.requests.length >= 100 && <Text variant="text-sm/normal" color="text-secondary">Showing the latest 100 requests.</Text>}
 						<div ref={requestList} className="test-bot-list testing-request-list" role="region" aria-label="Your request history" tabIndex={0}>
-							{snapshot.requests.map((request) => <article className="testing-record" key={request.id}>
-							<div className="test-bot-list-tools">
-								<BotIdentity bot={request} onError={onError} />
-								<span className="testing-status">{request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}</span>
-							</div>
-							<Text variant="text-sm/normal" color="text-secondary">{request.kind === "removal" ? "Removal" : "Registration"} · {guildName(request.guildId)}</Text>
-							{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
-						</article>)}
+							{snapshot.requests.map((request) => <article className="activity-list-item testing-request" key={request.id}>
+								<div className="test-bot-list-tools">
+									<BotIdentity bot={request} onError={onError} />
+									<Chip text={request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}
+										variant={request.decision === "approved" ? "greenLight" : request.decision === "declined" ? "redLight" : "yellowLight"} />
+								</div>
+								<Text variant="text-sm/normal" color="text-subtle">{request.kind === "removal" ? "Removal" : "Registration"} · {guildName(request.guildId)}</Text>
+								{request.purpose && <dl className="testing-request-reason">
+									<dt>{request.kind === "removal" ? "Removal reason" : "Testing purpose"}</dt>
+									<dd>{request.purpose}</dd>
+								</dl>}
+							</article>)}
 						</div>
 					</div>
 				</Card>}
@@ -346,22 +343,25 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 			<Modal open={registrationOpen} onClose={() => { if (!busy) setRegistrationOpen(false); }} dismissable={!busy} size="md">
 				<ModalHeader title="Request registration" />
 				<ModalBody>
-					<form id={registrationFormId} className="form-stack" onSubmit={(event) => {
+					<form ref={registrationForm} className="form-stack" onSubmit={(event) => {
 						event.preventDefault();
-						if (!visibilityPending && selectedGuild && isDiscordSnowflake(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
+						if (canSubmitRegistration) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
 					}}>
 						<RegistrationServerPicker guilds={snapshot.guilds} value={selectedGuild} onChange={setGuild} disabled={busy} />
 						<TextInput label="Application ID" value={botId} onChange={setBotId} required maxLength={20} disabled={busy} />
 						{privateBotNotice}
 						<TextInput label="What are you testing? (optional)" value={purpose} onChange={setPurpose} maxLength={500} disabled={busy} />
 						{registrationError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{registrationError}</Text>}
+						{/* Keep implicit Enter submission with the visible action outside the form. */}
+						<button type="submit" hidden disabled={!canSubmitRegistration} />
 					</form>
 				</ModalBody>
-				<ModalFooter className="testing-registration-actions">
-					<Button text="Cancel" variant="secondary" disabled={busy} onClick={() => setRegistrationOpen(false)} />
-					<Button type="submit" form={registrationFormId} text="Send request" variant="primary"
-						loading={busy || visibilityPending} disabled={busy || visibilityPending || !selectedGuild || !isDiscordSnowflake(botId.trim())} />
-				</ModalFooter>
+				<ModalActionBar actions={[
+					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setRegistrationOpen(false) },
+					{ text: "Send request", variant: "primary", loading: busy || visibilityPending,
+						disabled: !canSubmitRegistration,
+						onClick: () => registrationForm.current?.requestSubmit() },
+				]} />
 			</Modal>
 			<Modal open={addingServer !== null} onClose={() => { if (!busy) setAddingServer(null); }} dismissable={!busy} size="md">
 				<ModalHeader title="Request another server" subtitle={addingServer?.bot.botName ?? addingServer?.bot.botId} />
@@ -500,9 +500,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 
 	return (
 		<section className="admin-content-section" aria-label="Bot Requests">
-			<header className="admin-content-section-heading">
-				<Text variant="heading-lg/semibold" tag="h2">Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
-			</header>
+			<ActivitySectionHeading title={requests ? `Bot Requests (${requests.length})` : "Bot Requests"} />
 			<div className="admin-access-content test-bot-registry">
 				{reviewNotice && <Text variant="text-sm/medium" tag="p" role="status">{reviewNotice}</Text>}
 				{requests === null ? <Text variant="text-sm/normal">Loading requests…</Text> : !requests.length
@@ -529,7 +527,8 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 						</Card>
 					))}
 			</div>
-			<Modal open={review !== null} onClose={() => { if (!busy) setReview(null); }} dismissable={!busy} size="md">
+			<Modal open={review !== null} onClose={() => { if (!busy) setReview(null); }} dismissable={!busy}
+				role={approvingRegistration ? "dialog" : "alertdialog"} size="sm">
 				<ModalHeader title={approvingRemoval ? "Approve bot removal?" : approvingRegistration ? "Approve bot registration?" : "Decline bot request?"} subtitle={review?.request.serverName} />
 				<ModalBody>
 					{review && <div className="form-stack">
@@ -542,7 +541,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 						{reviewError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{reviewError}</Text>}
 					</div>}
 				</ModalBody>
-				<ModalActionBar className={approvingRegistration ? "test-bot-approve-action-bar" : undefined} actions={[
+				<ModalActionBar actions={[
 					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setReview(null) },
 					{ text: approvingRemoval ? "Approve and remove" : approvingRegistration ? "Approve registration" : "Decline request", variant: approvingRegistration ? "primary" : "critical-primary", disabled: busy || readOnly, loading: busy, onClick: () => void decide() },
 				]} />

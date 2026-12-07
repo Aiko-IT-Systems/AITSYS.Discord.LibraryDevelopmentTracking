@@ -167,7 +167,8 @@ export function RegistryEditorDialog({ editor, libraries, installerId, guildName
 		? confirmation.action === "retire" ? "Retire bot?" : confirmation.action === "restore" ? "Restore bot?" : "Confirm bot details"
 		: draft?.revision === null ? "Register a bot" : "Edit bot";
 	return (
-		<Modal open={!!(draft || confirmation)} onClose={closeEditor} dismissable={!busy} size="md">
+		<Modal open={!!(draft || confirmation)} onClose={closeEditor} dismissable={!busy}
+			role={confirmation?.action === "retire" ? "alertdialog" : "dialog"} size={confirmation ? "sm" : "md"}>
 			<ModalHeader title={modalTitle} subtitle={guildName} />
 			<ModalBody>
 				{confirmation ? (

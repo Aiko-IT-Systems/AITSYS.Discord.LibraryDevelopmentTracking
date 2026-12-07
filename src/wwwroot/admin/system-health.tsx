@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Card, Chip, IconButton, Text, RefreshIcon } from "@discord/mana";
+import { ActionTooltipButton } from "../action-tooltip-button";
+import { ActivitySectionHeading } from "../activity/activity-heading";
+import { Card, Chip, Text, RefreshIcon } from "@discord/mana";
 
 export type SystemHealthSnapshot = {
 	checkedAt: string;
@@ -56,19 +58,16 @@ export function SystemHealthPanel({ load, onError }: {
 
 	return (
 		<section className="admin-content-section" aria-label="System health">
-			<header className="admin-content-section-heading">
-				<Text variant="heading-lg/semibold" tag="h2">System health</Text>
-			</header>
+			<ActivitySectionHeading title="System health" description="Check the services that keep the tracker running." actions={
+				<ActionTooltipButton aria-label="Refresh system health" tooltip="Refresh system health" size="md" icon={RefreshIcon}
+					variant="secondary" loading={loading} onClick={() => void refresh()} />
+			} />
 			<div className="admin-access-content" aria-busy={loading}>
-				<div className="system-health-toolbar">
-					<Text variant="text-sm/normal" color="text-subtle" tag="p" role="status">
-						{loading ? "Checking this instance…" : snapshot
-							? <>Last checked <time dateTime={snapshot.checkedAt}>{new Date(snapshot.checkedAt).toLocaleTimeString()}</time> on this instance.</>
-							: "No health snapshot yet."}
-					</Text>
-					<IconButton aria-label="Refresh system health" title="Refresh system health" size="md" icon={RefreshIcon}
-						variant="secondary" loading={loading} onClick={() => void refresh()} />
-				</div>
+				<Text className="system-health-status" variant="text-sm/normal" color="text-subtle" tag="p" role="status">
+					{loading ? "Checking this instance…" : snapshot
+						? <>Last checked <time dateTime={snapshot.checkedAt}>{new Date(snapshot.checkedAt).toLocaleTimeString()}</time> on this instance.</>
+						: "No health snapshot yet."}
+				</Text>
 				{snapshot && (
 					<>
 						<div className="system-health-grid">

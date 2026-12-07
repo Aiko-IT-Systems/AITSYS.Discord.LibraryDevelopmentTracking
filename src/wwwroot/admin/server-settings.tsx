@@ -1,3 +1,4 @@
+import { ActivitySectionHeading, ActivitySectionStatus } from "../activity/activity-heading";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import {
 	Button,
@@ -8,6 +9,7 @@ import {
 	ModalHeader,
 	Select,
 	Switch,
+	TabBar,
 	Text,
 	ChevronSmallDownIcon,
 } from "@discord/mana";
@@ -24,11 +26,17 @@ type Role = { id: string; name: string; assignableToBots: boolean };
 type Library = { id: string; name: string; isActive: boolean; discordRoleId?: string | null; language?: string | null };
 type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[]; categories?: { id: string; name: string }[] };
 type Editor = { snapshot: Snapshot; draft: Draft };
+const settingsTabs = [
+	{ id: "server-roles", label: "Roles" },
+	{ id: "server-library", label: "Library access" },
+	{ id: "server-channels", label: "App channels" },
+] as const;
+type SettingsTab = typeof settingsTabs[number]["id"];
 const roleFields: { key: RoleField; label: string; description: string }[] = [
-	{ key: "applicationRoleId", label: "Application role", description: "Choose the role to use when auto-assigning roles to new bots." },
-	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Lets members request, claim, and manage their own bots in this server. If library role mappings are on, members can also edit the libraries linked to their other roles." },
-	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Lets members request, claim, and manage their own bots in this server." },
-	{ key: "userRoleId", label: "User role", description: "Lets members request, claim, and manage their own bots. Does not grant tracker editing or unpublished tracker access." },
+	{ key: "applicationRoleId", label: "Application role", description: "Role to give newly added bots." },
+	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Also grants library editing when role mappings are on." },
+	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Can manage their own bots and optionally view unpublished trackers." },
+	{ key: "userRoleId", label: "User role", description: "Can manage their own bots, without extra tracker access." },
 ];
 
 function SettingRow({ label, icon, description, children }: { label: string; icon?: ReactNode; description?: string; children: ReactNode }) {
@@ -117,6 +125,7 @@ function draftOf(value: Snapshot): Draft {
 }
 
 export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { readOnly: boolean; fetchActivityJson: ActivityJsonFetcher; onSaved: () => void }) {
+	const [section, setSection] = useState<SettingsTab>("server-roles");
 	const [guilds, setGuilds] = useState<Guild[] | null>(null);
 	const [guildId, setGuildId] = useState("");
 	const [editors, setEditors] = useState<Record<string, Editor>>({});
@@ -214,89 +223,103 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 			</SettingRow>;
 	}
 
-	return <section className="form-stack server-settings-panel" aria-label="Server settings">
-		<header className="server-settings-header">
-			<Text tag="h2" variant="heading-lg/semibold">Server settings</Text>
-			{!!guilds?.length && <div className="server-settings-server-picker">
-			<Select<string> label="Server" fullWidth value={guildId} disabled={busy}
-				options={guilds.map(({ id, name, isPrimary }) => ({ value: id, label: isPrimary ? name + " (Primary)" : name }))}
-				onChange={(value) => { setLoadError(""); setGuildId(value); }} />
+	return <section className="server-settings-panel" aria-label="Server settings">
+		<ActivitySectionHeading title="Server settings" description="Manage roles, library access, and testing for this server."
+			actions={!!guilds?.length && <div className="activity-server-controls">
+				<Select<string> label="Server" fullWidth value={guildId} disabled={busy}
+					options={guilds.map(({ id, name, isPrimary }) => ({ value: id, label: isPrimary ? name + " (Primary)" : name }))}
+					onChange={(value) => { setLoadError(""); setGuildId(value); }} />
 			</div>}
-		</header>
-		{loadError ? <>
-			<Text tag="p" variant="text-sm/normal" color="text-feedback-critical" role="alert">{loadError}</Text>
-			<div><Button text="Retry" variant="secondary" onClick={() => { setLoadError(""); setReload((value) => value + 1); }} /></div>
-		</> : !guilds || (!editor && guildId) ? <Text tag="p" variant="text-sm/normal" role="status">Loading server settings…</Text> : null}
-		{guilds?.length === 0 && <Text tag="p" variant="text-sm/normal">No servers are configured.</Text>}
-		{editor && draft && <div className="form-stack">
-			<section className="server-setting-group" aria-labelledby="server-bot-setup-heading">
-				<Text id="server-bot-setup-heading" tag="h3" variant="heading-sm/semibold">Bot setup</Text>
-				{renderRoleField("applicationRoleId")}
-			</section>
-			<section className="server-setting-group" aria-labelledby="server-library-access-heading">
-				<Text id="server-library-access-heading" tag="h3" variant="heading-sm/semibold">Library access</Text>
-				{renderRoleField("libraryDeveloperRoleId")}
-				<SettingRow label="Library role mappings" description="Link server roles to specific libraries. Turning this off keeps the mappings but stops granting editing access through them.">
-					<Switch label="Enable library role mappings" checked={draft.libraryRoleMappingsEnabled}
-						disabled={!draft.libraryDeveloperRoleId || busy || readOnly}
-						onChange={(checked) => updateDraft((previous) => ({ ...previous, libraryRoleMappingsEnabled: checked }))} />
-				</SettingRow>
-				{draft.libraryDeveloperRoleId && draft.libraryRoleMappingsEnabled && <details key={guildId} className="tracker-media-details server-library-mappings">
-					<summary className="tracker-media-summary">
-						<Text tag="span" variant="text-sm/semibold">Manage mappings ({Object.keys(draft.libraryMappings).length})</Text>
-						<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
-					</summary>
-					<LibraryMappingsEditor libraries={editor.snapshot.libraries} roles={editor.snapshot.roles}
-						mappings={draft.libraryMappings} disabled={busy || readOnly}
-						onChange={(libraryMappings) => updateDraft((previous) => ({ ...previous, libraryMappings }))} />
-				</details>}
-			</section>
-			<section className="server-setting-group" aria-labelledby="server-test-bots-heading">
-				<Text id="server-test-bots-heading" tag="h3" variant="heading-sm/semibold">Bot registration access</Text>
-				<Text tag="p" variant="text-sm/normal" color="text-secondary">Members need at least one configured Library Developer, Bot Developer, or User role in this server.</Text>
-				{renderRoleField("botDeveloperRoleId")}
-				{renderRoleField("userRoleId")}
-				{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-secondary">Bot registration is off for this server.</Text>}
-			</section>
-			<section className="server-setting-group" aria-labelledby="server-app-channels-heading">
-				<Text id="server-app-channels-heading" tag="h3" variant="heading-sm/semibold">App channels</Text>
-				<SettingRow label="Allow app channel creation" description="Let maintainers create app channels for their registered bots from Testing.">
-					<Switch label="Allow app channel creation" checked={draft.allowAppChannelCreation} disabled={busy || readOnly}
-						onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCreation: checked,
-							allowAppChannelCategories: checked && previous.allowAppChannelCategories }))} />
-				</SettingRow>
-				<SettingRow label="Default category" description="Individual app channels are created here.">
-					<Select<string> label="Default category" fullWidth disabled={busy || readOnly} value={draft.appChannelCategoryId ?? none}
-						options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
-						onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelCategoryId: value === none ? null : value }))} />
-				</SettingRow>
-				<SettingRow label="Allow categories" description="Let maintainers group app channels for multiple bots under one category.">
-					<Switch label="Allow categories" checked={draft.allowAppChannelCategories} disabled={busy || readOnly || !draft.allowAppChannelCreation}
-						onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCategories: checked }))} />
-				</SettingRow>
-				<SettingRow label="Place new categories before" description="New categories appear immediately before the selected category.">
-					<Select<string> label="Place new categories before" fullWidth disabled={busy || readOnly} value={draft.appChannelBeforeCategoryId ?? none}
-						options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
-						onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelBeforeCategoryId: value === none ? null : value }))} />
-				</SettingRow>
-				<SettingRow label="Sync existing app channels" description="Match live Discord channels to registered bots by application ID. This does not change Discord permissions.">
-					<Button text="Map / sync" variant="secondary" disabled={busy || readOnly || (sync?.guildId === guildId && sync.busy)}
-						onClick={async () => {
-							setSync({ guildId, busy: true, message: "" });
-							try {
-								const { matched, unmatched } = await fetchActivityJson<{ matched: number; unmatched: number }>(
-									endpoint + "/" + encodeURIComponent(guildId) + "/app-channels/sync", { method: "POST" });
-								setSync({ guildId, busy: false, message: `${matched} matched · ${unmatched} unmatched` });
-							} catch (cause) {
-								setSync({ guildId, busy: false, message: describeActivityError(cause, "Could not sync app channels.") });
-							}
-						}} />
-					{sync?.guildId === guildId && sync.message && <Text variant="text-sm/normal" role="status">{sync.message}</Text>}
-				</SettingRow>
-			</section>
-			<div><Button text="Review changes" variant="primary" disabled={readOnly || !dirty || busy}
-				onClick={() => { setSaveError(""); setConfirm(true); }} /></div>
-			<Modal open={confirm} onClose={() => setConfirm(false)} dismissable={!busy} size="md">
+		/>
+		{loadError ? <ActivitySectionStatus error onRetry={() => { setLoadError(""); setReload((value) => value + 1); }}>{loadError}</ActivitySectionStatus>
+			: !guilds || (!editor && guildId) ? <ActivitySectionStatus loading>Loading server settings…</ActivitySectionStatus> : null}
+		{guilds?.length === 0 && <ActivitySectionStatus>No servers are configured.</ActivitySectionStatus>}
+		{editor && draft && <div className="server-settings-editor">
+			<TabBar type="top-pill" selectedItem={section} aria-label="Server settings sections"
+				onItemSelect={(id) => {
+					const tab = settingsTabs.find((item) => item.id === id);
+					if (tab) setSection(tab.id);
+				}} className="server-settings-tabs">
+				{settingsTabs.map(({ id, label }) => <TabBar.Item key={id} id={id}>{label}</TabBar.Item>)}
+			</TabBar>
+			<TabBar.Panel id="server-roles" aria-label="Roles" hidden={section !== "server-roles"} className="server-settings-fields">
+				<section className="server-setting-group" aria-labelledby="server-bot-setup-heading">
+					<Text id="server-bot-setup-heading" tag="h3" variant="heading-sm/semibold">Bot setup</Text>
+					{renderRoleField("applicationRoleId")}
+				</section>
+				<section className="server-setting-group" aria-labelledby="server-test-bots-heading">
+					<Text id="server-test-bots-heading" tag="h3" variant="heading-sm/semibold">Bot registration access</Text>
+					<Text tag="p" variant="text-sm/normal" color="text-subtle">Any of these roles lets members request, claim, and manage their own bots.</Text>
+					{renderRoleField("libraryDeveloperRoleId")}
+					{renderRoleField("botDeveloperRoleId")}
+					{renderRoleField("userRoleId")}
+					{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-subtle">Bot registration is off for this server.</Text>}
+				</section>
+			</TabBar.Panel>
+			<TabBar.Panel id="server-library" aria-label="Library access" hidden={section !== "server-library"} className="server-settings-fields">
+				<section className="server-setting-group" aria-labelledby="server-library-access-heading">
+					<Text id="server-library-access-heading" tag="h3" variant="heading-sm/semibold">Library access</Text>
+					{!draft.libraryDeveloperRoleId && <Text tag="p" variant="text-sm/normal" color="text-subtle">Choose a Library Developer role in Roles to enable mappings.</Text>}
+					<SettingRow label="Library role mappings" description="Link server roles to specific libraries. Turning this off keeps the mappings but stops granting editing access through them.">
+						<Switch label="Enable library role mappings" checked={draft.libraryRoleMappingsEnabled}
+							disabled={!draft.libraryDeveloperRoleId || busy || readOnly}
+							onChange={(checked) => updateDraft((previous) => ({ ...previous, libraryRoleMappingsEnabled: checked }))} />
+					</SettingRow>
+					{draft.libraryDeveloperRoleId && draft.libraryRoleMappingsEnabled && <details key={guildId} className="tracker-media-details server-library-mappings">
+						<summary className="tracker-media-summary">
+							<Text tag="span" variant="text-sm/semibold">Manage mappings ({Object.keys(draft.libraryMappings).length})</Text>
+							<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
+						</summary>
+						<LibraryMappingsEditor libraries={editor.snapshot.libraries} roles={editor.snapshot.roles}
+							mappings={draft.libraryMappings} disabled={busy || readOnly}
+							onChange={(libraryMappings) => updateDraft((previous) => ({ ...previous, libraryMappings }))} />
+					</details>}
+				</section>
+			</TabBar.Panel>
+			<TabBar.Panel id="server-channels" aria-label="App channels" hidden={section !== "server-channels"} className="server-settings-fields">
+				<section className="server-setting-group" aria-labelledby="server-app-channels-heading">
+					<Text id="server-app-channels-heading" tag="h3" variant="heading-sm/semibold">App channels</Text>
+					<SettingRow label="Allow app channel creation" description="Let maintainers create app channels for their registered bots from Testing.">
+						<Switch label="Allow app channel creation" checked={draft.allowAppChannelCreation} disabled={busy || readOnly}
+							onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCreation: checked,
+								allowAppChannelCategories: checked && previous.allowAppChannelCategories }))} />
+					</SettingRow>
+					<SettingRow label="Default category" description="Individual app channels are created here.">
+						<Select<string> label="Default category" fullWidth disabled={busy || readOnly} value={draft.appChannelCategoryId ?? none}
+							options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
+							onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelCategoryId: value === none ? null : value }))} />
+					</SettingRow>
+					<SettingRow label="Allow categories" description="Let maintainers group app channels for multiple bots under one category.">
+						<Switch label="Allow categories" checked={draft.allowAppChannelCategories} disabled={busy || readOnly || !draft.allowAppChannelCreation}
+							onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCategories: checked }))} />
+					</SettingRow>
+					<SettingRow label="Place new categories before" description="New categories appear immediately before the selected category.">
+						<Select<string> label="Place new categories before" fullWidth disabled={busy || readOnly} value={draft.appChannelBeforeCategoryId ?? none}
+							options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
+							onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelBeforeCategoryId: value === none ? null : value }))} />
+					</SettingRow>
+					<SettingRow label="Sync existing app channels" description="Match live Discord channels to registered bots by application ID. This does not change Discord permissions.">
+						<Button text="Map / sync" variant="secondary" disabled={busy || readOnly || (sync?.guildId === guildId && sync.busy)}
+							onClick={async () => {
+								setSync({ guildId, busy: true, message: "" });
+								try {
+									const { matched, unmatched } = await fetchActivityJson<{ matched: number; unmatched: number }>(
+										endpoint + "/" + encodeURIComponent(guildId) + "/app-channels/sync", { method: "POST" });
+									setSync({ guildId, busy: false, message: `${matched} matched · ${unmatched} unmatched` });
+								} catch (cause) {
+									setSync({ guildId, busy: false, message: describeActivityError(cause, "Could not sync app channels.") });
+								}
+							}} />
+						{sync?.guildId === guildId && sync.message && <Text variant="text-sm/normal" role="status">{sync.message}</Text>}
+					</SettingRow>
+				</section>
+			</TabBar.Panel>
+			{!readOnly && <footer className="server-settings-footer">
+				{dirty && <Text variant="text-sm/normal" color="text-subtle" role="status">Unsaved changes</Text>}
+				<Button text="Review changes" variant="primary" disabled={!dirty || busy}
+					onClick={() => { setSaveError(""); setConfirm(true); }} />
+			</footer>}
+			<Modal open={confirm} onClose={() => setConfirm(false)} dismissable={!busy} size="sm">
 				<ModalHeader title="Save server settings?" subtitle={guild?.name} />
 				<ModalBody>
 					<Text tag="p" variant="text-sm/normal">{testBotsEnabled

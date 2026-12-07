@@ -60,7 +60,7 @@ export function RegistryRemovalDialog({ controller, guildId, readOnly, busy }: {
 }) {
 	const { removal, removalError, removeIntegration, close } = controller;
 	return (
-		<Modal open={removal !== null} onClose={close} dismissable={!busy} size="md">
+		<Modal open={removal !== null} onClose={close} dismissable={!busy} role="alertdialog" size="sm">
 			<ModalHeader title="Remove bot?" subtitle={removal?.guildName} />
 			<ModalBody>
 				{removal && <div className="form-stack">
