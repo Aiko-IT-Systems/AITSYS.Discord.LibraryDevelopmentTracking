@@ -40,6 +40,28 @@ Expect(plainMarkdown.Contains("Small text", StringComparison.Ordinal)
 	"Discord Markdown projects subtext and underline to plain text without modifying code");
 Console.WriteLine("Passed: Discord Markdown plain text and fenced code preservation.");
 
+Expect(DiscordSnowflake.TryParse("00123", out var legacyId) && legacyId == 123
+	&& !DiscordSnowflake.TryParseCanonical("00123", out _)
+	&& DiscordSnowflake.TryParseCanonical("18446744073709551615", out var maxId) && maxId == ulong.MaxValue
+	&& !DiscordSnowflake.TryParse("18446744073709551616", out _)
+	&& !DiscordSnowflake.TryParse("0", out _)
+	&& !DiscordSnowflake.TryParse(" 123", out _)
+	&& !DiscordSnowflake.TryParse(null, out _),
+	"snowflake parsing preserves legacy leading zeros without letting canonical routes accept aliases");
+Console.WriteLine("Passed: shared Discord snowflake parsing.");
+
+Expect(GitHubPullRequestClient.TryParsePullRequestUrl("https://GitHub.com/cats/library/pull/42?tab=files", out var pr)
+	&& pr?.Url == "https://github.com/cats/library/pull/42"
+	&& TrackerService.TryParseGitHubCommitUrl("https://github.com/cats/library.git/commit/a123456#files", out var commit)
+	&& commit == "https://github.com/cats/library/commit/a123456"
+	&& GitHubPullRequestClient.TryParseRepositoryUrl("https://github.com/cats/library.git", out var repo)
+	&& repo?.Url == "https://github.com/cats/library"
+	&& !GitHubPullRequestClient.TryParseRepositoryUrl("https://github.com/cats/library?tab=files", out _)
+	&& !GitHubPullRequestClient.TryParsePullRequestUrl("https://github.com.example.com/cats/library/pull/42", out _)
+	&& !TrackerService.TryParseGitHubCommitUrl("http://github.com/cats/library/commit/a123456", out _),
+	"shared GitHub origin validation preserves per-link normalization and query handling");
+Console.WriteLine("Passed: shared GitHub link validation.");
+
 using var integrationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await GuildAppIntegrationsSmoke.VerifyAsync(integrationTimeout.Token);
 TestBotRetirementSmoke.VerifyPresence();

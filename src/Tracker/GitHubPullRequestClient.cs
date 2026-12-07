@@ -145,9 +145,7 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 	public static bool TryParsePullRequestUrl(string? value, out ParsedPullRequestUrl? pullRequest)
 	{
 		pullRequest = null;
-		if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
-			|| !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-			|| !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+		if (!TryGetGitHubUri(value, out var uri))
 			return false;
 
 		var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -166,9 +164,7 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 	public static bool TryParseRepositoryUrl(string? value, out ParsedRepositoryUrl? repository)
 	{
 		repository = null;
-		if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
-			|| !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-			|| !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)
+		if (!TryGetGitHubUri(value, out var uri)
 			|| !string.IsNullOrEmpty(uri.UserInfo)
 			|| uri.Port != 443
 			|| !string.IsNullOrEmpty(uri.Query)
@@ -187,6 +183,10 @@ public sealed class GitHubPullRequestClient(GitHubClient client, Config config, 
 		return true;
 	}
 
+	internal static bool TryGetGitHubUri(string? value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+		=> Uri.TryCreate(value, UriKind.Absolute, out uri)
+			&& string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed record ParsedPullRequestUrl(string Owner, string Repository, int Number, string Url);

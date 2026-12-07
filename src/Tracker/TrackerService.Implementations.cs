@@ -544,9 +544,7 @@ public sealed partial class TrackerService
 	public static bool TryParseGitHubCommitUrl(string? value, out string? normalizedUrl)
 	{
 		normalizedUrl = null;
-		if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
-			|| !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-			|| !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+		if (!GitHubPullRequestClient.TryGetGitHubUri(value, out var uri))
 			return false;
 
 		var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
