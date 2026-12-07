@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from "react";
+import { TestingAppChannels } from "./testing-app-channels";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
 import {
 	Button,
@@ -28,7 +29,7 @@ export const testingSelfServiceEndpoint = "/api/v1/activity/testing/bots";
 const adminRequests = "/api/v1/admin/bot-registration-requests";
 
 type Guild = { id: string; name: string };
-type TestingServer = Guild & { appSlotLimit?: number; freeAppSlots?: number | null };
+type TestingServer = Guild & { appSlotLimit?: number; freeAppSlots?: number | null; allowAppChannelCreation?: boolean };
 type BotReference = { guildId: string; botId: string; botName?: string | null; botAvatarHash?: string | null };
 type EditableInstallation = { guildId: string; purpose?: string | null; revision?: number | null };
 type ManagedBot = BotReference & EditableInstallation & { presentIn?: Guild[]; removalGuildIds?: string[]; editableInstallations?: EditableInstallation[] };
@@ -82,23 +83,39 @@ function TestingHeader() {
 	</header>;
 }
 
-export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchActivityJson, onError, initialGuildId }: {
+export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchActivityJson, onError, onSuccess, initialGuildId }: {
 	snapshot: TestingSelfServiceSnapshot | null;
 	loadFailed: boolean;
 	refresh: () => Promise<void>;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
+	onSuccess: (message: string) => void;
 	initialGuildId?: string | null;
 }) {
 	const [guild, setGuild] = useState(initialGuildId ?? "");
 	const [registrationOpen, setRegistrationOpen] = useState(false);
 	const [registrationError, setRegistrationError] = useState("");
+	const requestList = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const list = requestList.current;
+		if (!list) return;
+		const cards = Array.from(list.children).slice(0, 4);
+		const measure = () => {
+			if (cards.length < 4) return;
+			const { paddingBottom } = getComputedStyle(list);
+			const bottom = cards[3].getBoundingClientRect().bottom - list.getBoundingClientRect().top + list.scrollTop;
+			list.style.maxBlockSize = `${Math.ceil(bottom + parseFloat(paddingBottom))}px`;
+		};
+		const observer = new ResizeObserver(measure);
+		for (const card of cards) observer.observe(card);
+		measure();
+		return () => { observer.disconnect(); list.style.removeProperty("max-block-size"); };
+	}, [snapshot?.requests]);
 	const registrationFormId = useId();
 	const [botId, setBotId] = useState("");
 	const [purpose, setPurpose] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [expandedBots, setExpandedBots] = useState<ReadonlySet<string>>(() => new Set());
-	const [notice, setNotice] = useState("");
 	const [editing, setEditing] = useState<{ bot: BotReference & EditableInstallation; purpose: string } | null>(null);
 	const [addingServer, setAddingServer] = useState<{ bot: ManagedBot; guildId: string; note: string } | null>(null);
 	const [removing, setRemoving] = useState<{ bot: ManagedBot; guildIds: string[]; note: string } | null>(null);
@@ -131,11 +148,10 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	async function submit(action: "request" | "claim", target: BotReference, requestNote?: string, fromBotCard = false) {
 		if (busy) return;
 		setBusy(true);
-		setNotice("");
 		setRegistrationError("");
 		try {
 			await fetchActivityJson(testingSelfServiceEndpoint, postJson({ action, guildId: target.guildId, botId: target.botId, purpose: requestNote }));
-			setNotice(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for review.");
+			onSuccess(action === "claim" ? "You’re now registered as this bot’s maintainer." : "Request submitted for review.");
 			if (fromBotCard) setAddingServer(null);
 			else if (action === "request") {
 				setRegistrationOpen(false);
@@ -155,13 +171,12 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		if (!removing || busy || selectedRemovals.length === 0 || selectedRemovals.length > 10
 			|| selectedRemovals.length !== removing.guildIds.length) return;
 		setBusy(true);
-		setNotice("");
 		try {
 			const { requested } = await fetchActivityJson<{ requested: number }>(testingSelfServiceEndpoint, postJson({
 				action: "request-removal", botId: removing.bot.botId, guildIds: removing.guildIds, purpose: removing.note,
 			}));
 			setRemoving(null);
-			setNotice(requested === 1 ? "Removal request submitted for review." : `${requested} removal requests submitted for review.`);
+			onSuccess(requested === 1 ? "Removal request submitted for review." : `${requested} removal requests submitted for review.`);
 			await refresh();
 		} catch (cause) {
 			onError(cause, "Couldn’t send your removal request");
@@ -179,7 +194,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				action: "edit", guildId: bot.guildId, botId: bot.botId, purpose: note, expectedRevision: bot.revision,
 			}));
 			setEditing(null);
-			setNotice("Bot details saved.");
+			onSuccess("Bot details saved.");
 			await refresh();
 		} catch (cause) {
 			onError(cause, "Couldn’t save bot details");
@@ -210,7 +225,6 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 		<TabBar.Panel id="test-bots" aria-label="Testing">
 			<div className="form-stack">
 				<TestingHeader />
-				{notice && <Text variant="text-sm/normal" role="status">{notice}</Text>}
 				{snapshot.claims.length > 0 && <Card padding={16}>
 					<div className="form-stack">
 						<Text variant="heading-lg/semibold" tag="h2">Ready to claim</Text>
@@ -225,11 +239,13 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 					<div className="form-stack">
 						<div className="test-bot-list-tools">
 							<Text variant="heading-lg/semibold" tag="h2">Your registered bots</Text>
-							<Button text="Request registration" variant="primary" size="sm" disabled={busy}
+							<Button text="Request registration" variant="primary" size="md" disabled={busy}
 								onClick={() => { setRegistrationError(""); setRegistrationOpen(true); }} />
 						</div>
 						{registeredBots.size === 0 && <Text variant="text-sm/normal" color="text-secondary">No registered bots yet.</Text>}
-						{Array.from(registeredBots.values(), (registrations) => {
+						{Array.from(registeredBots.values()).sort(([left], [right]) =>
+							(left.botName ?? left.botId).localeCompare(right.botName ?? right.botId, undefined, { numeric: true, sensitivity: "base" })
+						).map((registrations) => {
 							const bot = registrations[0];
 							const targets = removalTargets(bot.botId);
 							const installed = new Map(registrations.flatMap((entry) => entry.presentIn ?? []).map((server) => [server.id, server]));
@@ -287,10 +303,13 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 						})}
 					</div>
 				</Card>
+				<TestingAppChannels servers={snapshot.guilds} fetchActivityJson={fetchActivityJson} onError={onError} onSuccess={onSuccess} />
 				{snapshot.requests.length > 0 && <Card padding={16}>
 					<div className="form-stack">
 						<Text variant="heading-lg/semibold" tag="h2">Your requests</Text>
-						{snapshot.requests.map((request) => <article className="testing-record" key={request.id}>
+						{snapshot.requests.length >= 100 && <Text variant="text-sm/normal" color="text-secondary">Showing the latest 100 requests.</Text>}
+						<div ref={requestList} className="test-bot-list testing-request-list" role="region" aria-label="Your request history" tabIndex={0}>
+							{snapshot.requests.map((request) => <article className="testing-record" key={request.id}>
 							<div className="test-bot-list-tools">
 								<BotIdentity bot={request} onError={onError} />
 								<span className="testing-status">{request.decision === "approved" ? "Approved" : request.decision === "declined" ? "Declined" : "Pending review"}</span>
@@ -298,6 +317,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 							<Text variant="text-sm/normal" color="text-secondary">{request.kind === "removal" ? "Removal" : "Registration"} · {guildName(request.guildId)}</Text>
 							{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
 						</article>)}
+						</div>
 					</div>
 				</Card>}
 			</div>

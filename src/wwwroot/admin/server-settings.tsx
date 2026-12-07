@@ -18,11 +18,11 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 const endpoint = "/api/v1/admin/servers";
 const none = "none";
 type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
-type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean };
+type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean; allowAppChannelCreation: boolean; allowAppChannelCategories: boolean; appChannelCategoryId: string | null; appChannelBeforeCategoryId: string | null };
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
 type Library = { id: string; name: string; isActive: boolean; discordRoleId?: string | null; language?: string | null };
-type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[] };
+type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[]; categories?: { id: string; name: string }[] };
 type Editor = { snapshot: Snapshot; draft: Draft };
 const roleFields: { key: RoleField; label: string; description: string }[] = [
 	{ key: "applicationRoleId", label: "Application role", description: "Choose the role to use when auto-assigning roles to new bots." },
@@ -108,6 +108,10 @@ function draftOf(value: Snapshot): Draft {
 		libraryDeveloperRoleId: value.libraryDeveloperRoleId, libraryDevelopersCanViewUnpublished: value.libraryDevelopersCanViewUnpublished ?? false,
 		botDevelopersCanViewUnpublished: value.botDevelopersCanViewUnpublished ?? false,
 		libraryRoleMappingsEnabled: value.libraryRoleMappingsEnabled ?? false,
+		allowAppChannelCreation: value.allowAppChannelCreation ?? false,
+		allowAppChannelCategories: value.allowAppChannelCategories ?? false,
+		appChannelCategoryId: value.appChannelCategoryId ?? null,
+		appChannelBeforeCategoryId: value.appChannelBeforeCategoryId ?? null,
 		botDeveloperRoleId: value.botDeveloperRoleId, userRoleId: value.userRoleId, libraryMappings: { ...value.libraryMappings },
 	};
 }
@@ -117,6 +121,7 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 	const [guildId, setGuildId] = useState("");
 	const [editors, setEditors] = useState<Record<string, Editor>>({});
 	const [loadError, setLoadError] = useState("");
+	const [sync, setSync] = useState<{ guildId: string; message: string; busy: boolean } | null>(null);
 	const [saveError, setSaveError] = useState("");
 	const [reload, setReload] = useState(0);
 	const [confirm, setConfirm] = useState(false);
@@ -252,6 +257,42 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 				{renderRoleField("botDeveloperRoleId")}
 				{renderRoleField("userRoleId")}
 				{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-secondary">Bot registration is off for this server.</Text>}
+			</section>
+			<section className="server-setting-group" aria-labelledby="server-app-channels-heading">
+				<Text id="server-app-channels-heading" tag="h3" variant="heading-sm/semibold">App channels</Text>
+				<SettingRow label="Allow app channel creation" description="Let maintainers create app channels for their registered bots from Testing.">
+					<Switch label="Allow app channel creation" checked={draft.allowAppChannelCreation} disabled={busy || readOnly}
+						onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCreation: checked,
+							allowAppChannelCategories: checked && previous.allowAppChannelCategories }))} />
+				</SettingRow>
+				<SettingRow label="Default category" description="Individual app channels are created here.">
+					<Select<string> label="Default category" fullWidth disabled={busy || readOnly} value={draft.appChannelCategoryId ?? none}
+						options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
+						onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelCategoryId: value === none ? null : value }))} />
+				</SettingRow>
+				<SettingRow label="Allow categories" description="Let maintainers group app channels for multiple bots under one category.">
+					<Switch label="Allow categories" checked={draft.allowAppChannelCategories} disabled={busy || readOnly || !draft.allowAppChannelCreation}
+						onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCategories: checked }))} />
+				</SettingRow>
+				<SettingRow label="Place new categories before" description="New categories appear immediately before the selected category.">
+					<Select<string> label="Place new categories before" fullWidth disabled={busy || readOnly} value={draft.appChannelBeforeCategoryId ?? none}
+						options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
+						onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelBeforeCategoryId: value === none ? null : value }))} />
+				</SettingRow>
+				<SettingRow label="Sync existing app channels" description="Match live Discord channels to registered bots by application ID. This does not change Discord permissions.">
+					<Button text="Map / sync" variant="secondary" disabled={busy || readOnly || (sync?.guildId === guildId && sync.busy)}
+						onClick={async () => {
+							setSync({ guildId, busy: true, message: "" });
+							try {
+								const { matched, unmatched } = await fetchActivityJson<{ matched: number; unmatched: number }>(
+									endpoint + "/" + encodeURIComponent(guildId) + "/app-channels/sync", { method: "POST" });
+								setSync({ guildId, busy: false, message: `${matched} matched · ${unmatched} unmatched` });
+							} catch (cause) {
+								setSync({ guildId, busy: false, message: describeActivityError(cause, "Could not sync app channels.") });
+							}
+						}} />
+					{sync?.guildId === guildId && sync.message && <Text variant="text-sm/normal" role="status">{sync.message}</Text>}
+				</SettingRow>
 			</section>
 			<div><Button text="Review changes" variant="primary" disabled={readOnly || !dirty || busy}
 				onClick={() => { setSaveError(""); setConfirm(true); }} /></div>

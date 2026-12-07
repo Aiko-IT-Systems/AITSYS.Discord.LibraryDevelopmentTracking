@@ -1,0 +1,309 @@
+import { type ReactNode, useEffect, useState } from "react";
+import { Button, Card, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, TagGroup, Text, TextInput, TrashIcon } from "@discord/mana";
+import { ActionTooltipButton } from "../action-tooltip-button";
+import { ViewerAvatar } from "./viewer-avatar";
+import { openActivityLink } from "./discord-actions";
+import { describeActivityError } from "./http";
+import type { ActivityJsonFetcher } from "./request-types";
+import { memberName, type RegistryMember } from "../admin/test-bots/model";
+import { MemberPicker } from "../admin/test-bots/pickers";
+
+type Server = { id: string; name: string; allowAppChannelCreation?: boolean };
+type Bot = { id: string; name: string; avatarHash?: string | null };
+type Channel = {
+	id: string; name: string; appId?: string | null; parentId?: string | null; isPrivate: boolean;
+	guestIds: string[]; guestMembers?: RegistryMember[]; editable: boolean; deletable?: boolean; canAddChannel?: boolean; isCategory: boolean; revision: string;
+};
+type Snapshot = { apps: Bot[]; channels: Channel[]; allowCategories: boolean; canCreate: boolean; managementEnabled?: boolean };
+type Draft = { category: boolean; name: string; appIds: string[]; private: boolean; guests: string[]; target?: Channel; parent?: Channel };
+
+function ChannelField({ label, children }: { label: string; children: ReactNode }) {
+	return <div className="mana-field">
+		<div aria-hidden="true" className="mana-field-label-container">
+			<Text className="mana-field-label" variant="text-md/medium">{label}</Text>
+		</div>
+		{children}
+	</div>;
+}
+
+export function TestingAppChannels({ servers, fetchActivityJson, onError, onSuccess }: { servers: Server[]; fetchActivityJson: ActivityJsonFetcher; onError: (cause: unknown, title: string) => void; onSuccess: (message: string) => void }) {
+	const [selection, setSelection] = useState("");
+	const server = servers.find(({ id }) => id === selection) ?? servers.find((item) => item.allowAppChannelCreation) ?? servers[0];
+	if (!server) return null;
+	return <ChannelManager key={server.id} server={server} servers={servers} selectServer={setSelection}
+		fetchActivityJson={fetchActivityJson} onError={onError} onSuccess={onSuccess} />;
+}
+
+function ChannelManager({ server, servers, selectServer, fetchActivityJson, onError, onSuccess }: {
+	server: Server; servers: Server[]; selectServer: (id: string) => void; fetchActivityJson: ActivityJsonFetcher; onError: (cause: unknown, title: string) => void; onSuccess: (message: string) => void;
+}) {
+	const endpoint = "/api/v1/activity/testing/app-channels/" + encodeURIComponent(server.id);
+	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+	const [draft, setDraft] = useState<Draft | null>(null);
+	const [deleting, setDeleting] = useState<Channel | null>(null);
+	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+	const [busy, setBusy] = useState(false);
+	const [reload, setReload] = useState(0);
+	const [loadError, setLoadError] = useState("");
+	const [error, setError] = useState("");
+	const [guestQuery, setGuestQuery] = useState("");
+	const [guestMatches, setGuestMatches] = useState<RegistryMember[]>([]);
+	const [guestPeople, setGuestPeople] = useState<Record<string, RegistryMember>>({});
+	const [guestError, setGuestError] = useState("");
+
+	useEffect(() => {
+		const query = guestQuery.trim();
+		setGuestMatches([]);
+		setGuestError("");
+		if (query.length < 2) return;
+		const controller = new AbortController();
+		const timer = window.setTimeout(() => {
+			void fetchActivityJson<RegistryMember[]>(endpoint + "/members?q=" + encodeURIComponent(query), { signal: controller.signal })
+				.then((matches) => { if (!controller.signal.aborted) setGuestMatches(matches); })
+				.catch((cause: unknown) => { if (!controller.signal.aborted) setGuestError(describeActivityError(cause, "Could not find members.")); });
+		}, 250);
+		return () => { controller.abort(); window.clearTimeout(timer); };
+	}, [endpoint, fetchActivityJson, guestQuery]);
+
+	useEffect(() => {
+		const controller = new AbortController();
+		void fetchActivityJson<Snapshot>(endpoint, { signal: controller.signal }).then((data) => {
+			if (!controller.signal.aborted) {
+				setSnapshot(data);
+				setLoadError("");
+			}
+		}, (cause: unknown) => {
+			if (!controller.signal.aborted) setLoadError(describeActivityError(cause, "Could not load app channels."));
+		});
+		return () => controller.abort();
+	}, [endpoint, fetchActivityJson, reload]);
+
+	const name = draft?.name.trim() ?? "";
+	const validName = name.length >= 2 && (draft?.category || /^[a-z0-9][a-z0-9-]*$/.test(name));
+	const valid = draft && (draft.target || (validName && (draft.category || draft.appIds.length > 0)));
+	const newDraft = (category: boolean, parent?: Channel) => {
+		setError("");
+		setGuestQuery("");
+		setGuestPeople({});
+		setDraft({ category, name: "", appIds: [], private: !parent, guests: [], parent });
+	};
+	const edit = (channel: Channel) => {
+		setError("");
+		setGuestQuery("");
+		setGuestPeople(Object.fromEntries((channel.guestMembers ?? []).map((member) => [member.id, member])));
+		setDraft({ target: channel, category: channel.isCategory, name: channel.name, appIds: [],
+			private: channel.isPrivate, guests: channel.guestIds });
+	};
+	async function save() {
+		if (!draft || !valid || busy) return;
+		setBusy(true);
+		setError("");
+		try {
+			await fetchActivityJson(endpoint, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					name, appIds: draft.appIds, private: draft.private, guestIds: draft.private ? draft.guests : [],
+					category: draft.category, channelId: draft.target?.id, revision: draft.target?.revision,
+					targetCategoryId: draft.parent?.id, categoryRevision: draft.parent?.revision,
+				}),
+			});
+			onSuccess(draft.target ? "Access updated." : draft.category ? "Category created. Use its plus button to add channels." : "App channel created.");
+			if (draft.parent) setExpanded((previous) => new Set([...previous, draft.parent!.id]));
+			setGuestQuery("");
+			setDraft(null);
+		} catch (cause) {
+			setError(describeActivityError(cause, "Could not save this app channel."));
+		} finally {
+			setReload((value) => value + 1);
+			setBusy(false);
+		}
+	}
+
+	async function removeChannel() {
+		if (!deleting || busy) return;
+		setBusy(true);
+		setError("");
+		try {
+			await fetchActivityJson(endpoint, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ delete: true, channelId: deleting.id, revision: deleting.revision }),
+			});
+			onSuccess(deleting.isCategory ? "Category and its app channels deleted." : "App channel deleted.");
+			setDeleting(null);
+		} catch (cause) {
+			setError(describeActivityError(cause, "Could not delete this channel."));
+		} finally {
+			setReload((value) => value + 1);
+			setBusy(false);
+		}
+	}
+	const deleteChildren = deleting?.isCategory
+		? snapshot?.channels.filter((channel) => channel.parentId === deleting.id) ?? [] : [];
+
+	const actions = (channel: Channel) => <div className="testing-channel-actions">
+		{channel.canAddChannel && <ActionTooltipButton tooltip="Add app channel" aria-label={`Add app channel to ${channel.name}`}
+			icon={PlusIcon} variant="secondary" size="sm" disabled={!snapshot?.apps.length} onClick={() => newDraft(false, channel)} />}
+		{!channel.isCategory && <ActionTooltipButton tooltip="Open channel" aria-label={`Open channel ${channel.name}`}
+			icon={LinkExternalSmallIcon} variant="secondary" size="sm"
+			onClick={() => void openActivityLink("https://discord.com/channels/" + server.id + "/" + channel.id)} />}
+		{(channel.editable || snapshot?.managementEnabled === false) && <ActionTooltipButton
+			tooltip={snapshot?.managementEnabled === false ? "Editing is turned off for this server" : "Edit access"} disabled={snapshot?.managementEnabled === false} aria-label={`Edit access for ${channel.name}`}
+			icon={PencilIcon} variant="secondary" size="sm" onClick={() => edit(channel)} />}
+		{(channel.deletable || snapshot?.managementEnabled === false) && <ActionTooltipButton
+			tooltip={snapshot?.managementEnabled === false ? "Deletion is turned off for this server" : "Delete"} disabled={snapshot?.managementEnabled === false} aria-label={`Delete ${channel.name}`}
+			icon={TrashIcon} variant="critical-primary" size="sm" onClick={() => { setError(""); setDeleting(channel); }} />}
+	</div>;
+
+	const channelRow = (channel: Channel, nested = false) => <div key={channel.id}
+		className={nested ? "testing-channel-row testing-server-row" : "testing-channel-row testing-record"}>
+		<div className="testing-identity">
+			<HashmarkIcon size={20} aria-hidden="true" />
+			<div className="testing-record-details">
+				<div className="test-bot-counts">
+					<Text variant="text-sm/semibold">{channel.name}</Text>
+					<span className="testing-status">{channel.isPrivate ? "Private" : "Public"}</span>
+				</div>
+				{channel.appId && (() => {
+					const app = snapshot?.apps.find((bot) => bot.id === channel.appId);
+					const name = app?.name ?? channel.appId;
+					return <div className="testing-identity testing-channel-bot">
+						<ViewerAvatar viewer={{ id: channel.appId, username: name, avatarHash: app?.avatarHash }}
+							className="test-bot-avatar" onError={(cause, title) => onError(cause, title ?? "Couldn't open bot profile")} />
+						<Text variant="text-sm/normal" color="text-secondary">{name}</Text>
+					</div>;
+				})()}
+			</div>
+		</div>
+		{actions(channel)}
+	</div>;
+
+	const categories = snapshot?.channels.filter((channel) => channel.isCategory) ?? [];
+	const readOnly = snapshot?.managementEnabled === false;
+	if (readOnly && !snapshot?.channels.length && servers.length === 1) return null;
+	return <Card padding={16}>
+	<div className="form-stack">
+		<header className="testing-app-channel-heading">
+			<div className="testing-app-channel-header-row">
+				<Text variant="heading-lg/semibold" tag="h2">App channels</Text>
+				<div className="testing-app-channel-toolbar">
+					<div className="testing-app-channel-server">
+						<Select<string> label="Server for app channels" fullWidth value={server.id} disabled={busy || !!draft || !!deleting}
+							options={servers.map(({ id, name }) => ({ value: id, label: name }))} onChange={selectServer} />
+					</div>
+					<ActionTooltipButton aria-label="Refresh app channels" tooltip="Refresh app channels" icon={RefreshIcon}
+							variant="secondary" size="md" disabled={busy || !!draft || !!deleting} onClick={() => setReload((value) => value + 1)} />
+					{snapshot?.allowCategories && <Button text="Create category" variant="secondary" size="md"
+							onClick={() => newDraft(true)} />}
+					{snapshot && !readOnly && <Button text="Create app channel" variant="primary" size="md" disabled={!snapshot.canCreate || !snapshot.apps.length}
+							onClick={() => newDraft(false)} />}
+				</div>
+			</div>
+			<Text tag="p" variant="text-sm/normal" color="text-secondary">{readOnly ? "Open app channels for your registered bots." : "Open and manage app channels for your registered bots."}</Text>
+		</header>
+		{loadError ? <div className="test-bot-list-tools">
+			<Text role="alert" variant="text-sm/normal">{loadError}</Text>
+			<Button text="Retry" variant="secondary" size="sm" onClick={() => setReload((value) => value + 1)} />
+		</div> : !snapshot ? <Text role="status" variant="text-sm/normal">Loading app channels…</Text> : <>
+			{!readOnly && !snapshot.apps.length && <Text variant="text-sm/normal" color="text-secondary">You don’t maintain any registered bots in this server yet.</Text>}
+			{!readOnly && snapshot.apps.length > 0 && !snapshot.canCreate && <Text variant="text-sm/normal" color="text-secondary">An admin needs to choose a default category for this server.</Text>}
+			{!snapshot.channels.length && (readOnly || snapshot.apps.length > 0) && <Text variant="text-sm/normal" color="text-secondary">No app channels yet.</Text>}
+			{categories.map((category) => {
+				const children = snapshot.channels.filter((channel) => channel.parentId === category.id);
+				const isOpen = expanded.has(category.id);
+				const groupId = "testing-app-category-" + category.id;
+				return <article className="testing-record" key={category.id}>
+					<div className="testing-channel-row">
+						<div className="test-bot-counts">
+							<Text variant="text-sm/semibold">{category.name}</Text>
+							<span className="testing-status">{category.isPrivate ? "Private" : "Public"}</span>
+							<Button text={children.length === 1 ? "1 channel" : `${children.length} channels`}
+								variant="secondary" size="sm" icon={isOpen ? ChevronUpIcon : ChevronDownIcon} iconPosition="end"
+								aria-expanded={isOpen} aria-controls={groupId}
+								onClick={() => setExpanded((previous) => {
+									const next = new Set(previous);
+									if (next.has(category.id)) next.delete(category.id);
+									else next.add(category.id);
+									return next;
+								})} />
+						</div>
+						{actions(category)}
+					</div>
+					{isOpen && <div id={groupId}>{children.map((channel) => channelRow(channel, true))}</div>}
+				</article>;
+			})}
+			{snapshot.channels.filter((channel) => !channel.isCategory && !categories.some((category) => channel.parentId === category.id)).map((channel) => channelRow(channel))}
+		</>}
+		<Modal open={draft !== null} onClose={() => { if (!busy) setDraft(null); }} dismissable={!busy} size="md">
+			<ModalHeader title={draft?.target ? "Edit access" : draft?.category ? "Create category" : "Create app channel"} subtitle={draft?.target?.name ?? draft?.parent?.name ?? server.name} />
+			<ModalBody>
+				{draft && <div className="form-stack">
+					{!draft.target && <>
+						<TextInput label={draft.category ? "Category name" : "Channel name"} maxLength={80}
+							value={draft.name} disabled={busy} onChange={(name) => setDraft({ ...draft, name })} />
+						{!draft.category && <ChannelField label="Bot">
+							<Select<string> label="Bot" placeholder="Choose a bot" fullWidth disabled={busy} value={draft.appIds[0] ?? ""}
+								options={(snapshot?.apps ?? []).map(({ id, name }) => ({ value: id, label: name }))}
+								onChange={(value) => setDraft({ ...draft, appIds: value ? [value] : [] })} />
+						</ChannelField>}
+					</>}
+					{draft.parent ? <div className="mana-field">
+						<div className="mana-field-label-container">
+							<Text className="mana-field-label" variant="text-md/medium">Visibility</Text>
+						</div>
+						<Text tag="p" variant="text-sm/normal">{draft.parent.isPrivate ? "Private" : "Public in this server"}</Text>
+						<Text tag="p" variant="text-sm/normal" color="text-subtle">Inherited from {draft.parent.name}.</Text>
+					</div> : <ChannelField label="Visibility">
+						<Select<string> label="Visibility" fullWidth disabled={busy} value={draft.private ? "private" : "public"}
+							options={[{ value: "private", label: "Private" }, { value: "public", label: "Public in this server" }]}
+							onChange={(value) => setDraft({ ...draft, private: value === "private" })} />
+						{!draft.private && <Text tag="p" variant="text-sm/normal" color="text-subtle">Uses the server’s normal channel permissions.</Text>}
+					</ChannelField>}
+					{draft.private && <ChannelField label="Allowed members (optional)">
+						{draft.guests.length > 0 && <TagGroup label="Allowed members" layout="inline" className="test-bot-tags"
+							items={draft.guests.map((id) => {
+								const member = guestPeople[id];
+								const hash = member?.avatarHash;
+								return { id, label: member ? memberName(member) : "Discord user " + id, accessibilityHint: "Delete to remove",
+									icon: hash ? { type: "avatar" as const, src: "https://cdn.discordapp.com/avatars/" + encodeURIComponent(id) + "/" + encodeURIComponent(hash) + ".webp?size=32" } : undefined };
+							})}
+							onRemove={busy ? undefined : (ids) => setDraft({ ...draft, guests: draft.guests.filter((id) => !ids.includes(id)) })} />}
+						<MemberPicker label="Add allowed member" members={guestMatches} excluded={draft.guests}
+							disabled={busy || draft.guests.length >= 20} disabledPlaceholder={busy ? "Saving…" : "20 members selected"}
+							onSearch={setGuestQuery} onChange={(id) => {
+								const member = guestMatches.find((person) => person.id === id);
+								if (member) setGuestPeople((previous) => ({ ...previous, [id]: member }));
+								setDraft({ ...draft, guests: [...new Set([...draft.guests, id])] });
+							}} />
+						<Text tag="p" variant="text-sm/normal" color="text-subtle">You’re included automatically. Server admins still have access.</Text>
+						{guestError && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{guestError}</Text>}
+					</ChannelField>}
+					{error && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{error}</Text>}
+				</div>}
+			</ModalBody>
+			<ModalActionBar actions={[
+				{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setDraft(null) },
+				{ text: draft?.target ? "Save access" : draft?.category ? "Create category" : "Create channel",
+					variant: "primary", loading: busy, disabled: busy || !valid, onClick: () => void save() },
+			]} />
+		</Modal>
+		<Modal open={deleting !== null} onClose={() => { if (!busy) setDeleting(null); }} dismissable={!busy} size="md">
+			<ModalHeader title={deleting?.isCategory ? "Delete category?" : "Delete app channel?"} subtitle={deleting?.name} />
+			<ModalBody>
+				<Text tag="p" variant="text-sm/normal">{deleting?.isCategory && deleteChildren.length
+					? "This permanently deletes the category and these app channels, including their messages."
+					: deleting?.isCategory ? "This permanently deletes the empty category."
+						: "This permanently deletes the app channel and its messages."}</Text>
+				{deleteChildren.length > 0 && <ul>{deleteChildren.map((channel) => <li key={channel.id}>#{channel.name}</li>)}</ul>}
+				{error && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{error}</Text>}
+			</ModalBody>
+			<ModalActionBar actions={[
+				{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setDeleting(null) },
+				{ text: deleting?.isCategory ? "Delete category" : "Delete app channel", variant: "critical-primary",
+					loading: busy, disabled: busy || !deleting, onClick: () => void removeChannel() },
+			]} />
+		</Modal>
+	</div>
+	</Card>;
+}

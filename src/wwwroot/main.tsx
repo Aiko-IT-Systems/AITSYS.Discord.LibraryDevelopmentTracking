@@ -278,6 +278,7 @@ function App() {
 							testingView ? (
 								<TestingSelfServicePanel snapshot={testingSnapshot} loadFailed={testingLoadFailed}
 									fetchActivityJson={fetchActivityJson} initialGuildId={session.activeGuildId} onError={showError}
+									onSuccess={(message) => { clearError(); featureAdmin.setAdminStatus(message); }}
 									refresh={refreshTesting} />
 							) : <TrackerDashboard canManageTrackers={canViewAdmin || canUseTesting} loadingDetails={loadingDetails} hasTrackers={trackers.length > 0}
 								currentTracker={currentTracker} viewer={viewer} shareBusy={shareBusy} shareCurrentActivity={shareCurrentActivity}

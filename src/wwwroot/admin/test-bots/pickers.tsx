@@ -4,7 +4,7 @@ import { emptyIds, type RegistryMember, memberName, type RegistryOption } from "
 
 type PickerOption = { value: string; label: string };
 
-function RegistrySearchPicker({ label, selected, selectedLabel, placeholder, disabled = false, findOptions, onChange }: {
+function RegistrySearchPicker({ label, selected, selectedLabel, placeholder, disabled = false, findOptions, onChange, onSearch }: {
 	label: string;
 	selected: string;
 	selectedLabel: string;
@@ -12,6 +12,7 @@ function RegistrySearchPicker({ label, selected, selectedLabel, placeholder, dis
 	disabled?: boolean;
 	findOptions: (term: string) => PickerOption[];
 	onChange: (id: string) => void;
+	onSearch?: (term: string) => void;
 }) {
 	// Keep the input and filtering on the same query so async options never write to the field.
 	const [query, setQuery] = useState<string | null>(null);
@@ -40,6 +41,7 @@ function RegistrySearchPicker({ label, selected, selectedLabel, placeholder, dis
 
 	function closeSearch() {
 		setQuery(null);
+		onSearch?.("");
 		setHighlightedId(null);
 	}
 
@@ -59,6 +61,7 @@ function RegistrySearchPicker({ label, selected, selectedLabel, placeholder, dis
 				onChange={(value) => {
 					if (listRef.current) listRef.current.scrollTop = 0;
 					setQuery(value);
+					onSearch?.(value);
 					setHighlightedId(null);
 				}}
 				onKeyDown={(event) => {
@@ -96,13 +99,15 @@ function RegistrySearchPicker({ label, selected, selectedLabel, placeholder, dis
 	);
 }
 
-export function MemberPicker({ label, members, selected = "", excluded = emptyIds, disabled = false, onChange }: {
+export function MemberPicker({ label, members, selected = "", excluded = emptyIds, disabled = false, onChange, onSearch, disabledPlaceholder = "10 maintainers selected" }: {
 	label: string;
 	members: RegistryMember[];
 	selected?: string;
 	excluded?: string[];
+	disabledPlaceholder?: string;
 	disabled?: boolean;
 	onChange: (id: string) => void;
+	onSearch?: (term: string) => void;
 }) {
 	const selectedPerson = selected ? members.find((person) => person.id === selected) : undefined;
 	const selectedLabel = selectedPerson ? memberName(selectedPerson) : selected;
@@ -124,14 +129,15 @@ export function MemberPicker({ label, members, selected = "", excluded = emptyId
 	}
 
 	return <RegistrySearchPicker label={label} selected={selected} selectedLabel={selectedLabel} disabled={disabled}
-		placeholder={disabled ? "10 maintainers selected" : "Search by name, username or ID"}
-		findOptions={findMembers} onChange={onChange} />;
+		placeholder={disabled ? disabledPlaceholder : "Search by name, username or ID"}
+		findOptions={findMembers} onChange={onChange} onSearch={onSearch} />;
 }
 
 export function LibraryPicker({ libraries, selected, onChange }: {
 	libraries: RegistryOption[];
 	selected: string;
 	onChange: (id: string) => void;
+	onSearch?: (term: string) => void;
 }) {
 	const selectedLibrary = libraries.find((library) => library.id === selected);
 	const unavailableLabel = "Unavailable library (keep link)";

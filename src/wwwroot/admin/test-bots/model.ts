@@ -32,6 +32,7 @@ export type RegistrySnapshot = {
 	integrationInstallers?: Record<string, string>;
 	integrationRemovalTargets?: Record<string, string>;
 	importAvailable?: boolean;
+	appChannels?: Record<string, { id: string; name: string; preview?: boolean }[]> | null;
 	botGuilds?: Record<string, string[]>;
 };
 

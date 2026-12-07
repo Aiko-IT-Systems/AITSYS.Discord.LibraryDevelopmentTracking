@@ -1851,6 +1851,18 @@ button {
 	margin: 0;
 }
 
+.test-bot-channel-link {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--text-link, #00a8fc);
+	font: inherit;
+	text-align: start;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
 .test-bot-facts dt {
 	margin-bottom: 4px;
 	color: var(--text-secondary, #b5bac1);
@@ -1996,6 +2008,60 @@ button {
 	border: 1px solid var(--border-subtle);
 	border-radius: 8px;
 	overflow-wrap: anywhere;
+}
+
+.testing-app-channel-heading {
+	display: grid;
+	gap: 8px;
+}
+
+.testing-app-channel-header-row,
+.testing-app-channel-toolbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	min-width: 0;
+	gap: 8px;
+}
+
+.testing-app-channel-toolbar {
+	margin-inline-start: auto;
+	justify-content: flex-end;
+	max-inline-size: 100%;
+}
+
+.testing-app-channel-server {
+	flex: 0 1 232px;
+	inline-size: 232px;
+	max-inline-size: 100%;
+	min-width: 0;
+}
+
+.testing-channel-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	min-width: 0;
+}
+
+.testing-channel-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-inline-start: auto;
+}
+
+.testing-channel-bot .test-bot-avatar {
+	--test-bot-avatar-size: 20px;
+	--test-bot-avatar-font-size: 10px;
+}
+
+.testing-request-list {
+	padding-inline-end: 4px;
 }
 
 .testing-queue-card {

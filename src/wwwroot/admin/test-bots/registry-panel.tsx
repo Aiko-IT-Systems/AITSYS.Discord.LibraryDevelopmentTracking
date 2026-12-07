@@ -18,6 +18,7 @@ import {
 } from "./model";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
 import { describeActivityError } from "../../activity/http";
+import { openActivityLink } from "../../activity/discord-actions";
 import { ViewerAvatar } from "../../activity/viewer-avatar";
 import {
 	Text,
@@ -393,6 +394,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 								const isExpanded = expandedBot?.guildId === guildId && expandedBot.botId === bot.botId;
 								const detailsId = registryId + "-details-" + bot.botId;
 								const locations = guildLocations(bot.botId);
+								const appChannels = snapshot.appChannels?.[bot.botId] ?? [];
 								const installerId = installerHints.get(bot.botId)?.installerId ?? snapshot.integrationInstallers?.[bot.botId];
 								const shownMaintainers = bot.maintainerIds.slice(0, 4);
 								const moreMaintainers = bot.maintainerIds.length - shownMaintainers.length;
@@ -429,6 +431,22 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 												<div>
 													<dt>Seen in</dt>
 													<dd>{locations.length ? locations.join(", ") : "No match in member cache"}</dd>
+												</div>
+												<div className="test-bot-fact-wide">
+													<dt>App channels in this server</dt>
+													<dd>{snapshot.appChannels == null ? "Unavailable" : appChannels.length === 0 ? "None visible" :
+														<div className="test-bot-counts">{appChannels.map((channel) => {
+															if (channel.preview)
+																return <button key={channel.id} type="button" className="test-bot-channel-link"
+																	onClick={() => onSuccess?.("This is a sample channel. Live channel links open in Discord.")}>#{channel.name}</button>;
+															const href = "https://discord.com/channels/" + guildId + "/" + channel.id;
+															return <a key={channel.id} className="test-bot-channel-link" href={href} target="_blank" rel="noopener noreferrer"
+																onClick={(event) => {
+																	if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+																	event.preventDefault();
+																	void openActivityLink(href).catch((cause) => onError(cause, "Couldn't open the app channel"));
+																}}>#{channel.name}</a>;
+														})}</div>}</dd>
 												</div>
 												{registeredElsewhere && registrationServer && <div>
 													<dt>Registered in</dt>
