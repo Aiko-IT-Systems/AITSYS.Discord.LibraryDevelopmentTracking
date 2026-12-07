@@ -275,7 +275,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			.ToDictionary(row => row.GuildId, StringComparer.Ordinal);
 		var roles = await Task.WhenAll(guildIds.Distinct().Select(async guildId =>
 		{
-			if (!settings.TryGetValue(GuildRoleSettings.Format(guildId), out var row)
+			if (!settings.TryGetValue(DiscordSnowflake.Format(guildId), out var row)
 				|| (row.LibraryDeveloperRoleId is null && !row.TestBotsEnabled)
 				|| !this._discordClient.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
 				return (Row: row, Member: (DiscordMember?)null);

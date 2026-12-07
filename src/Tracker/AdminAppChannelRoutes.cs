@@ -3,8 +3,6 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Collections.Concurrent;
-using System.Globalization;
-
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 using DisCatSharp;
@@ -17,6 +15,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+
+using static AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackerHttpResults;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
@@ -36,7 +36,7 @@ internal static class AdminAppChannelRoutes
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
-			if (!TryId(guildId, out var id) || !guildIds.Contains(id))
+			if (!DiscordSnowflake.TryParseCanonical(guildId, out var id) || !guildIds.Contains(id))
 				return Results.NotFound();
 			context.Response.Headers.CacheControl = "no-store";
 			if (designPreview)
@@ -58,9 +58,9 @@ internal static class AdminAppChannelRoutes
 				var registered = (await db.Set<TestBotRegistryEntry>().AsNoTracking()
 					.Where(row => row.GuildId == guildId && row.RetiredAt == null).Select(row => row.BotId).ToArrayAsync(token))
 					.ToHashSet(StringComparer.Ordinal);
-				var categories = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Category && CanSee(channel, member))
+				var categories = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Category && TestingChannelAccessOverwrites.CanView(channel, member))
 					.ToDictionary(channel => channel.Id, channel => channel.Name);
-				var visible = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Application && CanSee(channel, member))
+				var visible = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Application && TestingChannelAccessOverwrites.CanView(channel, member))
 					.Select(channel => Describe(guild, channel, categories, registered, discord.CurrentUser?.Id));
 				return Results.Json(BuildSnapshot(visible, registered.Select(bot => ToPerson(guild, bot, isBot: true))));
 			}
@@ -75,7 +75,7 @@ internal static class AdminAppChannelRoutes
 		{
 			if (!await authorize(context, auth))
 				return Results.StatusCode(403);
-			if (!TryId(guildId, out var id) || !guildIds.Contains(id) || !TryId(channelId, out var target))
+			if (!DiscordSnowflake.TryParseCanonical(guildId, out var id) || !guildIds.Contains(id) || !DiscordSnowflake.TryParseCanonical(channelId, out var target))
 				return Results.NotFound();
 			context.Response.Headers.CacheControl = "no-store";
 			if (designPreview)
@@ -109,7 +109,7 @@ internal static class AdminAppChannelRoutes
 				{
 					return Results.NotFound();
 				}
-				if (channel.Id != target || channel.GuildId != id || channel.Type != ChannelType.Application || !CanSee(channel, member))
+				if (channel.Id != target || channel.GuildId != id || channel.Type != ChannelType.Application || !TestingChannelAccessOverwrites.CanView(channel, member))
 					return Results.NotFound();
 				var trackerId = discord.CurrentUser?.Id ?? guild.CurrentMember?.Id;
 				if (TrackerAppChannelProtection.IsProtected(channel, trackerId))
@@ -147,30 +147,25 @@ internal static class AdminAppChannelRoutes
 		});
 	}
 
-	private static bool CanSee(DiscordChannel channel, DiscordMember member)
-		=> (channel.Flags & ChannelFlags.Obfuscated) == 0
-			&& (channel.PermissionsFor(member) & (View | Permissions.Administrator)) != 0;
-
 	private static Channel Describe(DiscordGuild guild, DiscordChannel channel, Dictionary<ulong, string> categories, IReadOnlySet<string> registered, ulong? trackerId)
 	{
-		var application = channel.ApplicationId is { } app ? Format(app) : null;
+		var application = channel.ApplicationId is { } app ? DiscordSnowflake.Format(app) : null;
 		var tracker = trackerId ?? guild.CurrentMember?.Id;
 		var explicitUsers = channel.PermissionOverwrites
 			.Where(overwrite => overwrite.Type == OverwriteType.Member && (overwrite.Allowed & View) != 0
 				&& overwrite.Id != channel.ApplicationId && overwrite.Id != tracker)
-			.Select(overwrite => ToPerson(guild, Format(overwrite.Id)))
+			.Select(overwrite => ToPerson(guild, DiscordSnowflake.Format(overwrite.Id)))
 			.Where(person => !person.IsBot).OrderBy(person => person.DisplayName ?? person.Username, StringComparer.OrdinalIgnoreCase).ToArray();
 		var roleGrants = channel.PermissionOverwrites.Any(overwrite =>
 			overwrite.Type == OverwriteType.Role && overwrite.Id != guild.Id && (overwrite.Allowed & View) != 0);
-		var everyoneDenied = channel.PermissionOverwrites.Any(overwrite =>
-			overwrite.Type == OverwriteType.Role && overwrite.Id == guild.Id && (overwrite.Denied & View) != 0);
-		return new(Format(channel.Id), channel.Name, channel.ParentId is { } parent ? categories.GetValueOrDefault(parent) : null,
+		var everyoneDenied = TestingChannelAccessOverwrites.EveryoneDeniesView(channel, guild.Id);
+		return new(DiscordSnowflake.Format(channel.Id), channel.Name, channel.ParentId is { } parent ? categories.GetValueOrDefault(parent) : null,
 			application, application is null ? null : ToPerson(guild, application, isBot: true), application is not null && registered.Contains(application),
 			explicitUsers, roleGrants, everyoneDenied, Protected: TrackerAppChannelProtection.IsProtected(channel, tracker));
 	}
 
 	private static Person ToPerson(DiscordGuild guild, string id, bool isBot = false)
-		=> TryId(id, out var memberId) && guild.Members.TryGetValue(memberId, out var member)
+		=> DiscordSnowflake.TryParseCanonical(id, out var memberId) && guild.Members.TryGetValue(memberId, out var member)
 			? new(id, member.Username, member.DisplayName, member.AvatarHash, member.IsBot)
 			: new(id, id, IsBot: isBot);
 
@@ -192,15 +187,9 @@ internal static class AdminAppChannelRoutes
 		return ([
 			new("900000000000000211", "cat-playground", "App Channels", catBot.Id, catBot, true, [guest], true, true, Preview: true),
 			new("900000000000000212", "unregistered-bot", "App Channels", otherBot.Id, otherBot, false, [], false, false, Preview: true),
-			new(Format(TrackerAppChannelProtection.CapTrackingChannelId), "missing-app-id", null, null, null, false, [], false, true, Preview: true,
+			new(DiscordSnowflake.Format(TrackerAppChannelProtection.CapTrackingChannelId), "missing-app-id", null, null, null, false, [], false, true, Preview: true,
 				Protected: TrackerAppChannelProtection.IsProtected(TrackerAppChannelProtection.CapTrackingChannelId, null, null))
 		], [catBot, sleepyBot]);
 	}
 
-	private static bool TryId(string value, out ulong id)
-		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0 && value == Format(id);
-
-	private static string Format(ulong id) => GuildRoleSettings.Format(id);
-
-	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);
 }

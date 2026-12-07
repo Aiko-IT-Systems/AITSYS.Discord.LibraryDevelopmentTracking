@@ -228,13 +228,13 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 			throw new TestBotRegistryException(409, "The maintainers were cleared after this join. Manage the bot in the registry.");
 
 		var now = DateTimeOffset.UtcNow;
-		entry.MaintainerIds = [TestBotJoinDiscovery.FormatId(owner)];
+		entry.MaintainerIds = [DiscordSnowflake.Format(owner)];
 		entry.UpdatedAt = now;
 		database.Add(new TestBotRegistryAuditEntry
 		{
 			GuildId = guildId,
 			BotId = botId,
-			ActorId = TestBotJoinDiscovery.FormatId(actor),
+			ActorId = DiscordSnowflake.Format(actor),
 			Action = "assign-owner",
 			OccurredAt = now
 		});
@@ -312,10 +312,8 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 	private static string ValidateSnowflake(string? value, string label)
 	{
 		value = value?.Trim();
-		return value is not { Length: >= 1 and <= 20 } || value[0] is '0'
-			|| value.Any(character => !char.IsAsciiDigit(character))
-			|| !ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var snowflake) || snowflake is 0
+		return !DiscordSnowflake.TryParseCanonical(value, out _)
 			? throw new TestBotRegistryException(400, $"{label} must be a non-zero Discord snowflake.")
-			: value;
+			: value!;
 	}
 }

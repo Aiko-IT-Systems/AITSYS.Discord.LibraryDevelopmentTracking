@@ -27,8 +27,26 @@ internal static class TestingAppChannelSmoke
 		Expect(publicPlan.Length is 1 && publicPlan[0].Target == bot, "Public access removes only the managed privacy overwrites.");
 		VerifyCustomOverwrites(guild, bot);
 		VerifyDeletionCustody();
+		VerifyChannelInventory();
 		VerifyChannelCapacity();
 		Console.WriteLine("Passed: Testing app channel permission plans.");
+	}
+
+	private static void VerifyChannelInventory()
+	{
+		static DiscordChannel Decode(string json) => Newtonsoft.Json.JsonConvert.DeserializeObject<DiscordChannel>(json)!;
+		var category = Decode("""{"id":"100","type":4,"name":"category"}""");
+		var regularChild = Decode("""{"id":"101","type":21,"name":"app","parent_id":"100","application_id":"200"}""");
+		var protectedChild = Decode("""{"id":"1549864449371021403","type":21,"name":"tracking","parent_id":"100"}""");
+		var unrelated = Decode("""{"id":"103","type":21,"name":"other","parent_id":"102"}""");
+		var inventory = new GuildChannelInventory([category, regularChild, unrelated, protectedChild]);
+
+		Expect(ReferenceEquals(inventory.Find(category.Id), category) && inventory.Find(999) is null && inventory.Children(999).Count is 0,
+			"The indexed snapshot finds channels by ID and handles missing categories.");
+		Expect(inventory.Children(category.Id).SequenceEqual([regularChild, protectedChild]) && inventory.Children(102).SequenceEqual([unrelated]),
+			"Children stay in Discord order and are isolated by parent.");
+		Expect(TrackerAppChannelProtection.IsProtectedTarget(category, inventory.Children(category.Id), 999),
+			"The indexed children keep a protected channel visible to the cascade guard even when its app ID is missing.");
 	}
 
 	private static void VerifyChannelCapacity()

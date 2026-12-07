@@ -2,8 +2,6 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
-using System.Globalization;
-
 using DisCatSharp;
 using DisCatSharp.Entities;
 using DisCatSharp.Exceptions;
@@ -20,17 +18,8 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static class TestBotRetirement
 {
 	internal static bool MatchesIntegration(DiscordIntegration integration, ulong botId)
-		=> IsDiscordIntegration(integration) &&
-			(integration.Application?.Id == botId || ReadIntegrationBotId(integration) == botId);
-
-	private static bool IsDiscordIntegration(DiscordIntegration integration)
-		=> string.Equals(integration.Type, "discord", StringComparison.Ordinal);
-
-	internal static ulong? ReadIntegrationBotId(DiscordIntegration integration)
-		=> integration.Application?.AdditionalProperties.TryGetValue("bot", out var embeddedBot) is true
-			&& embeddedBot is JObject bot
-			&& ulong.TryParse((bot["id"] as JValue)?.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-			&& id is not 0 ? id : null;
+		=> GuildAppIntegrations.IsDiscordIntegration(integration) &&
+			(integration.Application?.Id == botId || GuildAppIntegrations.ReadIntegrationBotId(integration) == botId);
 
 	internal static bool IsUnknownMember(string response)
 	{
@@ -83,8 +72,8 @@ internal static class TestBotRetirement
 		// Discord can truncate this list at 50. Also, a bot installation with an
 		// unidentifiable bot could belong to an older app with a different snowflake.
 		if (integrations.Count >= GuildAppIntegrations.SlotLimit
-			|| integrations.Any(row => IsDiscordIntegration(row) && (row.Application is not { Id: not 0 }
-				|| (row.Scopes?.Contains("bot", StringComparer.Ordinal) is true && ReadIntegrationBotId(row) is null))))
+			|| integrations.Any(row => GuildAppIntegrations.IsDiscordIntegration(row) && (row.Application is not { Id: not 0 }
+				|| (row.Scopes?.Contains("bot", StringComparer.Ordinal) is true && GuildAppIntegrations.ReadIntegrationBotId(row) is null))))
 			return null;
 
 		return false;
@@ -100,8 +89,8 @@ internal static class TestBotRetirement
 		if (botId is 0 || guildIds.Count is 0)
 			return false;
 
-		var bot = TestBotJoinDiscovery.FormatId(botId);
-		var guilds = guildIds.Select(TestBotJoinDiscovery.FormatId).ToArray();
+		var bot = DiscordSnowflake.Format(botId);
+		var guilds = guildIds.Select(DiscordSnowflake.Format).ToArray();
 		var now = DateTimeOffset.UtcNow;
 		var active = database.Set<TestBotRegistryEntry>().AsNoTracking()
 			.Where(row => row.BotId == bot && guilds.Contains(row.GuildId) && row.RetiredAt == null);
@@ -161,11 +150,11 @@ internal static class TestBotRetirement
 				return;
 
 			var database = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
-			var bot = TestBotJoinDiscovery.FormatId(botId);
+			var bot = DiscordSnowflake.Format(botId);
 			if (!await database.Set<TestBotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt == null, token))
 				return;
 
-			var actor = TestBotJoinDiscovery.FormatId(discord.CurrentUser.Id);
+			var actor = DiscordSnowflake.Format(discord.CurrentUser.Id);
 			if (await ReconcileAsync(discord, database, guilds, botId, actor, token))
 				return;
 

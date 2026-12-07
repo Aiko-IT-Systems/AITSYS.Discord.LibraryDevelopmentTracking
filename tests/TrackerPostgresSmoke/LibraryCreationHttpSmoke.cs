@@ -513,7 +513,7 @@ internal static class LibraryCreationHttpSmoke
 		viewOnlyChannel.EnsureSuccessStatusCode();
 		// In a separate preview session, own a sample tracker channel and a category containing one.
 		const string protectionUser = "987654321098765403";
-		var trackerId = GuildRoleSettings.Format(TrackerAppChannelProtection.PreviewTrackerId);
+		var trackerId = DiscordSnowflake.Format(TrackerAppChannelProtection.PreviewTrackerId);
 		using var protectedStandalone = await SendAsync(HttpMethod.Post, new { name = "protected-tracker", @private = true,
 			appIds = new[] { trackerId } }, protectionUser);
 		protectedStandalone.EnsureSuccessStatusCode();
@@ -651,7 +651,7 @@ internal static class LibraryCreationHttpSmoke
 			|| before.GetProperty("botsWithoutVisibleChannels").GetArrayLength() != 1)
 			throw new InvalidOperationException("The app channel inventory must distinguish direct grants, unmatched channels and bots without visible channels.");
 
-		var protectedId = GuildRoleSettings.Format(TrackerAppChannelProtection.CapTrackingChannelId);
+		var protectedId = DiscordSnowflake.Format(TrackerAppChannelProtection.CapTrackingChannelId);
 		var protectedChannel = channels.Single(channel => channel.GetProperty("id").GetString() == protectedId);
 		using var protectedDelete = await client.DeleteAsync(path + "/" + protectedId, token);
 		if (!protectedChannel.GetProperty("protected").GetBoolean() || protectedChannel.GetProperty("applicationId").ValueKind != JsonValueKind.Null

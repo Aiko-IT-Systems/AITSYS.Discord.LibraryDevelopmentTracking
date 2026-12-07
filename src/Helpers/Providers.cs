@@ -75,7 +75,7 @@ public class DiscordLibraryListProvider : IAutocompleteProvider
 				return (Role: pair.Key, Label: label);
 			})
 			.Where(pair => pair.Label is not null && (string.IsNullOrWhiteSpace(search) || pair.Label.Contains(search, StringComparison.OrdinalIgnoreCase)))
-			.Take(25).Select(pair => new DiscordApplicationCommandAutocompleteChoice(pair.Label!, GuildRoleSettings.Format(pair.Role))).ToArray();
+			.Take(25).Select(pair => new DiscordApplicationCommandAutocompleteChoice(pair.Label!, DiscordSnowflake.Format(pair.Role))).ToArray();
 	}
 }
 

@@ -73,11 +73,11 @@ internal static class TestBotJoinInteractions
 	internal static DiscordMessageBuilder BuildAnnouncement(TestBotJoinEvidence join, ulong messageId, ulong? fallbackChannelId,
 		bool restored, bool hasMaintainers)
 	{
-		var joinId = TestBotJoinDiscovery.FormatId(messageId);
+		var joinId = DiscordSnowflake.Format(messageId);
 		var title = restored ? "Test bot restored" : "Test bot added";
 		var text = $"## {title}\nBot: <@{join.BotId}> (`{join.BotId}`)\nAdded by: <@{join.InstallerId}>";
 		if (fallbackChannelId is ulong channelId)
-			text += $"\n[View the join message](https://discord.com/channels/{join.GuildId}/{TestBotJoinDiscovery.FormatId(channelId)}/{joinId})";
+			text += $"\n[View the join message](https://discord.com/channels/{join.GuildId}/{DiscordSnowflake.Format(channelId)}/{joinId})";
 
 		List<DiscordComponent> components = [new DiscordTextDisplayComponent(text)];
 		if (!hasMaintainers)
@@ -115,8 +115,8 @@ internal static class TestBotJoinInteractions
 		if (interaction.Guild is not { } guild || !allowedGuilds.Contains(guild.Id)
 			|| interaction.User is not DiscordMember { IsBot: false, Id: not 0 } actor
 			|| parts.Length != (submitting ? 4 : 3)
-			|| !TryId(parts[1], out var botId) || !TryId(parts[2], out var messageId)
-			|| (submitting && (!TryId(parts[3], out var opener) || opener != actor.Id)))
+			|| !DiscordSnowflake.TryParseCanonical(parts[1], out var botId) || !DiscordSnowflake.TryParseCanonical(parts[2], out var messageId)
+			|| (submitting && (!DiscordSnowflake.TryParseCanonical(parts[3], out var opener) || opener != actor.Id)))
 		{
 			await RespondAsync(interaction, "This owner assignment is not available here.", token);
 			return;
@@ -130,7 +130,7 @@ internal static class TestBotJoinInteractions
 			return;
 		}
 
-		var guildId = TestBotJoinDiscovery.FormatId(guild.Id);
+		var guildId = DiscordSnowflake.Format(guild.Id);
 		var joinedAt = messageId.GetSnowflakeTime();
 		if (opening)
 		{
@@ -160,7 +160,7 @@ internal static class TestBotJoinInteractions
 				return;
 			}
 
-			var modal = new DiscordInteractionModalBuilder("Assign test bot owner", AssignModal + parts[1] + ":" + parts[2] + ":" + TestBotJoinDiscovery.FormatId(actor.Id));
+			var modal = new DiscordInteractionModalBuilder("Assign test bot owner", AssignModal + parts[1] + ":" + parts[2] + ":" + DiscordSnowflake.Format(actor.Id));
 			modal.AddLabelComponent(new("Owner",
 				administrator ? "Select the member who maintains this bot." : "Select yourself to confirm you maintain this bot.",
 				new DiscordUserSelectComponent("Select a server member", OwnerSelect, required: true)));
@@ -181,7 +181,7 @@ internal static class TestBotJoinInteractions
 				var selection = data.ModalComponents.OfType<DiscordLabelComponent>()
 					.Select(label => label.Component).OfType<DiscordUserSelectComponent>()
 					.FirstOrDefault(select => select.CustomId is OwnerSelect)?.SelectedValues;
-				if (selection is not [var owner] || !TryId(owner, out ownerId))
+				if (selection is not [var owner] || !DiscordSnowflake.TryParseCanonical(owner, out ownerId))
 					throw new TestBotRegistryException(400, "Select a server member as the owner.");
 			}
 			if (!administrator && (!allowSelfAssignment || ownerId != actor.Id))
@@ -202,10 +202,10 @@ internal static class TestBotJoinInteractions
 			await using var scope = scopeFactory.CreateAsyncScope();
 			var registry = scope.ServiceProvider.GetRequiredService<TestBotRegistryService>();
 			await registry.AssignJoinOwnerAsync(guildId, parts[1], joinedAt, actor.Id, ownerId, administrator, allowSelfAssignment,
-				[.. allowedGuilds.Select(TestBotJoinDiscovery.FormatId)], timeout.Token);
+				[.. allowedGuilds.Select(DiscordSnowflake.Format)], timeout.Token);
 			result = selfAssign
 				? $"You’re now the registry owner for <@{parts[1]}>."
-				: $"Assigned <@{TestBotJoinDiscovery.FormatId(ownerId)}> as the registry owner for <@{parts[1]}>.";
+				: $"Assigned <@{DiscordSnowflake.Format(ownerId)}> as the registry owner for <@{parts[1]}>.";
 			success = true;
 		}
 		catch (TestBotRegistryException ex)
@@ -221,10 +221,6 @@ internal static class TestBotJoinInteractions
 		await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().WithAllowedMentions(Mentions.None)
 			.AddComponents(ResponseCard(result, success ? DiscordColor.Green : DiscordColor.Red)), cancellationToken: token);
 	}
-
-	private static bool TryId(string value, out ulong id)
-		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id)
-			&& id is not 0 && value == TestBotJoinDiscovery.FormatId(id);
 
 	private static Task<DiscordInteractionCallbackResponse> RespondAsync(DiscordInteraction interaction, string text, CancellationToken token)
 		=> interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,

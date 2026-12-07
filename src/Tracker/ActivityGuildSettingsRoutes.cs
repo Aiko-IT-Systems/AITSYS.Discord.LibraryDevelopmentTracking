@@ -16,6 +16,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
+using static AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackerHttpResults;
+
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class ActivityGuildSettingsRoutes
@@ -41,8 +43,8 @@ internal static class ActivityGuildSettingsRoutes
 			return Results.Json(guildIds.OrderBy(guildId => guildId != config.DiscordGuild).ThenBy(guildId => guildId)
 				.Select(guildId => new
 				{
-					id = GuildRoleSettings.Format(guildId),
-					name = discord.Guilds.GetValueOrDefault(guildId)?.Name ?? config.GuildNames?.GetValueOrDefault(guildId) ?? GuildRoleSettings.Format(guildId),
+					id = DiscordSnowflake.Format(guildId),
+					name = discord.Guilds.GetValueOrDefault(guildId)?.Name ?? config.GuildNames?.GetValueOrDefault(guildId) ?? DiscordSnowflake.Format(guildId),
 					isPrimary = guildId == config.DiscordGuild
 				}));
 		});
@@ -88,7 +90,7 @@ internal static class ActivityGuildSettingsRoutes
 					.Where(row => row.GuildId == guildId && row.RetiredAt == null).Select(row => row.BotId).ToArrayAsync(token))
 					.ToHashSet(StringComparer.Ordinal);
 				var channels = (await TestingChannelSync.RefreshAsync(db, guild, token)).Where(channel => channel.Type == ChannelType.Application).ToArray();
-				var matched = channels.Count(channel => channel.ApplicationId is { } app && apps.Contains(GuildRoleSettings.Format(app)));
+				var matched = channels.Count(channel => channel.ApplicationId is { } app && apps.Contains(DiscordSnowflake.Format(app)));
 				// Testing resolves against the same live source, so no old permission snapshot is written back.
 				return Results.Json(new { matched, unmatched = channels.Length - matched });
 			}
@@ -132,7 +134,7 @@ internal static class ActivityGuildSettingsRoutes
 			var validLibraries = libraries.Where(library => library.IsActive).Select(library => library.Id.ToString("D")).ToHashSet(StringComparer.Ordinal);
 			if (mappings.Any(pair =>
 				pair.Value is null || (!string.Equals(existing.GetValueOrDefault(pair.Key), pair.Value, StringComparison.Ordinal)
-					&& (!mappingEnabled || !roles.Any(role => role.Id == GuildRoleSettings.Format(pair.Key)) || !validLibraries.Contains(pair.Value)))))
+					&& (!mappingEnabled || !roles.Any(role => role.Id == DiscordSnowflake.Format(pair.Key)) || !validLibraries.Contains(pair.Value)))))
 				return Error(400, "Choose roles in this server and libraries from the catalog.");
 
 			// Leave existing legacy assignments intact until an admin explicitly resolves them.
@@ -165,8 +167,7 @@ internal static class ActivityGuildSettingsRoutes
 			{
 				var defaultCategory = input.AllowAppChannelCreation.HasValue ? input.AppChannelCategoryId : row.AppChannelCategoryId;
 				var beforeCategory = input.AllowAppChannelCreation.HasValue ? input.AppChannelBeforeCategoryId : row.AppChannelBeforeCategoryId;
-				static bool ValidId(string? value) => value is null || ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var categoryId)
-					&& categoryId is not 0 && value == GuildRoleSettings.Format(categoryId);
+				static bool ValidId(string? value) => value is null || DiscordSnowflake.TryParseCanonical(value, out _);
 				if (!ValidId(defaultCategory) || !ValidId(beforeCategory))
 					return Error(400, "Choose valid category IDs.");
 
@@ -194,7 +195,7 @@ internal static class ActivityGuildSettingsRoutes
 		if (Guid.TryParse(mapping.Value, out var target))
 			return target == libraryId;
 
-		var roleId = GuildRoleSettings.Format(mapping.Key);
+		var roleId = DiscordSnowflake.Format(mapping.Key);
 		var library = libraries.FirstOrDefault(item => item.Id == libraryId);
 		return library is not null && (library.DiscordRoleId == roleId || library.DiscordRoleId is null
 			&& !libraries.Any(item => item.DiscordRoleId == roleId)
@@ -210,12 +211,12 @@ internal static class ActivityGuildSettingsRoutes
 		if (localPreview)
 		{
 			RoleChoice[] samples = [
-				new(GuildRoleSettings.Format(id ^ (1UL << 60)), "Preview Application", true), new(GuildRoleSettings.Format(id ^ (1UL << 59)), "Preview Library Developer", true),
-				new(GuildRoleSettings.Format(id ^ (1UL << 58)), "Preview Bot Developer", true), new(GuildRoleSettings.Format(id ^ (1UL << 57)), "Preview User", true),
-				new(GuildRoleSettings.Format(id ^ (1UL << 56)), "Preview Library", true)
+				new(DiscordSnowflake.Format(id ^ (1UL << 60)), "Preview Application", true), new(DiscordSnowflake.Format(id ^ (1UL << 59)), "Preview Library Developer", true),
+				new(DiscordSnowflake.Format(id ^ (1UL << 58)), "Preview Bot Developer", true), new(DiscordSnowflake.Format(id ^ (1UL << 57)), "Preview User", true),
+				new(DiscordSnowflake.Format(id ^ (1UL << 56)), "Preview Library", true)
 			];
 			var configured = new[] { row.ApplicationRoleId, row.LibraryDeveloperRoleId, row.BotDeveloperRoleId, row.UserRoleId }
-				.OfType<string>().Concat(row.ReadMappings().Keys.Select(GuildRoleSettings.Format));
+				.OfType<string>().Concat(row.ReadMappings().Keys.Select(DiscordSnowflake.Format));
 			return [.. samples.Concat(configured.Select(roleId => new RoleChoice(roleId, $"Imported role {roleId}", true))).DistinctBy(role => role.Id)];
 		}
 
@@ -226,7 +227,7 @@ internal static class ActivityGuildSettingsRoutes
 			if (guild.IsUnavailable)
 				return null;
 			return [.. guild.Roles.Values.Where(role => role.Id != id).OrderByDescending(role => role.Position)
-				.Select(role => new RoleChoice(GuildRoleSettings.Format(role.Id), role.Name, CanAssignApplicationRole(role)))];
+				.Select(role => new RoleChoice(DiscordSnowflake.Format(role.Id), role.Name, CanAssignApplicationRole(role)))];
 		}
 		catch (Exception ex) when (ex is NotFoundException or UnauthorizedException)
 		{
@@ -237,14 +238,14 @@ internal static class ActivityGuildSettingsRoutes
 	private static async Task<CategoryChoice[]> GetCategoriesAsync(ulong id, bool designPreview, DiscordClient discord, CancellationToken token, ActivitySystemHealth? health = null)
 	{
 		if (designPreview)
-			return [new(GuildRoleSettings.Format(id ^ (1UL << 55)), "App Channels"), new(GuildRoleSettings.Format(id ^ (1UL << 54)), "Internal")];
+			return [new(DiscordSnowflake.Format(id ^ (1UL << 55)), "App Channels"), new(DiscordSnowflake.Format(id ^ (1UL << 54)), "Internal")];
 		if (!discord.Guilds.TryGetValue(id, out var guild) || guild.IsUnavailable)
 			return [];
 		try
 		{
 			return [.. (await (health?.ReadGuildChannelsAsync(guild, token) ?? guild.GetChannelsAsync(token))).Where(channel => channel.Type == ChannelType.Category)
 				.OrderBy(channel => channel.Position).ThenBy(channel => channel.Id)
-				.Select(channel => new CategoryChoice(GuildRoleSettings.Format(channel.Id), channel.Name))];
+				.Select(channel => new CategoryChoice(DiscordSnowflake.Format(channel.Id), channel.Name))];
 		}
 		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
 		{
@@ -253,7 +254,6 @@ internal static class ActivityGuildSettingsRoutes
 	}
 
 	private static bool TryGuild(string value, IReadOnlySet<ulong> guildIds, out ulong id)
-		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && guildIds.Contains(id) && value == GuildRoleSettings.Format(id);
+		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && guildIds.Contains(id) && value == DiscordSnowflake.Format(id);
 
-	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);
 }

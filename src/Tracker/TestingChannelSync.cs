@@ -42,13 +42,13 @@ internal sealed class ObservedTestingChannel
 
 	internal void Read(DiscordChannel channel)
 	{
-		this.ApplicationId = channel.ApplicationId is { } app ? GuildRoleSettings.Format(app) : null;
-		this.ParentId = channel.ParentId is { } parent ? GuildRoleSettings.Format(parent) : null;
+		this.ApplicationId = channel.ApplicationId is { } app ? DiscordSnowflake.Format(app) : null;
+		this.ParentId = channel.ParentId is { } parent ? DiscordSnowflake.Format(parent) : null;
 		this.Name = channel.Name;
 		this.Type = (int)channel.Type;
 		this.Position = channel.Position;
 		this.OverwritesJson = JsonSerializer.Serialize(channel.PermissionOverwrites.OrderBy(x => x.Id).ThenBy(x => x.Type)
-			.Select(x => new { id = GuildRoleSettings.Format(x.Id), type = (int)x.Type, allow = GuildRoleSettings.Format((ulong)x.Allowed), deny = GuildRoleSettings.Format((ulong)x.Denied) }));
+			.Select(x => new { id = DiscordSnowflake.Format(x.Id), type = (int)x.Type, allow = DiscordSnowflake.Format((ulong)x.Allowed), deny = DiscordSnowflake.Format((ulong)x.Denied) }));
 	}
 }
 
@@ -71,8 +71,8 @@ internal static class TestingChannelSync
 		{
 			await using var scope = factory.CreateAsyncScope();
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
-			var server = GuildRoleSettings.Format(guild.Id);
-			var id = GuildRoleSettings.Format(channel.Id);
+			var server = DiscordSnowflake.Format(guild.Id);
+			var id = DiscordSnowflake.Format(channel.Id);
 			if (deleted)
 			{
 				await ForgetAsync(db, server, id, token);
@@ -94,7 +94,7 @@ internal static class TestingChannelSync
 			Observe(db, observed, server, current);
 			if (current.Type == ChannelType.Application && current.Parent is { Type: ChannelType.Category } parent && parent.GuildId == guild.Id)
 			{
-				var parentId = GuildRoleSettings.Format(parent.Id);
+				var parentId = DiscordSnowflake.Format(parent.Id);
 				var existing = await db.Set<ObservedTestingChannel>().FindAsync([server, parentId], token);
 				if (existing is null)
 					Observe(db, null, server, parent);
@@ -139,22 +139,22 @@ internal static class TestingChannelSync
 		{
 			var listed = await guild.GetChannelsAsync(token);
 			var existing = listed.Where(channel => channel.GuildId == guild.Id && channel.Id is not 0).ToArray();
-			var server = GuildRoleSettings.Format(guild.Id);
+			var server = DiscordSnowflake.Format(guild.Id);
 			var observed = await db.Set<ObservedTestingChannel>().Where(row => row.GuildId == server).ToDictionaryAsync(row => row.ChannelId, token);
 			var managed = await db.Set<ManagedTestingChannel>().Where(row => row.GuildId == server).ToArrayAsync(token);
 			var applicationParents = existing.Where(channel => channel.Type == ChannelType.Application && channel.ParentId.HasValue)
-				.Select(channel => GuildRoleSettings.Format(channel.ParentId!.Value)).ToHashSet(StringComparer.Ordinal);
+				.Select(channel => DiscordSnowflake.Format(channel.ParentId!.Value)).ToHashSet(StringComparer.Ordinal);
 			var managedCategories = managed.Where(row => row.ApplicationId is null).Select(row => row.ChannelId).ToHashSet(StringComparer.Ordinal);
 			foreach (var channel in existing.Where(channel => channel.Type == ChannelType.Application
-				|| channel.Type == ChannelType.Category && (applicationParents.Contains(GuildRoleSettings.Format(channel.Id)) || managedCategories.Contains(GuildRoleSettings.Format(channel.Id)))))
-				Observe(db, observed.GetValueOrDefault(GuildRoleSettings.Format(channel.Id)), server, channel);
+				|| channel.Type == ChannelType.Category && (applicationParents.Contains(DiscordSnowflake.Format(channel.Id)) || managedCategories.Contains(DiscordSnowflake.Format(channel.Id)))))
+				Observe(db, observed.GetValueOrDefault(DiscordSnowflake.Format(channel.Id)), server, channel);
 
 			// An incomplete listing must never erase the database. Only an administrator
 			// can use a nonempty, successful guild listing as proof of absence.
 			if (existing.Length > 0 && guild.CurrentMember is { } self
 				&& (self.Id == guild.OwnerId || self.Roles.Any(role => (role.Permissions & Permissions.Administrator) != 0)))
 			{
-				var present = existing.Select(channel => GuildRoleSettings.Format(channel.Id)).ToHashSet(StringComparer.Ordinal);
+				var present = existing.Select(channel => DiscordSnowflake.Format(channel.Id)).ToHashSet(StringComparer.Ordinal);
 				db.RemoveRange(observed.Values.Where(row => !present.Contains(row.ChannelId)));
 				db.RemoveRange(managed.Where(row => !present.Contains(row.ChannelId)));
 			}
@@ -183,7 +183,7 @@ internal static class TestingChannelSync
 	{
 		if (row is null)
 		{
-			row = new() { GuildId = server, ChannelId = GuildRoleSettings.Format(channel.Id), Name = channel.Name };
+			row = new() { GuildId = server, ChannelId = DiscordSnowflake.Format(channel.Id), Name = channel.Name };
 			db.Add(row);
 		}
 		row.Read(channel);

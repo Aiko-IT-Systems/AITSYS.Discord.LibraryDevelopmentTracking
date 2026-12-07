@@ -2,8 +2,6 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
-using System.Globalization;
-
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
 
@@ -21,7 +19,6 @@ public sealed class TestBotJoinEvidence
 
 internal static class TestBotJoinDiscovery
 {
-	internal static string FormatId(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 
 	internal static void ConfigureTestBotJoinEvidence(this ModelBuilder modelBuilder)
 	{
@@ -39,9 +36,9 @@ internal static class TestBotJoinDiscovery
 			&& bot.Id != installer.Id
 			? new()
 			{
-				GuildId = FormatId(guildId),
-				BotId = FormatId(bot.Id),
-				InstallerId = FormatId(installer.Id),
+				GuildId = DiscordSnowflake.Format(guildId),
+				BotId = DiscordSnowflake.Format(bot.Id),
+				InstallerId = DiscordSnowflake.Format(installer.Id),
 				JoinedAt = message.CreationTimestamp
 			}
 			: null;

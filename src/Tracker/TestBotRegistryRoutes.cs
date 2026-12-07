@@ -35,21 +35,17 @@ internal static class TestBotRegistryRoutes
 			var visible = new HashSet<string>(botIds, StringComparer.Ordinal);
 			return (await health.ReadGuildChannelsAsync(guild, token))
 				.Where(channel => channel.GuildId == guild.Id && channel.Type == ChannelType.Application && channel.ApplicationId is { } id
-					&& visible.Contains(GuildRoleSettings.Format(id))
+					&& visible.Contains(DiscordSnowflake.Format(id))
 					&& (channel.PermissionsFor(member) & (Permissions.AccessChannels | Permissions.Administrator)) != 0)
-				.GroupBy(channel => GuildRoleSettings.Format(channel.ApplicationId!.Value), StringComparer.Ordinal)
+				.GroupBy(channel => DiscordSnowflake.Format(channel.ApplicationId!.Value), StringComparer.Ordinal)
 				.ToDictionary(group => group.Key, group => group.OrderBy(channel => channel.Name, StringComparer.OrdinalIgnoreCase)
-					.Select(channel => new RegistryAppChannel(GuildRoleSettings.Format(channel.Id), channel.Name)).ToArray(), StringComparer.Ordinal);
+					.Select(channel => new RegistryAppChannel(DiscordSnowflake.Format(channel.Id), channel.Name)).ToArray(), StringComparer.Ordinal);
 		}
 		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
 		{
 			return null;
 		}
 	}
-
-	private static bool TryRegistryId(string? value, out ulong id)
-		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0
-			&& TestBotJoinDiscovery.FormatId(id) == value;
 
 	internal static DiscordIntegration? MatchRemovableIntegration(IReadOnlyList<DiscordIntegration> listed,
 		ulong botId, ulong integrationId, ulong trackerBotId)
@@ -154,7 +150,7 @@ internal static class TestBotRegistryRoutes
 						|| !integration.Installers.TryGetValue(botId, out var installer))
 						continue;
 
-					var installerId = TestBotJoinDiscovery.FormatId(installer.Id);
+					var installerId = DiscordSnowflake.Format(installer.Id);
 					integrationInstallers.Add(bot.BotId, installerId);
 					integrationPeople.Add(memberCache?.GetValueOrDefault(installer.Id) is { } member
 						? ToRegistryMember(member)
@@ -168,9 +164,9 @@ internal static class TestBotRegistryRoutes
 				if (designPreview && auth.IsDesignModeActive && bot.RegistrationGuildId == guildId && bot.RetiredAt is null)
 					integrationRemovalTargets[bot.BotId] = bot.BotId;
 				else if (integration is not null && discord.CurrentUser is { Id: not 0 } self
-					&& TryRegistryId(bot.BotId, out var botId) && botId != self.Id
+					&& DiscordSnowflake.TryParseCanonical(bot.BotId, out var botId) && botId != self.Id
 					&& integration.FindRemovalTarget(botId, self.Id) is ulong integrationId)
-					integrationRemovalTargets[bot.BotId] = TestBotJoinDiscovery.FormatId(integrationId);
+					integrationRemovalTargets[bot.BotId] = DiscordSnowflake.Format(integrationId);
 			}
 			Dictionary<string, RegistryAppChannel[]>? appChannels = null;
 			if (guildId is not null)
@@ -227,7 +223,7 @@ internal static class TestBotRegistryRoutes
 			{
 				var bots = await FetchImportsAsync(guild, token);
 				var registered = (await registry.ReadRegisteredBotIdsAsync([.. bots.Select(bot => bot.Id)],
-					[.. guildIds.Select(TestBotJoinDiscovery.FormatId)], token)).ToHashSet(StringComparer.Ordinal);
+					[.. guildIds.Select(DiscordSnowflake.Format)], token)).ToHashSet(StringComparer.Ordinal);
 				var missing = bots.Where(bot => !registered.Contains(bot.Id)).OrderBy(bot => bot.DisplayName, StringComparer.OrdinalIgnoreCase)
 					.ThenBy(bot => bot.Username, StringComparer.OrdinalIgnoreCase).ThenBy(bot => bot.Id, StringComparer.Ordinal).ToArray();
 				if (missing.Length > ImportLimit)
@@ -256,8 +252,7 @@ internal static class TestBotRegistryRoutes
 			if (!TryGetAllowedGuild(request.GuildId, guildIds, out var selectedGuildId))
 				return Results.NotFound(new { message = "That guild is not configured for the test-bot registry." });
 			if (request.BotIds is not { Length: > 0 and <= ImportLimit }
-				|| request.BotIds.Any(id => !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-					|| number is 0 || TestBotJoinDiscovery.FormatId(number) != id))
+				|| request.BotIds.Any(id => !DiscordSnowflake.TryParseCanonical(id, out _)))
 				return Results.BadRequest(new { message = "Choose valid bot accounts from the preview." });
 			if (designPreview || !discord.Guilds.TryGetValue(selectedGuildId, out var guild) || guild.IsUnavailable)
 				return Results.Conflict(new { message = "The selected server’s members are unavailable." });
@@ -267,8 +262,8 @@ internal static class TestBotRegistryRoutes
 				var bots = (await FetchImportsAsync(guild, token)).Select(bot => bot.Id).ToHashSet(StringComparer.Ordinal);
 				var reviewed = request.BotIds.Distinct(StringComparer.Ordinal).ToArray();
 				var eligible = reviewed.Where(bots.Contains).ToArray();
-				var added = await registry.ImportMissingAsync(request.GuildId!, [.. guildIds.Select(TestBotJoinDiscovery.FormatId)],
-					eligible, TestBotJoinDiscovery.FormatId(session.UserId), token);
+				var added = await registry.ImportMissingAsync(request.GuildId!, [.. guildIds.Select(DiscordSnowflake.Format)],
+					eligible, DiscordSnowflake.Format(session.UserId), token);
 				return Results.Json(new { added, skipped = reviewed.Length - added });
 			}
 			catch (TestBotRegistryException ex)
@@ -292,10 +287,10 @@ internal static class TestBotRegistryRoutes
 				return Results.Json(new { message = "Sign into Discord to remove a bot." }, statusCode: StatusCodes.Status401Unauthorized);
 			if (!TryGetAllowedGuild(request.GuildId, guildIds, out var guildId))
 				return Results.NotFound(new { message = "That server is not configured for the bot registry." });
-			if (!TryRegistryId(request.BotId, out var botId) || !TryRegistryId(request.IntegrationId, out var integrationId))
+			if (!DiscordSnowflake.TryParseCanonical(request.BotId, out var botId) || !DiscordSnowflake.TryParseCanonical(request.IntegrationId, out var integrationId))
 				return Results.BadRequest(new { message = "Choose a valid bot integration." });
 
-			var configured = guildIds.Select(TestBotJoinDiscovery.FormatId).ToArray();
+			var configured = guildIds.Select(DiscordSnowflake.Format).ToArray();
 			var entries = db.Set<TestBotRegistryEntry>().AsNoTracking()
 				.Where(row => row.BotId == request.BotId && configured.Contains(row.GuildId));
 			if (!await entries.AnyAsync(token))
@@ -315,7 +310,7 @@ internal static class TestBotRegistryRoutes
 
 			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 			timeout.CancelAfter(TimeSpan.FromSeconds(8));
-			var actor = TestBotJoinDiscovery.FormatId(session.UserId);
+			var actor = DiscordSnowflake.Format(session.UserId);
 			var channelCleanupIncomplete = false;
 			try
 			{
@@ -326,7 +321,7 @@ internal static class TestBotRegistryRoutes
 					integrations.Invalidate(guildId);
 					return Results.Conflict(new { message = "Discord no longer reports that exact bot integration. Refresh the registry before trying again." });
 				}
-				var memberId = TestBotRetirement.ReadIntegrationBotId(match) ?? botId;
+				var memberId = GuildAppIntegrations.ReadIntegrationBotId(match) ?? botId;
 				if (memberId == self.Id)
 					return Results.BadRequest(new { message = "The tracker bot cannot be removed through Admin." });
 

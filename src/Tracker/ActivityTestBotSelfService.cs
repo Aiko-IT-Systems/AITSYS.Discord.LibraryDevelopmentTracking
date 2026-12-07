@@ -13,6 +13,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
+using static AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackerHttpResults;
+
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class ActivityTestBotSelfService
@@ -27,7 +29,7 @@ internal static class ActivityTestBotSelfService
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorizeAdmin, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
-		var ids = configured.Select(Format).ToArray();
+		var ids = configured.Select(DiscordSnowflake.Format).ToArray();
 		var members = app.MapGroup(ApiV1.Activity + "/testing/bots");
 		members.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
 			GuildAppIntegrations integrations, CancellationToken token) =>
@@ -45,24 +47,24 @@ internal static class ActivityTestBotSelfService
 				.Select(id => discord.Guilds.GetValueOrDefault(id)).OfType<DiscordGuild>()
 				.Where(guild => !guild.IsUnavailable);
 			var memberships = localPreview ? [] : await Task.WhenAll(available.Select(async guild =>
-				(guild, member: settings.ContainsKey(Format(guild.Id))
+				(guild, member: settings.ContainsKey(DiscordSnowflake.Format(guild.Id))
 					? await GetMemberAsync(guild, session!.UserId, token)
 					: guild.Members.GetValueOrDefault(session!.UserId))));
 			var memberServers = memberships.Where(item => item.member is { IsBot: false })
 				.OrderBy(item => item.guild.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 			var integrationSnapshots = localPreview ? [] : await Task.WhenAll(memberServers
-				.Where(item => settings.TryGetValue(Format(item.guild.Id), out var roles) && roles.AllowsTestBots(item.member!.RoleIds))
+				.Where(item => settings.TryGetValue(DiscordSnowflake.Format(item.guild.Id), out var roles) && roles.AllowsTestBots(item.member!.RoleIds))
 				.Select(async item => (item.guild.Id, Snapshot: await integrations.ReadAsync(item.guild, token))));
 			var byGuild = integrationSnapshots.ToDictionary(item => item.Id, item => item.Snapshot);
 			var guilds = localPreview
-				? configured.Where(id => settings.ContainsKey(Format(id))).Order()
-					.Select(id => new TestingServer(Format(id), PreviewServerName(id, config.DiscordGuild),
-						GuildAppIntegrations.SlotLimit, id == config.DiscordGuild ? 1 : 0, settings[Format(id)].AllowAppChannelCreation)).ToArray()
+				? configured.Where(id => settings.ContainsKey(DiscordSnowflake.Format(id))).Order()
+					.Select(id => new TestingServer(DiscordSnowflake.Format(id), PreviewServerName(id, config.DiscordGuild),
+						GuildAppIntegrations.SlotLimit, id == config.DiscordGuild ? 1 : 0, settings[DiscordSnowflake.Format(id)].AllowAppChannelCreation)).ToArray()
 				: memberServers.Where(item => byGuild.ContainsKey(item.guild.Id))
-					.Select(item => new TestingServer(Format(item.guild.Id), item.guild.Name,
-						GuildAppIntegrations.SlotLimit, byGuild[item.guild.Id]?.Free, settings[Format(item.guild.Id)].AllowAppChannelCreation)).ToArray();
+					.Select(item => new TestingServer(DiscordSnowflake.Format(item.guild.Id), item.guild.Name,
+						GuildAppIntegrations.SlotLimit, byGuild[item.guild.Id]?.Free, settings[DiscordSnowflake.Format(item.guild.Id)].AllowAppChannelCreation)).ToArray();
 			var eligible = guilds.Select(guild => guild.Id).ToArray();
-			var primary = Format(config.DiscordGuild);
+			var primary = DiscordSnowflake.Format(config.DiscordGuild);
 			var user = userId;
 			var bots = db.Set<TestBotRegistryEntry>();
 			var claims = localPreview ? [] : await ListClaimableAsync(db, user, primary, eligible, ids, token);
@@ -87,7 +89,7 @@ internal static class ActivityTestBotSelfService
 					botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId) }), claims = claimRows,
 				registered = registered.Select(row =>
 				{
-					var parsed = TryId(row.BotId, out var botId);
+					var parsed = DiscordSnowflake.TryParse(row.BotId, out var botId);
 					var entries = byBot[row.BotId].ToArray();
 					var presentIn = localPreview
 						? guilds.Where(guild => entries.Any(entry => entry.GuildId == guild.Id && entry.RetiredAt is null)
@@ -95,7 +97,7 @@ internal static class ActivityTestBotSelfService
 						: parsed ? memberServers.Where(item => discord.CurrentUser?.Id == botId
 							|| item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot
 							|| byGuild.GetValueOrDefault(item.guild.Id)?.BotIdsByIntegrationId.Values.Contains(botId) is true)
-							.Select(item => new { id = Format(item.guild.Id), name = item.guild.Name }).ToArray()
+							.Select(item => new { id = DiscordSnowflake.Format(item.guild.Id), name = item.guild.Name }).ToArray()
 						: [];
 					var installed = eligible.Where(id => presentIn.Any(server => server.id == id)).ToArray();
 					return new
@@ -119,7 +121,7 @@ internal static class ActivityTestBotSelfService
 			IMemoryCache cache, string? guildId, string? applicationId, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
-			if (!TryId(guildId, out var server) || !configured.Contains(server) || !TryId(applicationId, out var application))
+			if (!DiscordSnowflake.TryParse(guildId, out var server) || !configured.Contains(server) || !DiscordSnowflake.TryParse(applicationId, out var application))
 				return Error(400, "Choose an available server and enter a valid application ID.");
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession session || !session.GuildIds.Contains(server)
 				|| await GuildRoleSettings.FindAsync(db, server, token) is not { TestBotsEnabled: true } settings)
@@ -168,7 +170,7 @@ internal static class ActivityTestBotSelfService
 				return Error(403, "Sign in to Discord in a configured server to use test-bot self-service.");
 			if (input.Action is "request-removal")
 				return await RequestRemovalsAsync(discord, configured, ids, session, input, db, localPreview, token);
-			if (!TryId(input.GuildId, out var guildId) || !configured.Contains(guildId) || !TryId(input.BotId, out var botId))
+			if (!DiscordSnowflake.TryParse(input.GuildId, out var guildId) || !configured.Contains(guildId) || !DiscordSnowflake.TryParse(input.BotId, out var botId))
 				return Error(400, "Choose an available server and enter a valid bot ID.");
 
 			var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
@@ -180,9 +182,9 @@ internal static class ActivityTestBotSelfService
 				|| await GetMemberAsync(guild, session.UserId, token) is not { IsBot: false } member || !settings.AllowsTestBots(member.RoleIds)))
 				return Error(403, "You must be a member with a Test Bots role in that server.");
 
-			var server = Format(guildId);
-			var bot = Format(botId);
-			var requester = Format(session.UserId);
+			var server = DiscordSnowflake.Format(guildId);
+			var bot = DiscordSnowflake.Format(botId);
+			var requester = DiscordSnowflake.Format(session.UserId);
 			try
 			{
 				if (input.Action == "claim")
@@ -297,7 +299,7 @@ internal static class ActivityTestBotSelfService
 				botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId),
 				requesterName = MemberName(discord, row.GuildId, row.RequesterId) ?? CachedUser(discord, row.RequesterId)?.Username,
 				requesterAvatarHash = CachedMember(discord, row.GuildId, row.RequesterId)?.AvatarHash ?? CachedUser(discord, row.RequesterId)?.AvatarHash,
-				serverName = TryId(row.GuildId, out var guildId) ? designPreview ? PreviewServerName(guildId, config.DiscordGuild) : discord.Guilds.GetValueOrDefault(guildId)?.Name ?? row.GuildId : row.GuildId
+				serverName = DiscordSnowflake.TryParse(row.GuildId, out var guildId) ? designPreview ? PreviewServerName(guildId, config.DiscordGuild) : discord.Guilds.GetValueOrDefault(guildId)?.Name ?? row.GuildId : row.GuildId
 			}));
 		});
 
@@ -322,8 +324,8 @@ internal static class ActivityTestBotSelfService
 
 			if (input.Decision == "approved" && !localPreview)
 			{
-				if (!TryId(pending.GuildId, out var guildId) || !TryId(pending.BotId, out var botId)
-					|| !TryId(pending.RequesterId, out var requesterId) || !discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
+				if (!DiscordSnowflake.TryParse(pending.GuildId, out var guildId) || !DiscordSnowflake.TryParse(pending.BotId, out var botId)
+					|| !DiscordSnowflake.TryParse(pending.RequesterId, out var requesterId) || !discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
 					return Error(409, "That server is unavailable for approval.");
 				var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
 				if (settings is null || await GetMemberAsync(guild, requesterId, token) is not { IsBot: false } requester
@@ -389,14 +391,14 @@ internal static class ActivityTestBotSelfService
 		string[] managedGuilds, ActivitySession session, BotSubmission input, TrackerDbContext db, bool localPreview, CancellationToken token)
 	{
 		var requested = input.GuildIds ?? (input.GuildId is { } single ? [single] : []);
-		if (!TryId(input.BotId, out var botId) || requested.Length is 0 or > 10)
+		if (!DiscordSnowflake.TryParse(input.BotId, out var botId) || requested.Length is 0 or > 10)
 			return Error(400, "Choose one to ten servers and a valid bot.");
 		if (discord.CurrentUser?.Id == botId)
 			return Error(400, "The tracker bot cannot be removed through Testing.");
 		var selected = new HashSet<ulong>();
 		foreach (var target in requested)
 		{
-			if (!TryId(target, out var guildId) || !configured.Contains(guildId))
+			if (!DiscordSnowflake.TryParse(target, out var guildId) || !configured.Contains(guildId))
 				return Error(400, "Choose only available servers.");
 			selected.Add(guildId);
 		}
@@ -405,16 +407,16 @@ internal static class ActivityTestBotSelfService
 		if (purpose is { Length: > 500 } || purpose?.Any(char.IsControl) == true)
 			return Error(400, "Keep the note to 500 characters, without control characters.");
 
-		var requester = Format(session.UserId);
-		var bot = Format(botId);
-		var servers = selected.Select(Format).ToArray();
+		var requester = DiscordSnowflake.Format(session.UserId);
+		var bot = DiscordSnowflake.Format(botId);
+		var servers = selected.Select(DiscordSnowflake.Format).ToArray();
 		var entries = db.Set<TestBotRegistryEntry>();
 		var current = await entries.AsNoTracking().Where(row => row.BotId == bot && managedGuilds.Contains(row.GuildId)).ToArrayAsync(token);
 		foreach (var guildId in selected)
 		{
 			var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
 			if (settings is not { TestBotsEnabled: true }
-				|| !CanManageInstallation(current, Format(guildId), requester))
+				|| !CanManageInstallation(current, DiscordSnowflake.Format(guildId), requester))
 				return Error(403, "You don’t have permission to request removal from every selected server.");
 			if (!localPreview && (!discord.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable || !session.GuildIds.Contains(guildId)
 				|| await GetMemberAsync(guild, session.UserId, token) is not { IsBot: false } member || !settings.AllowsTestBots(member.RoleIds)))
@@ -472,12 +474,12 @@ internal static class ActivityTestBotSelfService
 			var request = await db.Set<TestBotRegistrationRequest>().SingleOrDefaultAsync(row => row.Id == id, token);
 			if (request is null || request.Decision is not null || request.Kind != TestBotRegistrationRequest.RemovalKind)
 				return Error(409, "That removal request is no longer pending.");
-			if (!TryId(request.GuildId, out var guildId) || !configured.Contains(guildId)
-				|| !TryId(request.BotId, out var botId) || !TryId(request.RequesterId, out var requesterId)
+			if (!DiscordSnowflake.TryParse(request.GuildId, out var guildId) || !configured.Contains(guildId)
+				|| !DiscordSnowflake.TryParse(request.BotId, out var botId) || !DiscordSnowflake.TryParse(request.RequesterId, out var requesterId)
 				|| discord.CurrentUser?.Id == botId)
 				return Error(409, "The requested app or server is not eligible for removal.");
 
-			var entries = await LockBotRegistrationsAsync(db, request.BotId, configured.Select(Format).ToArray(), token);
+			var entries = await LockBotRegistrationsAsync(db, request.BotId, configured.Select(DiscordSnowflake.Format).ToArray(), token);
 			var entry = entries.SingleOrDefault(row => row.GuildId == request.GuildId);
 			if (!CanManageInstallation(entries, request.GuildId, request.RequesterId, reviewing: true))
 				return Error(409, "The requester no longer has maintainer access to this installation.");
@@ -504,7 +506,7 @@ internal static class ActivityTestBotSelfService
 					if (matches.Length > 1 || matches.Any(integration => TestBotRetirement.MatchesIntegration(integration, self.Id)))
 						return Error(409, "Discord did not return a single safe integration match. Review it in Server Settings.");
 
-					var targetMemberId = matches is [var match] ? TestBotRetirement.ReadIntegrationBotId(match) ?? botId : botId;
+					var targetMemberId = matches is [var match] ? GuildAppIntegrations.ReadIntegrationBotId(match) ?? botId : botId;
 					DiscordMember? member = null;
 					try
 					{
@@ -561,7 +563,7 @@ internal static class ActivityTestBotSelfService
 			try
 			{
 				var request = await db.Set<TestBotRegistrationRequest>().AsNoTracking().SingleAsync(row => row.Id == id, token);
-				if (TryId(request.BotId, out var botId))
+				if (DiscordSnowflake.TryParse(request.BotId, out var botId))
 					await TestBotRetirement.ReconcileAsync(discord, db, configured, botId, actor, token);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
@@ -629,7 +631,7 @@ internal static class ActivityTestBotSelfService
 	};
 
 	private static string PreviewServerName(ulong id, ulong primary)
-		=> id == primary ? "Primary test server (preview)" : "Playground " + Format(id)[^Math.Min(4, Format(id).Length)..] + " (preview)";
+		=> id == primary ? "Primary test server (preview)" : "Playground " + DiscordSnowflake.Format(id)[^Math.Min(4, DiscordSnowflake.Format(id).Length)..] + " (preview)";
 
 	private static string? BotAvatarHash(DiscordClient discord, string guildId, string botId)
 		=> CachedMember(discord, guildId, botId) is { IsBot: true, AvatarHash: { } memberHash } ? memberHash
@@ -637,9 +639,9 @@ internal static class ActivityTestBotSelfService
 
 	private static string? BotName(DiscordClient discord, string guildId, string botId)
 	{
-		if (!TryId(botId, out var id))
+		if (!DiscordSnowflake.TryParse(botId, out var id))
 			return null;
-		if (TryId(guildId, out var guild) && discord.Guilds.TryGetValue(guild, out var server) && !server.IsUnavailable
+		if (DiscordSnowflake.TryParse(guildId, out var guild) && discord.Guilds.TryGetValue(guild, out var server) && !server.IsUnavailable
 			&& server.Members.TryGetValue(id, out var member) && member.IsBot)
 			return member.DisplayName;
 		return discord.UserCache.TryGetValue(id, out var user) && user.IsBot
@@ -651,18 +653,11 @@ internal static class ActivityTestBotSelfService
 		=> CachedMember(discord, guildId, userId)?.DisplayName;
 
 	private static DiscordMember? CachedMember(DiscordClient discord, string guildId, string userId)
-		=> TryId(guildId, out var guild) && TryId(userId, out var user) && discord.Guilds.TryGetValue(guild, out var server)
+		=> DiscordSnowflake.TryParse(guildId, out var guild) && DiscordSnowflake.TryParse(userId, out var user) && discord.Guilds.TryGetValue(guild, out var server)
 			? server.Members.GetValueOrDefault(user) : null;
 
 	private static DiscordUser? CachedUser(DiscordClient discord, string userId)
-		=> TryId(userId, out var user) ? discord.UserCache.GetValueOrDefault(user) : null;
-
-	private static bool TryId(string? value, out ulong id)
-		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0;
-
-	private static string Format(ulong id) => id.ToString(CultureInfo.InvariantCulture);
-
-	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);
+		=> DiscordSnowflake.TryParse(userId, out var user) ? discord.UserCache.GetValueOrDefault(user) : null;
 
 	private sealed record TestingServer(string Id, string Name, int AppSlotLimit, int? FreeAppSlots, bool AllowAppChannelCreation);
 	private sealed record BotSubmission(string? Action, string? GuildId, string? BotId, string? Purpose, uint? ExpectedRevision, string[]? GuildIds = null);

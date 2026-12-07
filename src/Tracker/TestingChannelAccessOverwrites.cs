@@ -9,11 +9,20 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static class TestingChannelAccessOverwrites
 {
 	private const Permissions View = Permissions.AccessChannels;
-	private const Permissions GuestPermissions = View | Permissions.ReadMessageHistory;
+	internal const Permissions GuestPermissions = View | Permissions.ReadMessageHistory;
 
 	internal static bool IsGuest(DiscordOverwriteBuilder overwrite)
-		=> overwrite.Type == OverwriteType.Member && overwrite.Denied == 0
-			&& (overwrite.Allowed & View) != 0 && (overwrite.Allowed & ~GuestPermissions) == 0;
+		=> IsGuest(overwrite.Type, overwrite.Allowed, overwrite.Denied);
+
+	internal static bool IsGuest(OverwriteType type, Permissions allowed, Permissions denied)
+		=> type == OverwriteType.Member && denied is 0 && (allowed & View) != 0 && (allowed & ~GuestPermissions) == 0;
+
+	internal static bool CanView(DiscordChannel channel, DiscordMember member)
+		=> (channel.Flags & ChannelFlags.Obfuscated) == 0
+			&& (channel.PermissionsFor(member) & (View | Permissions.Administrator)) != 0;
+
+	internal static bool EveryoneDeniesView(DiscordChannel channel, ulong guild)
+		=> channel.PermissionOverwrites.Any(overwrite => overwrite.Type == OverwriteType.Role && overwrite.Id == guild && (overwrite.Denied & View) != 0);
 
 	internal static bool LocksVisibility(ulong guild, IEnumerable<DiscordOverwriteBuilder> overwrites, Func<ulong, bool> structuralMember)
 		=> overwrites.Any(overwrite => overwrite.Type == OverwriteType.Role

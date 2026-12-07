@@ -3,7 +3,6 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Collections.Concurrent;
-using System.Globalization;
 
 using DisCatSharp.Entities;
 using DisCatSharp.Exceptions;
@@ -64,6 +63,14 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 		}
 	}
 
+	internal static bool IsDiscordIntegration(DiscordIntegration integration)
+		=> string.Equals(integration.Type, "discord", StringComparison.Ordinal);
+
+	internal static ulong? ReadIntegrationBotId(DiscordIntegration integration)
+		=> integration.Application?.AdditionalProperties.TryGetValue("bot", out var embeddedBot) is true
+			&& embeddedBot is JObject bot
+			&& DiscordSnowflake.TryParse((bot["id"] as JValue)?.Value?.ToString(), out var id) ? id : null;
+
 	internal static Snapshot Summarize(IReadOnlyList<DiscordIntegration> integrations)
 	{
 		var count = 0;
@@ -73,14 +80,15 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 		var applications = new Dictionary<ulong, ulong>();
 		foreach (var integration in integrations)
 		{
-			if (!string.Equals(integration.Type, "discord", StringComparison.Ordinal))
+			if (!IsDiscordIntegration(integration))
 				continue;
 
 			++count;
+			var linkedBotId = ReadIntegrationBotId(integration);
 			if (integration.Id is not 0)
 			{
-				if (TestBotRetirement.ReadIntegrationBotId(integration) is ulong linkedBotId)
-					botIds[integration.Id] = linkedBotId;
+				if (linkedBotId is { } bot)
+					botIds[integration.Id] = bot;
 				if (integration.Application is { Id: not 0 } app)
 					applications[integration.Id] = app.Id;
 			}
@@ -89,10 +97,7 @@ internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppI
 			// still occupies a slot, but its installer isn't evidence of a bot install.
 			if (integration.Scopes?.Contains("bot", StringComparer.Ordinal) is not true
 				|| integration.User is not { Id: not 0, IsBot: false } installer
-				|| integration.Application?.AdditionalProperties.TryGetValue("bot", out var embeddedBot) is not true
-				|| embeddedBot is not JObject bot
-				|| !ulong.TryParse((bot["id"] as JValue)?.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var botId)
-				|| botId is 0)
+				|| linkedBotId is not { } botId)
 				continue;
 
 			if (!installers.TryAdd(botId, installer) && installers[botId].Id != installer.Id)

@@ -2,7 +2,6 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
-using System.Globalization;
 using System.Text.Json;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
@@ -72,9 +71,7 @@ internal sealed class GuildRoleSettings
 	}
 
 	internal static bool HasRole(string? roleId, IReadOnlyCollection<ulong> roles)
-		=> ulong.TryParse(roleId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id is not 0 && roles.Contains(id);
-
-	internal static string Format(ulong id) => id.ToString(CultureInfo.InvariantCulture);
+		=> DiscordSnowflake.TryParse(roleId, out var id) && roles.Contains(id);
 
 	internal static void Configure(ModelBuilder modelBuilder)
 	{
@@ -106,7 +103,7 @@ internal sealed class GuildRoleSettings
 			var mapping = primary ? JsonSerializer.Serialize(config.LibraryRoleMapping ?? []) : "{}";
 			await db.Database.ExecuteSqlAsync($"""
 				INSERT INTO "GuildRoleSettings" ("GuildId", "ApplicationRoleId", "LibraryDeveloperRoleId", "BotDeveloperRoleId", "LibraryRolesJson", "AutoAssignApplicationRole", "LibraryDevelopersCanViewUnpublished", "BotDevelopersCanViewUnpublished", "LibraryRoleMappingsEnabled")
-				VALUES ({Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb, {appRoleId is not null}, FALSE, FALSE, {libraryRoleId is not null && config.LibraryRoleMapping is { Count: > 0 }})
+				VALUES ({DiscordSnowflake.Format(guildId)}, {appRoleId}, {libraryRoleId}, {botRoleId}, {mapping}::jsonb, {appRoleId is not null}, FALSE, FALSE, {libraryRoleId is not null && config.LibraryRoleMapping is { Count: > 0 }})
 				ON CONFLICT ("GuildId") DO NOTHING
 				""", token);
 		}
@@ -115,13 +112,13 @@ internal sealed class GuildRoleSettings
 
 	internal static Task<GuildRoleSettings?> FindAsync(TrackerDbContext db, ulong guildId, CancellationToken token = default)
 	{
-		var key = Format(guildId);
+		var key = DiscordSnowflake.Format(guildId);
 		return db.Set<GuildRoleSettings>().AsNoTracking().SingleOrDefaultAsync(row => row.GuildId == key, token);
 	}
 
 	internal static Task<GuildRoleSettings[]> ListAsync(TrackerDbContext db, DiscordConfig config, CancellationToken token = default)
 	{
-		var ids = TestBotRegistryRoutes.GetRegistryGuilds(config).Select(Format).ToArray();
+		var ids = TestBotRegistryRoutes.GetRegistryGuilds(config).Select(DiscordSnowflake.Format).ToArray();
 		return db.Set<GuildRoleSettings>().AsNoTracking().Where(row => ids.Contains(row.GuildId)).ToArrayAsync(token);
 	}
 
@@ -129,5 +126,5 @@ internal sealed class GuildRoleSettings
 		CancellationToken token = default)
 		=> (await ListAsync(db, config, token)).SelectMany(row => row.LibraryRoles()).DistinctBy(pair => pair.Key).ToDictionary(pair => pair.Key, pair => pair.Value);
 
-	private static string? FormatOptional(ulong id) => id is 0 ? null : Format(id);
+	private static string? FormatOptional(ulong id) => id is 0 ? null : DiscordSnowflake.Format(id);
 }
