@@ -2,7 +2,7 @@ import { AngleBracketsIcon, type IconComponent } from "@discord/mana";
 const languageIconUrls: Record<string, string> = {
 	c: "https://cdn.discordapp.com/emojis/1403420439388094575.webp?size=32",
 	"c++": "https://cdn.discordapp.com/emojis/1403420442244546732.webp?size=32",
-	"c#": "https://cdn.discordapp.com/emojis/1403420442244546732.webp?size=32",
+	"c#": "https://cdn.discordapp.com/emojis/1403420444450619462.webp?size=32",
 	dart: "https://cdn.discordapp.com/emojis/1403420445977350207.webp?size=32",
 	elixir: "https://cdn.discordapp.com/emojis/1403420448963694602.webp?size=32",
 	go: "https://cdn.discordapp.com/emojis/1403420450922696844.webp?size=32",
