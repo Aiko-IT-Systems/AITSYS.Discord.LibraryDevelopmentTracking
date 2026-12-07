@@ -190,11 +190,18 @@ button {
 	padding: 64px clamp(8px, 2.4vw, 32px) 16px;
 }
 
+@media (min-width: 601px) {
+	.mana-modal-scrim:has(+ .mana-modal-positioner > .activity-inbox-dialog) {
+		background-color: color-mix(in srgb, var(--background-scrim) 28%, transparent);
+	}
+}
+
 .mana-modal.activity-inbox-dialog[data-size] {
-	width: min(100%, 560px);
+	width: min(100%, 416px);
 	max-width: none;
-	border-radius: 12px;
-	min-height: min(380px, 100%);
+	max-height: min(520px, calc(100dvh - 80px));
+	border-radius: var(--radius-md, 12px);
+	background-color: var(--background-surface-high);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -208,54 +215,125 @@ button {
 	to { opacity: 1; transform: translateY(0); }
 }
 
+.activity-inbox-dialog .mana-modal-header {
+	padding-block-end: 8px;
+}
+
 .activity-inbox-tabs {
-	padding-inline: 16px;
+	padding: 0 12px 8px;
 	border-bottom: 1px solid var(--border-subtle);
 }
 
-.activity-inbox-title {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.activity-inbox-title svg {
-	width: 20px;
-	height: 20px;
-}
-
-@media (max-width: 600px) {
-	.mana-modal-positioner:has(> .activity-inbox-dialog) {
-		align-items: stretch;
-		padding: 0;
-	}
-
-	.mana-modal.activity-inbox-dialog[data-size] {
-		border-radius: 0;
-	}
+.activity-inbox-dialog .activity-inbox-feed {
+	padding: 4px 8px 8px;
+	min-height: 0;
 }
 
 .activity-inbox-items {
-	display: grid;
-	gap: 8px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.activity-inbox-item {
-	display: flex;
+.activity-inbox-items > li + li {
+	border-block-start: 1px solid var(--border-subtle);
+}
+
+.activity-inbox-entry {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: 10px;
 	align-items: center;
-	gap: 12px;
-	justify-content: space-between;
-	padding: 12px;
-	border: 1px solid var(--border-subtle);
-	border-radius: 8px;
+	width: 100%;
+	min-height: 54px;
+	padding: 10px 8px;
+	border: 0;
+	border-radius: var(--radius-sm, 8px);
+	background: transparent;
+	color: var(--text-default);
+	text-align: start;
+	cursor: pointer;
+}
+
+.activity-inbox-entry:hover {
+	background: var(--interactive-background-hover);
+}
+
+.activity-inbox-entry:focus-visible {
+	outline: 2px solid var(--border-focus, #5865f2);
+	outline-offset: -2px;
+}
+
+.activity-inbox-entry-icon {
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	background-color: var(--background-mod-subtle);
+	color: var(--text-subtle);
+}
+
+.activity-inbox-entry-copy {
+	min-width: 0;
+	display: grid;
+	gap: 2px;
 	overflow-wrap: anywhere;
 }
 
-.activity-inbox-item > button {
-	flex-shrink: 0;
+.activity-inbox-entry-copy time {
+	color: var(--text-subtle);
+	font-size: 12px;
+}
+
+.activity-inbox-entry-arrow {
+	color: var(--text-subtle);
+}
+
+.activity-inbox-unread {
+	display: inline-block;
+	margin-inline-start: 6px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	vertical-align: 2px;
+	background-color: var(--control-primary-background-default);
+}
+
+.activity-inbox-empty {
+	display: grid;
+	justify-items: center;
+	align-content: center;
+	gap: 4px;
+	min-height: 156px;
+	padding: 20px 10px;
+	text-align: center;
+}
+
+.activity-inbox-empty p {
+	margin: 0;
+}
+
+.activity-inbox-empty > svg {
+	color: var(--text-subtle);
+	margin-block-end: 6px;
+}
+
+@media (max-width: 600px) {
+	.mana-modal-positioner:has(> .activity-inbox-dialog) {
+		justify-content: center;
+		align-items: flex-end;
+		padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+	}
+
+	.mana-modal.activity-inbox-dialog[data-size] {
+		max-height: min(520px, 80dvh);
+	}
+
+	@keyframes activity-inbox-enter {
+		from { opacity: 0; transform: translateY(8px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
 }
 
 .inbox-action {

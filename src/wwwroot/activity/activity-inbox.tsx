@@ -1,8 +1,45 @@
 import { useEffect, useState } from "react";
 import type { TestingSelfServiceSnapshot } from "./testing-self-service";
-import { Button, Modal, ModalBody, ModalHeader, NumberBadge, TabBar, Text, InboxIcon } from "@discord/mana";
+import { AnalyticsIcon, ChevronSmallRightIcon, CircleCheckIcon, CircleXIcon, ClipboardListIcon,
+	DoubleCheckmarkIcon, InboxIcon, Modal, ModalBody, ModalHeader, NumberBadge, TabBar, Text } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import type { TrackerListItem } from "../tracker/model";
+
+const inboxDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function InboxEntry({ icon: Icon, title, detail, timestamp, unread, action, onClick }: {
+	icon: typeof InboxIcon;
+	title: string;
+	detail: string;
+	timestamp?: string;
+	unread?: boolean;
+	action: string;
+	onClick: () => void;
+}) {
+	const date = timestamp ? new Date(timestamp) : null;
+	return <li>
+		<button type="button" className="activity-inbox-entry" data-unread={unread || undefined} onClick={onClick}>
+			<span className="activity-inbox-entry-icon"><Icon size={18} aria-hidden="true" /></span>
+			<span className="activity-inbox-entry-copy">
+				<Text tag="span" variant="text-sm/semibold">
+					{title}{unread && <><span className="activity-inbox-unread" aria-hidden="true" /><span className="mana-visually-hidden"> (Unread)</span></>}
+				</Text>
+				<Text tag="span" variant="text-sm/normal" color="text-subtle">{detail}</Text>
+				{date && Number.isFinite(date.getTime()) && <time dateTime={timestamp}>{inboxDate.format(date)}</time>}
+				<span className="mana-visually-hidden">. {action}</span>
+			</span>
+			<ChevronSmallRightIcon size={20} className="activity-inbox-entry-arrow" aria-hidden="true" />
+		</button>
+	</li>;
+}
+
+function InboxEmpty({ title, detail }: { title: string; detail: string }) {
+	return <div className="activity-inbox-empty">
+		<InboxIcon size={26} aria-hidden="true" />
+		<Text tag="p" variant="text-md/semibold">{title}</Text>
+		<Text tag="p" variant="text-sm/normal" color="text-subtle">{detail}</Text>
+	</div>;
+}
 
 export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, localPreview, onOpenTracker,
 	viewerId, botSnapshot, staffPending, onOpenTesting, onOpenStaffRequests }: {
@@ -59,49 +96,39 @@ export function ActivityInbox({ open, onOpenChange, trackers, pendingWork, local
 					<NumberBadge count={count} color="var(--badge-notification-background)" />
 				</span>}
 			</div>
-			<Modal open={open} onClose={() => onOpenChange(false)} className="activity-inbox-dialog" aria-label="Inbox">
-				<ModalHeader title={<span className="activity-inbox-title"><InboxIcon size={18} />Inbox</span>}
-					subtitle={localPreview ? "Local preview" : undefined}
-					trailing={selectedTab === "inbox-updates" && unread > 0 && <Button text="Mark all read" size="sm" variant="secondary"
+			<Modal open={open} onClose={() => onOpenChange(false)} className="activity-inbox-dialog">
+				<ModalHeader title="Inbox" subtitle={localPreview ? "Local preview" : undefined}
+					trailing={selectedTab === "inbox-updates" && unread > 0 && <ActionTooltipButton
+						aria-label="Mark all read" tooltip="Mark all read" icon={DoubleCheckmarkIcon} size="sm" variant="icon-only"
 						onClick={() => markRead(updates.map((item) => item.id))} />} />
-				<TabBar type="top" selectedItem={selectedTab} aria-label="Inbox views" className="activity-inbox-tabs"
+				<TabBar type="top-pill" selectedItem={selectedTab} aria-label="Inbox views" className="activity-inbox-tabs"
 					onItemSelect={(id) => { if (id === "inbox-attention" || id === "inbox-updates") setSelectedTab(id); }}>
 					<TabBar.Item id="inbox-attention">Needs attention</TabBar.Item>
-					<TabBar.Item id="inbox-updates">Recent updates{unread > 0 ? ` (${unread})` : ""}</TabBar.Item>
+					<TabBar.Item id="inbox-updates">Updates{unread > 0 ? ` (${unread})` : ""}</TabBar.Item>
 				</TabBar>
-				<ModalBody>
+				<ModalBody className="activity-inbox-feed">
 					<TabBar.Panel id="inbox-attention" aria-label="Needs attention" hidden={selectedTab !== "inbox-attention"}>
 						{items.length || staffPending > 0 ? <ul className="activity-inbox-items">
-							{staffPending > 0 && <li className="activity-inbox-item">
-								<Text tag="p" variant="text-md/semibold">{staffPending} pending bot {staffPending === 1 ? "request" : "requests"}</Text>
-								<Button text="Review requests" size="sm" variant="secondary"
-									onClick={() => { onOpenChange(false); onOpenStaffRequests(); }} />
-							</li>}
-							{items.map(({ tracker, libraries }) => (
-								<li key={tracker.id} className="activity-inbox-item">
-									<div>
-										<Text tag="p" variant="text-md/semibold">{tracker.name}</Text>
-										<Text tag="p" variant="text-sm/normal" color="text-secondary">{libraries.join(", ")}</Text>
-									</div>
-									<Button text="Open tracker" aria-label={`Open tracker: ${tracker.name}`} size="sm" variant="secondary"
-										onClick={() => { onOpenChange(false); onOpenTracker(tracker.id); }} />
-								</li>
-							))}
-						</ul> : <Text tag="p" variant="text-sm/normal" color="text-secondary">Nothing needs attention.</Text>}
+							{staffPending > 0 && <InboxEntry icon={ClipboardListIcon}
+								title={`${staffPending} pending bot ${staffPending === 1 ? "request" : "requests"}`}
+								detail="Waiting for review" action="Review requests"
+								onClick={() => { onOpenChange(false); onOpenStaffRequests(); }} />}
+							{items.map(({ tracker, libraries }) => <InboxEntry key={tracker.id} icon={AnalyticsIcon}
+								title={tracker.name} detail={libraries.join(", ")} action="Open tracker"
+								onClick={() => { onOpenChange(false); onOpenTracker(tracker.id); }} />)}
+						</ul> : <InboxEmpty title="You’re all caught up" detail="Nothing needs your attention right now." />}
 					</TabBar.Panel>
-					<TabBar.Panel id="inbox-updates" aria-label="Recent updates" hidden={selectedTab !== "inbox-updates"}>
+					<TabBar.Panel id="inbox-updates" aria-label="Updates" hidden={selectedTab !== "inbox-updates"}>
 						{updates.length ? <ul className="activity-inbox-items">
-							{updates.map((item) => <li key={item.id} className="activity-inbox-item">
-								<div>
-									<Text tag="p" variant="text-md/semibold">Bot {item.kind === "removal" ? "removal" : "registration"} {item.decision}{readIds.includes(item.id) ? "" : " · New"}</Text>
-									<Text tag="p" variant="text-sm/normal" color="text-secondary">
-										{item.botName ?? `Application ${item.botId}`} · {botSnapshot?.guilds.find((guild) => guild.id === item.guildId)?.name}
-									</Text>
-								</div>
-								<Button text="Open Testing" size="sm" variant="secondary"
-									onClick={() => { markRead([item.id]); onOpenChange(false); onOpenTesting(); }} />
-							</li>)}
-						</ul> : <Text tag="p" variant="text-sm/normal" color="text-secondary">No updates yet.</Text>}
+							{updates.map((item) => {
+								const server = botSnapshot?.guilds.find((guild) => guild.id === item.guildId)?.name;
+								const decision = `${item.kind === "removal" ? "Removal" : "Registration"} ${item.decision}`;
+								return <InboxEntry key={item.id} icon={item.decision === "approved" ? CircleCheckIcon : CircleXIcon}
+									title={item.botName ?? `Application ${item.botId}`} detail={server ? `${decision} · ${server}` : decision}
+									timestamp={item.reviewedAt ?? item.createdAt} unread={!readIds.includes(item.id)} action="Open Testing"
+									onClick={() => { markRead([item.id]); onOpenChange(false); onOpenTesting(); }} />;
+							})}
+						</ul> : <InboxEmpty title="No updates yet" detail="Decisions on your bot requests will show up here." />}
 					</TabBar.Panel>
 				</ModalBody>
 			</Modal>
