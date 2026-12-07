@@ -10,9 +10,9 @@
 	<ItemGroup>
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 		<PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.0" />
-		<Compile Include="../../src/Tracker/TrackerReadCache.cs" Link="TrackerReadCache.cs" />
-		<Compile Include="../../src/Tracker/TrackerUpdates.cs" Link="TrackerUpdates.cs" />
-		<Compile Include="../../src/Tracker/TrackerEditPresence.cs" Link="TrackerEditPresence.cs" />
+		<Compile Include="../../src/Services/TrackerReadCache.cs" Link="TrackerReadCache.cs" />
+		<Compile Include="../../src/Services/TrackerUpdates.cs" Link="TrackerUpdates.cs" />
+		<Compile Include="../../src/Services/TrackerEditPresence.cs" Link="TrackerEditPresence.cs" />
 	</ItemGroup>
 
 </Project>
