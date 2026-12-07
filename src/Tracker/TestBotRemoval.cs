@@ -15,16 +15,30 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class TestBotRemoval
 {
+	internal sealed record VerifiedChannel(ulong Id, ChannelType Type);
+
+	internal sealed record ChannelCleanupPlan(IReadOnlyList<VerifiedChannel> Channels, bool Complete)
+	{
+		internal static ChannelCleanupPlan Empty { get; } = new([], true);
+	}
+
 	internal static bool IsAppChannel(DiscordChannel channel, ulong guildId, ulong applicationId)
-		=> guildId is not 0 && applicationId is not 0 && channel.Id is not 0
-			&& channel.GuildId == guildId && channel.ApplicationId == applicationId
+		=> IsEligibleChannel(channel, guildId, applicationId) && channel.ApplicationId == applicationId;
+
+	internal static bool IsVerifiedChannelAfterKick(DiscordChannel current, VerifiedChannel verified, ulong guildId, ulong applicationId)
+		=> IsEligibleChannel(current, guildId, applicationId) && current.Id == verified.Id && current.Type == verified.Type
+			&& (current.ApplicationId is null || current.ApplicationId == applicationId);
+
+	private static bool IsEligibleChannel(DiscordChannel channel, ulong guildId, ulong applicationId)
+		=> guildId is not 0 && applicationId is not 0 && channel.Id is not 0 && channel.GuildId == guildId
 			&& channel.Type is not (ChannelType.Category or ChannelType.Private or ChannelType.Group);
 
-	internal static async Task<bool> CleanAppChannelsAsync(DiscordClient discord, DiscordGuild guild,
-		ulong applicationId, string reason, ILogger logger, CancellationToken token)
+	internal static async Task<ChannelCleanupPlan> DiscoverAppChannelsAsync(DiscordClient discord, DiscordGuild guild,
+		ulong applicationId, ILogger logger, CancellationToken token)
 	{
-		// Delete Guild Integration returns Missing Access for these installations. Never call it
-		// here or infer channel ownership from a name, permission overwrite or bot member ID.
+		if (applicationId is 0)
+			return ChannelCleanupPlan.Empty;
+
 		IReadOnlyList<DiscordChannel> channels;
 		try
 		{
@@ -32,21 +46,53 @@ internal static class TestBotRemoval
 		}
 		catch (Exception ex) when (IsCleanupError(ex))
 		{
-			logger.LogWarning(ex, "Bot was kicked, but channels for app {ApplicationId} in guild {GuildId} could not be listed.", applicationId, guild.Id);
-			return false;
+			logger.LogWarning(ex, "Channels for app {ApplicationId} in guild {GuildId} could not be listed before kicking.", applicationId, guild.Id);
+			return new([], false);
 		}
 
+		List<VerifiedChannel> verified = [];
 		var complete = true;
-		// Guild channel lists are scoped by the request, but can omit guild_id. Only delete
-		// after fetching the exact channel and verifying both identifiers on that response.
-		foreach (var candidate in channels.Where(channel => channel.ApplicationId == applicationId))
+		// Discord can clear application_id during the kick. Prove the guild and app
+		// on a fresh channel response now, and carry only IDs verified in this operation.
+		foreach (var candidate in channels.Where(channel => channel.ApplicationId == applicationId && channel.Id is not 0
+			&& channel.Type is not (ChannelType.Category or ChannelType.Private or ChannelType.Group)).DistinctBy(channel => channel.Id))
+		{
+			if (token.IsCancellationRequested)
+				return new(verified, false);
+			try
+			{
+				var current = await discord.GetChannelAsync(candidate.Id, fetch: true, cancellationToken: token);
+				if (current.Id == candidate.Id && IsAppChannel(current, guild.Id, applicationId))
+					verified.Add(new(current.Id, current.Type));
+				else
+					complete = false;
+			}
+			catch (NotFoundException ex) when (IsUnknownChannel(ex.WebResponse.Response))
+			{
+				// The channel is already gone.
+			}
+			catch (Exception ex) when (IsCleanupError(ex))
+			{
+				complete = false;
+				logger.LogWarning(ex, "Could not verify channel {ChannelId} for app {ApplicationId} in guild {GuildId} before kicking.", candidate.Id, applicationId, guild.Id);
+			}
+		}
+
+		return new(verified, complete);
+	}
+
+	internal static async Task<bool> CleanAppChannelsAsync(DiscordClient discord, DiscordGuild guild,
+		ulong applicationId, ChannelCleanupPlan plan, string reason, ILogger logger, CancellationToken token)
+	{
+		var complete = plan.Complete;
+		foreach (var verified in plan.Channels)
 		{
 			if (token.IsCancellationRequested)
 				return false;
 			try
 			{
-				var current = await discord.GetChannelAsync(candidate.Id, fetch: true, cancellationToken: token);
-				if (current.Id != candidate.Id || !IsAppChannel(current, guild.Id, applicationId))
+				var current = await discord.GetChannelAsync(verified.Id, fetch: true, cancellationToken: token);
+				if (!IsVerifiedChannelAfterKick(current, verified, guild.Id, applicationId))
 				{
 					complete = false;
 					continue;
@@ -61,7 +107,7 @@ internal static class TestBotRemoval
 			catch (Exception ex) when (IsCleanupError(ex))
 			{
 				complete = false;
-				logger.LogWarning(ex, "Bot was kicked, but channel {ChannelId} for app {ApplicationId} in guild {GuildId} could not be cleaned up.", candidate.Id, applicationId, guild.Id);
+				logger.LogWarning(ex, "Bot was kicked, but channel {ChannelId} for app {ApplicationId} in guild {GuildId} could not be cleaned up.", verified.Id, applicationId, guild.Id);
 			}
 		}
 

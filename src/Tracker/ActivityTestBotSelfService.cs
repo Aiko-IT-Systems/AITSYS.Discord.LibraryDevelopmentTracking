@@ -475,9 +475,10 @@ internal static class ActivityTestBotSelfService
 					if (member is not null)
 					{
 						var reason = $"Testing removal approved by {actor} · request {request.Id:D}";
+						var applicationId = matches is [var integration] ? integration.Application?.Id ?? 0 : 0;
+						var cleanupPlan = await TestBotRemoval.DiscoverAppChannelsAsync(discord, guild, applicationId, logger, deadline.Token);
 						await member.RemoveAsync(reason, deadline.Token);
-						if (matches is [var integration] && integration.Application is { Id: not 0 } application)
-							channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, application.Id, reason, logger, deadline.Token);
+						channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, applicationId, cleanupPlan, reason, logger, deadline.Token);
 					}
 					else if (matches.Length is not 0)
 						return Error(409, "This app is installed without a bot member to kick. Remove it manually in Discord Server Settings.");

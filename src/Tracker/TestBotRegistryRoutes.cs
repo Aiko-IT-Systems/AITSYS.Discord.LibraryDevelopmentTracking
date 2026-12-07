@@ -304,9 +304,10 @@ internal static class TestBotRegistryRoutes
 					return Results.Conflict(new { message = "Discord did not return a bot member for this installation." });
 
 				var reason = $"Testing registry removal by {actor}";
+				var applicationId = match.Application?.Id ?? 0;
+				var cleanupPlan = await TestBotRemoval.DiscoverAppChannelsAsync(discord, guild, applicationId, logger, timeout.Token);
 				await member.RemoveAsync(reason, timeout.Token);
-				if (match.Application is { Id: not 0 } application)
-					channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, application.Id, reason, logger, timeout.Token);
+				channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, applicationId, cleanupPlan, reason, logger, timeout.Token);
 			}
 			catch (UnauthorizedException)
 			{

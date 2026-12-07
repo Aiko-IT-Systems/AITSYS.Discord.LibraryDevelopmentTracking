@@ -36,6 +36,21 @@ internal static class TestBotRetirementSmoke
 		Expect(channels.Where(channel => TestBotRemoval.IsAppChannel(channel, 10, 101))
 			.Select(channel => channel.Id).SequenceEqual([200UL]),
 			"channel cleanup matches the exact app in the selected guild and excludes categories and DMs");
+		var verified = new TestBotRemoval.VerifiedChannel(channels[0].Id, channels[0].Type);
+		const string afterKickPayload = """
+			[
+				{"id":"200","guild_id":"10","type":0,"application_id":null},
+				{"id":"200","guild_id":"10","type":0,"application_id":"102"},
+				{"id":"200","guild_id":"11","type":0,"application_id":null},
+				{"id":"200","guild_id":"10","type":4,"application_id":null},
+				{"id":"206","guild_id":"10","type":0,"application_id":null}
+			]
+			""";
+		var afterKick = DiscordJson.DeserializeIEnumerableObject<List<DiscordChannel>>(afterKickPayload, null);
+		Expect(!TestBotRemoval.IsAppChannel(afterKick[0], 10, 101)
+			&& TestBotRemoval.IsVerifiedChannelAfterKick(afterKick[0], verified, 10, 101)
+			&& afterKick.Skip(1).All(channel => !TestBotRemoval.IsVerifiedChannelAfterKick(channel, verified, 10, 101)),
+			"only a pre-verified channel may be cleaned after Discord clears the app ID, never a relinked or different channel");
 		var integrationSnapshot = GuildAppIntegrations.Summarize(items);
 		Expect(integrationSnapshot.FindRemovalTarget(102, 999) == 100
 			&& integrationSnapshot.FindRemovalTarget(111, 999) == 110 && integrationSnapshot.FindRemovalTarget(131, 999) is null
