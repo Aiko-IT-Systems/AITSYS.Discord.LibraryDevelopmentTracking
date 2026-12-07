@@ -1,0 +1,77 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+using Octokit;
+
+internal static class TrackerImplementationWritesSmoke
+{
+	internal static async Task VerifyAsync(DbContextOptions<TrackerDbContext> options, CancellationToken token)
+	{
+		await using var db = new TrackerDbContext(options);
+		var configuration = new Config { DiscordConfig = new DiscordConfig() };
+		using var media = new TrackerLifecycleHttpSmoke.MediaFixture();
+		var cache = new TrackerReadCache(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
+			NullLogger<TrackerReadCache>.Instance);
+		using var updates = new TrackerUpdates(cache);
+		var gitHub = new GitHubPullRequestClient(new GitHubClient(new ProductHeaderValue("tracker-smoke")),
+			configuration, NullLogger<GitHubPullRequestClient>.Instance);
+		var tracker = new TrackerService(db, gitHub, cache, NullLogger<TrackerService>.Instance, configuration, updates, media.Store);
+
+		var feature = new TrackedFeature { Key = "implementation-write-smoke", Title = "Implementation write smoke", IsActive = true, IsPublic = true };
+		var library = new TrackedLibrary { Key = "implementation-write-library", Name = "Implementation write library", Language = "C#" };
+		var implementation = new FeatureImplementation { Feature = feature, Library = library };
+		db.Add(implementation);
+		await db.SaveChangesAsync(token);
+		const long actor = 123;
+		const string commit = "https://github.com/TestOrg/TrackerLib/commit/abcdef1";
+		const string pr = "https://github.com/TestOrg/TrackerLib/pull/42";
+		const string release = "https://github.com/TestOrg/TrackerLib/releases/tag/v1";
+
+		await tracker.SetManualImplementationAsync(implementation.Id, ImplementationStatus.Released, " v1 ", commit, actor, "tester",
+			expectedVersion: implementation.Version, replaceNotes: true, notes: "  note  ", cancellationToken: token);
+		await tracker.UpdateImplementationDetailsAsync(implementation.Id, false, ImplementationStatus.Released, pr, "V1", commit, "note", release, actor, "tester",
+			expectedImplementationVersion: implementation.Version, expectedLibraryVersion: library.Version, cancellationToken: token);
+		await tracker.UpdateNotesAsync(implementation.Id, "   ", actor, "tester", expectedVersion: implementation.Version, cancellationToken: token);
+
+		var registeredRelease = await db.Releases.AsNoTracking().SingleAsync(item => item.ImplementationId == implementation.Id, token);
+		var audit = await tracker.GetImplementationAuditAsync(implementation.Id, token);
+		Expect(registeredRelease.Version == "v1" && registeredRelease.ReleaseUrl == release, "a manual edit updates the URL of the existing version with no duplicate release");
+		Expect(implementation.Notes is null
+			&& audit.Count(row => row.EventType == "notes-updated") is 2
+			&& audit.Any(row => row.EventType == "notes-updated" && row is { PreviousValue: "note", NewValue: null })
+			&& audit.Count(row => row.EventType == "tracking-mode-changed") is 1
+			&& await db.StatusEvents.CountAsync(row => row.ImplementationId == implementation.Id, token) is 1,
+			"manual status, combined edits and standalone notes keep their audit and normalization behavior");
+		var details = await tracker.GetFeatureAsync(feature.Key, cancellationToken: token);
+		Expect(details?.Libraries.Single().Version == "v1"
+			&& details.StatusCounts.Single(row => row.Name == "Released").Count is 1
+			&& details.StatusCounts.Single(row => row.Name == "Not Started").Count is 0,
+			"Activity details use the latest release and keep their original status labels");
+
+		var first = await db.PullRequests.AsNoTracking().SingleAsync(row => row.ImplementationId == implementation.Id, token);
+		Expect(first is { Number: 42, RepositoryOwner: "testorg", RepositoryName: "trackerlib", IsDraft: false }, "manual references create a non-draft record");
+		await tracker.AddPullRequestAsync(implementation.Id, "https://github.com/TestOrg/TrackerLib/pull/43", actor, "tester",
+			expectedVersion: implementation.Version, cancellationToken: token);
+		var replacement = await db.PullRequests.AsNoTracking().SingleAsync(row => row.ImplementationId == implementation.Id, token);
+		Expect(!implementation.ManualTracking && replacement.Id == first.Id
+			&& replacement is { Number: 43, IsDraft: true, LastSyncOutcome: GitHubSyncOutcome.TokenMissing },
+			"automatic replacement retains the database identity and uses the offline snapshot defaults");
+		Console.WriteLine("Passed: manual implementation edits, note audit, release reuse, and offline PR replacement.");
+	}
+
+	private static void Expect(bool condition, string message)
+	{
+		if (!condition)
+			throw new InvalidOperationException($"Failed: {message}.");
+	}
+}

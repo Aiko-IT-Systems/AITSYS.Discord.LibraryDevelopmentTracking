@@ -28,16 +28,7 @@ public sealed partial class TrackerService
 		if (!replaceNotes && expectedVersion is null && matchesCurrentPullRequest && !currentPullRequest!.ManualTracking)
 			return;
 
-		var pullRequest = new TrackedPullRequest
-		{
-			ImplementationId = implementationId,
-			RepositoryOwner = repositoryOwner,
-			RepositoryName = repositoryName,
-			Number = parsed.Number,
-			Url = parsed.Url,
-			State = PullRequestState.Open,
-			IsDraft = true
-		};
+		var pullRequest = CreateTrackedPullRequest(implementationId, parsed, draft: true);
 		var hasGitHubSnapshot = await this.ApplyGitHubSnapshotAsync(pullRequest, cancellationToken);
 
 		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
@@ -53,8 +44,7 @@ public sealed partial class TrackerService
 			if (replaceNotes)
 			{
 				ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
-				await this._db.SaveChangesAsync(cancellationToken);
-				await this.InvalidateTrackerAsync();
+				await this.SaveImplementationAsync(cancellationToken);
 			}
 			return;
 		}
@@ -76,18 +66,7 @@ public sealed partial class TrackerService
 		else if (samePullRequest)
 		{
 			if (hasGitHubSnapshot)
-			{
-				existingPullRequest.Url = pullRequest.Url;
-				existingPullRequest.Title = pullRequest.Title;
-				existingPullRequest.State = pullRequest.State;
-				existingPullRequest.IsDraft = pullRequest.IsDraft;
-				existingPullRequest.LastCheckedAt = pullRequest.LastCheckedAt;
-				existingPullRequest.NextCheckAt = pullRequest.NextCheckAt;
-				existingPullRequest.LastSuccessfulCheckAt = pullRequest.LastSuccessfulCheckAt;
-				existingPullRequest.LastSyncOutcome = pullRequest.LastSyncOutcome;
-				existingPullRequest.MergedAt = pullRequest.MergedAt;
-				existingPullRequest.ClosedAt = pullRequest.ClosedAt;
-			}
+				CopyPullRequestSnapshot(existingPullRequest, pullRequest);
 			eventType = "tracking-mode-changed";
 			summary = "Switched to GitHub PR automation";
 			previousValue = "Manual";
@@ -95,20 +74,7 @@ public sealed partial class TrackerService
 		}
 		else
 		{
-			existingPullRequest.RepositoryOwner = pullRequest.RepositoryOwner;
-			existingPullRequest.RepositoryName = pullRequest.RepositoryName;
-			existingPullRequest.Number = pullRequest.Number;
-			existingPullRequest.Url = pullRequest.Url;
-			existingPullRequest.Title = pullRequest.Title;
-			existingPullRequest.State = pullRequest.State;
-			existingPullRequest.IsDraft = pullRequest.IsDraft;
-			existingPullRequest.LastCheckedAt = pullRequest.LastCheckedAt;
-			existingPullRequest.NextCheckAt = pullRequest.NextCheckAt;
-			existingPullRequest.LastSuccessfulCheckAt = pullRequest.LastSuccessfulCheckAt;
-			existingPullRequest.LastSyncOutcome = pullRequest.LastSyncOutcome;
-			existingPullRequest.MergedAt = pullRequest.MergedAt;
-			existingPullRequest.ClosedAt = pullRequest.ClosedAt;
-			existingPullRequest.CreatedAt = pullRequest.CreatedAt;
+			ReplaceTrackedPullRequest(existingPullRequest, pullRequest);
 			eventType = "pull-request-replaced";
 			summary = "Replaced the tracked GitHub pull request";
 			previousValue = previousUrl;
@@ -122,9 +88,7 @@ public sealed partial class TrackerService
 		AddAudit(implementation, eventType, summary, previousValue, newValue, source, actorDiscordUserId, actorName);
 		if (replaceNotes)
 			ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
-		await this._db.SaveChangesAsync(cancellationToken);
-
-		await this.InvalidateTrackerAsync();
+		await this.SaveImplementationAsync(cancellationToken);
 	}
 
 	public async Task RecordReleaseAsync(Guid implementationId, string version, string? releaseUrl, long? actorDiscordUserId, string? actorName = null, string source = "activity", uint? expectedVersion = null,
@@ -159,9 +123,7 @@ public sealed partial class TrackerService
 		AddAudit(implementation, "release-recorded", "Recorded a release", previousStatus.ToString(), $"{cleanVersion} · Released", source, actorDiscordUserId, actorName);
 		if (replaceNotes)
 			ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
-		await this._db.SaveChangesAsync(cancellationToken);
-
-		await this.InvalidateTrackerAsync();
+		await this.SaveImplementationAsync(cancellationToken);
 	}
 
 	public async Task UpdateImplementationDetailsAsync(
@@ -180,8 +142,7 @@ public sealed partial class TrackerService
 		uint? expectedLibraryVersion = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (notes?.Length > 4000)
-			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
+		ValidateNotes(notes);
 
 		var cleanVersion = version?.Trim();
 		if (cleanVersion?.Length > 100)
@@ -226,16 +187,7 @@ public sealed partial class TrackerService
 				&& current.PullRequestNumber == parsedPullRequest.Number;
 			if (current.ManualTracking || !samePullRequest)
 			{
-				pullRequestSnapshot = new TrackedPullRequest
-				{
-					ImplementationId = implementationId,
-					RepositoryOwner = parsedPullRequest.Owner.ToLowerInvariant(),
-					RepositoryName = parsedPullRequest.Repository.ToLowerInvariant(),
-					Number = parsedPullRequest.Number,
-					Url = parsedPullRequest.Url,
-					State = PullRequestState.Open,
-					IsDraft = true
-				};
+				pullRequestSnapshot = CreateTrackedPullRequest(implementationId, parsedPullRequest, draft: true);
 				hasGitHubSnapshot = await this.ApplyGitHubSnapshotAsync(pullRequestSnapshot, cancellationToken);
 			}
 		}
@@ -253,11 +205,7 @@ public sealed partial class TrackerService
 			|| (expectedLibraryVersion is { } libraryVersion && library.Version != libraryVersion))
 			throw new DbUpdateConcurrencyException("This implementation changed while you were editing it.");
 
-		var cleanNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
-		var previousNotes = implementation.Notes;
-		implementation.Notes = cleanNotes;
-		if (!string.Equals(previousNotes, cleanNotes, StringComparison.Ordinal))
-			AddAudit(implementation, "notes-updated", "Updated the private implementation note", previousNotes, cleanNotes, source, actorDiscordUserId, actorName);
+		ApplyNotes(implementation, notes, actorDiscordUserId, actorName, source);
 
 		var previousStatus = implementation.Status;
 		var previousManualTracking = implementation.ManualTracking;
@@ -287,11 +235,7 @@ public sealed partial class TrackerService
 			else if (!samePullRequest)
 			{
 				previousValue = pullRequest.Url;
-				pullRequest.RepositoryOwner = pullRequestSnapshot!.RepositoryOwner;
-				pullRequest.RepositoryName = pullRequestSnapshot.RepositoryName;
-				pullRequest.Number = pullRequestSnapshot.Number;
-				CopyPullRequestSnapshot(pullRequest, pullRequestSnapshot);
-				pullRequest.CreatedAt = pullRequestSnapshot.CreatedAt;
+				ReplaceTrackedPullRequest(pullRequest, pullRequestSnapshot!);
 				eventType = "pull-request-replaced";
 				summary = "Replaced the tracked GitHub pull request";
 				newValue = pullRequest.Url;
@@ -324,16 +268,8 @@ public sealed partial class TrackerService
 			}
 			else if (pullRequest is null)
 			{
-				pullRequest = new TrackedPullRequest
-				{
-					Implementation = implementation,
-					ImplementationId = implementation.Id,
-					RepositoryOwner = parsedPullRequest.Owner.ToLowerInvariant(),
-					RepositoryName = parsedPullRequest.Repository.ToLowerInvariant(),
-					Number = parsedPullRequest.Number,
-					Url = parsedPullRequest.Url,
-					State = PullRequestState.Open
-				};
+				pullRequest = CreateTrackedPullRequest(implementation.Id, parsedPullRequest, draft: false);
+				pullRequest.Implementation = implementation;
 				implementation.PullRequest = pullRequest;
 				this._db.PullRequests.Add(pullRequest);
 			}
@@ -374,21 +310,47 @@ public sealed partial class TrackerService
 					latestRelease.ReleaseUrl = releaseUrl;
 			}
 
-			if (previousStatus != status)
-				AddStatusEvent(implementation, previousStatus, "manual-status", actorDiscordUserId);
-			if (previousManualTracking != implementation.ManualTracking)
-				AddAudit(implementation, "tracking-mode-changed", "Switched to manual status tracking", previousManualTracking ? "Manual" : "GitHub PR automation", "Manual", source, actorDiscordUserId, actorName);
-			if (previousStatus != status || status == ImplementationStatus.Released)
-				AddAudit(implementation, "manual-status", "Manually updated implementation status", previousStatus.ToString(), status == ImplementationStatus.Released ? $"{cleanVersion} · Released" : status.ToString(), source, actorDiscordUserId, actorName);
-			if (!string.Equals(previousReference, implementation.ReferenceUrl, StringComparison.Ordinal))
-				AddAudit(implementation, "commit-reference-updated", "Updated commit reference", previousReference, implementation.ReferenceUrl, source, actorDiscordUserId, actorName);
+			AuditManualImplementation(implementation, previousStatus, previousManualTracking, previousReference, cleanVersion, source, actorDiscordUserId, actorName);
 		}
 
 		implementation.UpdatedByDiscordUserId = actorDiscordUserId;
 		implementation.UpdatedAt = DateTimeOffset.UtcNow;
-		await this._db.SaveChangesAsync(cancellationToken);
+		await this.SaveImplementationAsync(cancellationToken);
+	}
 
-		await this.InvalidateTrackerAsync();
+	private static TrackedPullRequest CreateTrackedPullRequest(Guid implementationId, ParsedPullRequestUrl reference, bool draft)
+		=> new()
+		{
+			ImplementationId = implementationId,
+			RepositoryOwner = reference.Owner.ToLowerInvariant(),
+			RepositoryName = reference.Repository.ToLowerInvariant(),
+			Number = reference.Number,
+			Url = reference.Url,
+			State = PullRequestState.Open,
+			IsDraft = draft
+		};
+
+	private static void ReplaceTrackedPullRequest(TrackedPullRequest target, TrackedPullRequest replacement)
+	{
+		target.RepositoryOwner = replacement.RepositoryOwner;
+		target.RepositoryName = replacement.RepositoryName;
+		target.Number = replacement.Number;
+		CopyPullRequestSnapshot(target, replacement);
+		target.CreatedAt = replacement.CreatedAt;
+	}
+
+	private static void AuditManualImplementation(FeatureImplementation implementation, ImplementationStatus previousStatus,
+		bool previousManualTracking, string? previousReference, string? cleanVersion, string source, long? actorDiscordUserId, string? actorName)
+	{
+		var status = implementation.Status;
+		if (previousStatus != status)
+			AddStatusEvent(implementation, previousStatus, "manual-status", actorDiscordUserId);
+		if (previousManualTracking != implementation.ManualTracking)
+			AddAudit(implementation, "tracking-mode-changed", "Switched to manual status tracking", previousManualTracking ? "Manual" : "GitHub PR automation", "Manual", source, actorDiscordUserId, actorName);
+		if (previousStatus != status || status == ImplementationStatus.Released)
+			AddAudit(implementation, "manual-status", "Manually updated implementation status", previousStatus.ToString(), status == ImplementationStatus.Released ? $"{cleanVersion} · Released" : status.ToString(), source, actorDiscordUserId, actorName);
+		if (!string.Equals(previousReference, implementation.ReferenceUrl, StringComparison.Ordinal))
+			AddAudit(implementation, "commit-reference-updated", "Updated commit reference", previousReference, implementation.ReferenceUrl, source, actorDiscordUserId, actorName);
 	}
 
 	private static void CopyPullRequestSnapshot(TrackedPullRequest target, TrackedPullRequest snapshot)
@@ -413,9 +375,18 @@ public sealed partial class TrackerService
 
 	private static void ApplyConfirmedNotes(FeatureImplementation implementation, string? notes, long? actorId, string? actorName, string source)
 	{
+		ValidateNotes(notes);
+		ApplyNotes(implementation, notes, actorId, actorName, source);
+	}
+
+	private static void ValidateNotes(string? notes)
+	{
 		if (notes?.Length > 4000)
 			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
+	}
 
+	private static void ApplyNotes(FeatureImplementation implementation, string? notes, long? actorId, string? actorName, string source)
+	{
 		var previous = implementation.Notes;
 		implementation.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
 		if (!string.Equals(previous, implementation.Notes, StringComparison.Ordinal))
@@ -425,21 +396,15 @@ public sealed partial class TrackerService
 	public async Task UpdateNotesAsync(Guid implementationId, string? notes, long? actorDiscordUserId, string? actorName = null, string source = "activity", uint? expectedVersion = null,
 		CancellationToken cancellationToken = default)
 	{
-		if (notes?.Length > 4000)
-			throw new ArgumentException("Notes cannot exceed 4,000 characters.", nameof(notes));
+		ValidateNotes(notes);
 
 		var implementation = await this.LoadImplementationAsync(implementationId, cancellationToken)
 			?? throw new KeyNotFoundException("The implementation was not found.");
 		CheckImplementationVersion(implementation, expectedVersion);
-		var previousNotes = implementation.Notes;
-		implementation.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+		ApplyNotes(implementation, notes, actorDiscordUserId, actorName, source);
 		implementation.UpdatedByDiscordUserId = actorDiscordUserId;
 		implementation.UpdatedAt = DateTimeOffset.UtcNow;
-		if (!string.Equals(previousNotes, implementation.Notes, StringComparison.Ordinal))
-			AddAudit(implementation, "notes-updated", "Updated the private implementation note", previousNotes, implementation.Notes, source, actorDiscordUserId, actorName);
-		await this._db.SaveChangesAsync(cancellationToken);
-
-		await this.InvalidateTrackerAsync();
+		await this.SaveImplementationAsync(cancellationToken);
 	}
 
 	public async Task SetManualImplementationAsync(Guid implementationId, ImplementationStatus status, string? version, string? commitUrl, long? actorDiscordUserId, string? actorName, string source = "activity", uint? expectedVersion = null,
@@ -475,20 +440,11 @@ public sealed partial class TrackerService
 				this._db.Releases.Add(new TrackedRelease { ImplementationId = implementation.Id, Version = cleanVersion!, RecordedByDiscordUserId = actorDiscordUserId });
 		}
 
-		if (previousStatus != status)
-			AddStatusEvent(implementation, previousStatus, "manual-status", actorDiscordUserId);
-		if (previousManualTracking != implementation.ManualTracking)
-			AddAudit(implementation, "tracking-mode-changed", "Switched to manual status tracking", previousManualTracking ? "Manual" : "GitHub PR automation", "Manual", source, actorDiscordUserId, actorName);
-		if (previousStatus != status || status == ImplementationStatus.Released)
-			AddAudit(implementation, "manual-status", "Manually updated implementation status", previousStatus.ToString(), status == ImplementationStatus.Released ? $"{cleanVersion} · Released" : status.ToString(), source, actorDiscordUserId, actorName);
-		if (!string.Equals(previousReference, implementation.ReferenceUrl, StringComparison.Ordinal))
-			AddAudit(implementation, "commit-reference-updated", "Updated commit reference", previousReference, implementation.ReferenceUrl, source, actorDiscordUserId, actorName);
+		AuditManualImplementation(implementation, previousStatus, previousManualTracking, previousReference, cleanVersion, source, actorDiscordUserId, actorName);
 
 		if (replaceNotes)
 			ApplyConfirmedNotes(implementation, notes, actorDiscordUserId, actorName, source);
-		await this._db.SaveChangesAsync(cancellationToken);
-
-		await this.InvalidateTrackerAsync();
+		await this.SaveImplementationAsync(cancellationToken);
 	}
 
 	public async Task<IReadOnlyList<ImplementationAuditDto>> GetImplementationAuditAsync(Guid implementationId, CancellationToken cancellationToken = default)
@@ -503,9 +459,14 @@ public sealed partial class TrackerService
 		return [.. entries.Select(entry => new ImplementationAuditDto(entry.EventType, entry.Summary, entry.PreviousValue, entry.NewValue, entry.Source, entry.ActorDiscordUserId?.ToString(CultureInfo.InvariantCulture), entry.ActorName, entry.OccurredAt))];
 	}
 
+	private async Task SaveImplementationAsync(CancellationToken cancellationToken)
+	{
+		await this._db.SaveChangesAsync(cancellationToken);
+		await this.InvalidateTrackerAsync();
+	}
+
 	private async Task<FeatureImplementation?> LoadImplementationAsync(Guid implementationId, CancellationToken cancellationToken)
 		=> await this._db.Implementations
-			.Include(item => item.Feature)
 			.Include(item => item.PullRequest)
 			.Include(item => item.Releases)
 			.FirstOrDefaultAsync(item => item.Id == implementationId, cancellationToken);
