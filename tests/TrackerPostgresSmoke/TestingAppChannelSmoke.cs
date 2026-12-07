@@ -65,6 +65,38 @@ internal static class TestingAppChannelSmoke
 			"When no advanced rules affect visibility, going public removes only the everyone View Channel deny and simple guest grants.");
 	}
 
+	internal static async Task VerifyCrossServerMaintainersAsync(TrackerDbContext db, CancellationToken token)
+	{
+		const string target = "995101";
+		const string linked = "995102";
+		const string unrelated = "995103";
+		const string owner = "995104";
+		var now = DateTimeOffset.UtcNow;
+		db.AddRange(
+			new TestBotRegistryEntry { GuildId = target, BotId = "995111", MaintainerIds = [owner], UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = linked, BotId = "995111", MaintainerIds = [owner], UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = linked, BotId = "995112", MaintainerIds = [owner], UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = linked, BotId = "995113", MaintainerIds = [owner], UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = linked, BotId = "995114", MaintainerIds = ["995105"], UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = unrelated, BotId = "995115", MaintainerIds = [owner], UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = linked, BotId = "995116", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = linked, BotId = "995117", MaintainerIds = [owner], UpdatedAt = now },
+			new TestBotRegistryEntry { GuildId = target, BotId = "995117", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now });
+		await db.SaveChangesAsync(token);
+
+		List<ulong> verified = [];
+		var apps = await TestingAppChannelRoutes.ListChannelMaintainerBotsAsync(db, owner, target, [target, linked], (botId, _) =>
+		{
+			verified.Add(botId);
+			return Task.FromResult(botId == 995112);
+		}, token);
+		Expect(apps.ToHashSet().SetEquals([995111UL, 995112UL]), "Active local registrations and installed cross-server bots are manageable once each.");
+		Expect(verified.ToHashSet().SetEquals([995112UL, 995113UL]), "Only active, owned, non-retired cross-server candidates require install verification.");
+		Expect(!await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.GuildId == target && row.BotId == "995112", token),
+			"Authorizing a cross-server app channel does not create a duplicate registration.");
+		Console.WriteLine("Passed: cross-server app channel management requires an active maintainer and verified installation.");
+	}
+
 	internal static async Task VerifySyncStorageAsync(TrackerDbContext db, CancellationToken token)
 	{
 		const string guild = "994001";

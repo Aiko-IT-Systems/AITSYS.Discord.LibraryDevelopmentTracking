@@ -97,7 +97,7 @@ internal static partial class TestingAppChannelRoutes
 					return Results.NotFound();
 				return Results.Json(s_previewGuests.Where(person => person.Username.Contains(query, StringComparison.OrdinalIgnoreCase) || person.Id == query));
 			}
-			var access = await AuthorizeAsync(context, db, discord, configured, guildId, token);
+			var access = await AuthorizeAsync(context, db, discord, configured, guildId, token, includeApps: false);
 			if (access is null)
 				return Results.NotFound();
 			try
@@ -468,7 +468,7 @@ internal static partial class TestingAppChannelRoutes
 	}
 
 	private static async Task<Access?> AuthorizeAsync(HttpContext context, TrackerDbContext db, DiscordClient discord,
-		IReadOnlySet<ulong> configured, string guildId, CancellationToken token, bool requireManagement = true)
+		IReadOnlySet<ulong> configured, string guildId, CancellationToken token, bool requireManagement = true, bool includeApps = true)
 	{
 		if (!TryId(guildId, out var id) || !configured.Contains(id)
 			|| context.Items[typeof(ActivitySession)] is not ActivitySession session || !session.GuildIds.Contains(id)
@@ -489,13 +489,52 @@ internal static partial class TestingAppChannelRoutes
 		if (member is not { IsBot: false } || !settings.AllowsTestBots(member.RoleIds))
 			return null;
 
-		var registered = await ActivityTestBotSelfService.ListRegisteredAsync(db, Format(session.UserId), [guildId], token);
-		var apps = registered.Where(row => TryId(row.BotId, out _)).ToDictionary(row => ulong.Parse(row.BotId, CultureInfo.InvariantCulture), row =>
+		var apps = new Dictionary<ulong, BotChoice>();
+		if (includeApps)
 		{
-			var bot = guild.Members.GetValueOrDefault(ulong.Parse(row.BotId, CultureInfo.InvariantCulture));
-			return new BotChoice(row.BotId, bot?.DisplayName ?? row.BotId, bot?.AvatarHash);
-		});
+			var eligible = await ListChannelMaintainerBotsAsync(db, Format(session.UserId), guildId, [.. configured.Select(Format)],
+				async (botId, ct) =>
+				{
+					try
+					{
+						return await guild.TryGetMemberAsync(botId, fetch: true, cancellationToken: ct) is { IsBot: true } bot
+							&& bot.Id == botId;
+					}
+					catch (Exception ex) when (IsDiscordError(ex))
+					{
+						// An unverified cross-server installation must not grant access.
+						return false;
+					}
+				}, token);
+			foreach (var botId in eligible)
+			{
+				var bot = guild.Members.GetValueOrDefault(botId);
+				apps[botId] = new(Format(botId), bot?.DisplayName ?? Format(botId), bot?.AvatarHash);
+			}
+		}
 		return new(guild, member, settings, apps, tracker.Id);
+	}
+
+	internal static async Task<ulong[]> ListChannelMaintainerBotsAsync(TrackerDbContext db, string user, string targetGuild,
+		string[] configuredGuilds, Func<ulong, CancellationToken, Task<bool>> verifyInstall, CancellationToken token)
+	{
+		if (!configuredGuilds.Contains(targetGuild, StringComparer.Ordinal))
+			return [];
+
+		var candidates = await ActivityTestBotSelfService.ListRegisteredAsync(db, user, configuredGuilds, token);
+		var localRetired = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+			.Where(row => row.GuildId == targetGuild && row.RetiredAt != null)
+			.Select(row => row.BotId).ToArrayAsync(token);
+		var retired = localRetired.ToHashSet(StringComparer.Ordinal);
+		List<ulong> allowed = [];
+		foreach (var candidate in candidates.GroupBy(row => row.BotId, StringComparer.Ordinal))
+		{
+			if (retired.Contains(candidate.Key) || !TryId(candidate.Key, out var botId))
+				continue;
+			if (candidate.Any(row => row.GuildId == targetGuild) || await verifyInstall(botId, token))
+				allowed.Add(botId);
+		}
+		return [.. allowed];
 	}
 
 	private static bool CanList(Access access, DiscordChannel channel)

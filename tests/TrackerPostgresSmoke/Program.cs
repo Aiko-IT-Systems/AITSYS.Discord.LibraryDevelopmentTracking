@@ -101,6 +101,7 @@ try
 	await VerifyTestBotSelfServiceQueriesAsync(setup, cancellationToken);
 	await VerifyGuildRoleSettingsAsync(setup, options, cancellationToken);
 	await TestingAppChannelSmoke.VerifySyncStorageAsync(setup, cancellationToken);
+	await TestingAppChannelSmoke.VerifyCrossServerMaintainersAsync(setup, cancellationToken);
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
 	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
 	var storage = await ActivitySystemHealth.ReadPostgresMetricsAsync(setup, cancellationToken);
