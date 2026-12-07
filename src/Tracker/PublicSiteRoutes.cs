@@ -122,6 +122,16 @@ public static class PublicSiteRoutes
 		MapPublicAsset(app, "/public/site.js.map", "site.js.map", "application/json; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css", "site.css", "text/css; charset=utf-8");
 		MapPublicAsset(app, "/public/site.css.map", "site.css.map", "application/json; charset=utf-8");
+		// The /public fallback selects an endpoint before static file middleware runs.
+		var chunkDirectory = Path.Combine(AppContext.BaseDirectory, "wwwroot", "public", "chunks");
+		if (Directory.Exists(chunkDirectory))
+		{
+			foreach (var chunkPath in Directory.EnumerateFiles(chunkDirectory, "*.js"))
+			{
+				var chunkName = Path.GetFileName(chunkPath);
+				MapPublicAsset(app, $"/public/chunks/{chunkName}", Path.Combine("chunks", chunkName), "text/javascript; charset=utf-8");
+			}
+		}
 		var publicApi = app.MapGroup(ApiV1.Public).AllowAnonymous();
 		publicApi.MapGet("/branding", (DiscordClient discordClient) =>
 			Results.Json(new { avatarUrl = discordClient.CurrentUser?.AvatarUrl }));
