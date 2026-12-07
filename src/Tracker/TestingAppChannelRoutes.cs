@@ -24,6 +24,9 @@ internal static partial class TestingAppChannelRoutes
 	private const Permissions View = Permissions.AccessChannels;
 	private const Permissions GuestPermissions = View | Permissions.ReadMessageHistory;
 	private const int MaxAppsPerCategory = 10;
+	private const int MaxGuildChannels = 500;
+	private const int MaxGuildCategories = 50;
+	private const int MaxChannelsPerCategory = 50;
 	private const int MaxGuests = 20;
 	private const int CategoryAnchorPosition = 9999;
 	private static readonly ConcurrentDictionary<(ulong User, string Guild), List<ChannelRow>> s_previewChannels = new();
@@ -43,13 +46,14 @@ internal static partial class TestingAppChannelRoutes
 		public bool Deletable { get; init; }
 		public bool Protected { get; init; }
 		public bool CanAddChannel { get; init; }
+		public SlotCapacity? ChildSlots { get; init; }
 		public bool VisibilityLocked { get; init; }
 		public bool PreservesCustomAccess { get; init; }
 		public GuestChoice[] GuestMembers { get; init; } = [];
 	}
 	private sealed record ChannelInput(string? Name, string[]? AppIds, bool Private, string[]? GuestIds, bool Category, string? ChannelId, string? Revision, bool Delete = false, string? TargetCategoryId = null, string? CategoryRevision = null, bool RenameOnly = false);
 	private sealed record Access(DiscordGuild Guild, DiscordMember Member, GuildRoleSettings Settings, Dictionary<ulong, BotChoice> Apps, ulong TrackerId);
-	private sealed record ChannelSnapshot(BotChoice[] Apps, ChannelRow[] Channels, bool AllowCategories, bool CanCreate, bool ManagementEnabled = true);
+	private sealed record ChannelSnapshot(BotChoice[] Apps, ChannelRow[] Channels, bool AllowCategories, bool CanCreate, bool ManagementEnabled = true, SlotCapacity? ServerChannels = null, SlotCapacity? ServerCategories = null, SlotCapacity? DefaultCategory = null);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview)
 	{
@@ -67,16 +71,21 @@ internal static partial class TestingAppChannelRoutes
 			{
 				var channels = await health.ReadGuildChannelsAsync(access.Guild, token);
 				var managed = await ReadManagedAsync(db, guildId, token);
+				var capacity = MeasureCapacity(channels.Select(channel => (channel.Type, channel.ParentId)));
+				var defaultCategory = FindCategory(channels, access.Settings.AppChannelCategoryId);
 				// Discord is the source of truth. This also discovers pre-existing channels that have no tracker row.
 				var rows = channels.Where(channel => CanList(access, channel)).Select(channel => Describe(access, channel, channels, managed)).ToList();
 				if (access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories)
 					rows.AddRange(channels.Where(channel => channel.Type == ChannelType.Category && (IsOwnedCategory(access, channel, channels) || CanDelete(access, channel, channels, managed)))
-						.Select(channel => Describe(access, channel, channels, managed)));
+						.Select(channel => Describe(access, channel, channels, managed, capacity)));
 				return Results.Json(new ChannelSnapshot([.. access.Apps.Values.OrderBy(bot => bot.Name, StringComparer.OrdinalIgnoreCase)],
 					[.. rows.OrderByDescending(row => row.IsCategory).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase)],
 					access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories,
-					access.Settings.AllowAppChannelCreation && FindCategory(channels, access.Settings.AppChannelCategoryId) is not null,
-					access.Settings.AllowAppChannelCreation));
+					access.Settings.AllowAppChannelCreation && defaultCategory is not null,
+					access.Settings.AllowAppChannelCreation,
+					access.Settings.AllowAppChannelCreation ? capacity.ServerChannels : null,
+					access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories ? capacity.ServerCategories : null,
+					access.Settings.AllowAppChannelCreation && defaultCategory is not null ? capacity.ChildSlots(defaultCategory.Id) : null));
 			}
 			catch (Exception ex) when (IsDiscordError(ex))
 			{
@@ -228,6 +237,10 @@ internal static partial class TestingAppChannelRoutes
 				var anchor = existingCategory ?? FindCategory(channels, input.Category ? access.Settings.AppChannelBeforeCategoryId : access.Settings.AppChannelCategoryId);
 				if (anchor is null)
 					return Error(409, "An admin needs to choose a valid placement category in Server Settings.");
+				var capacity = MeasureCapacity(channels.Select(channel => (channel.Type, channel.ParentId)));
+				var capacityError = CreationCapacityError(capacity, input.Category, apps.Length, anchor.Id, existingCategory is not null);
+				if (capacityError is not null)
+					return Error(409, capacityError);
 				if (channels.Any(channel => string.Equals(channel.Name, name, StringComparison.OrdinalIgnoreCase)
 					&& (input.Category ? channel.Type == ChannelType.Category : channel.ParentId == anchor.Id)))
 					return Error(409, "That name is already in use at this location.");
@@ -279,6 +292,11 @@ internal static partial class TestingAppChannelRoutes
 					await RecordAsync(db, access, read, token);
 				}
 				return Results.Json(new { created });
+			}
+			catch (BadRequestException ex) when (input.ChannelId is null && ex.Code is 30013 or 30030)
+			{
+				return Partial(created, updated, ex.Code is 30013 ? "Discord says this server has no channel slots left."
+					: "Discord says this server has no category slots left.");
 			}
 			catch (Exception ex) when (IsDiscordError(ex) || ex is DbUpdateException)
 			{
@@ -375,8 +393,7 @@ internal static partial class TestingAppChannelRoutes
 
 	private static bool CanAdd(Access access, DiscordChannel category, IReadOnlyList<DiscordChannel> channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
-		=> category.Type == ChannelType.Category && CanDelete(access, category, channels, managed)
-			&& channels.Count(channel => channel.ParentId == category.Id) < MaxAppsPerCategory;
+		=> category.Type == ChannelType.Category && CanDelete(access, category, channels, managed);
 
 	private static bool CanDelete(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
@@ -427,6 +444,8 @@ internal static partial class TestingAppChannelRoutes
 				TryId(row.AppId, out var app) ? app : null, TrackerAppChannelProtection.PreviewTrackerId);
 			bool ProtectedTarget(ChannelRow row)
 				=> ProtectedChannel(row) || row.IsCategory && rows.Any(child => child.ParentId == row.Id && ProtectedChannel(child));
+			var capacity = MeasureCapacity(rows.Select(row => (row.IsCategory ? ChannelType.Category : ChannelType.Application,
+				TryId(row.ParentId, out var parentId) ? (ulong?)parentId : null)));
 			if (input is null)
 				return Results.Json(new ChannelSnapshot(apps, [.. rows.Select(row =>
 				{
@@ -436,11 +455,16 @@ internal static partial class TestingAppChannelRoutes
 						Protected = protectedTarget,
 						Editable = settings.AllowAppChannelCreation && row.Editable && !protectedTarget,
 						Deletable = settings.AllowAppChannelCreation && row.Deletable && !protectedTarget,
-						CanAddChannel = settings.AllowAppChannelCreation && row.IsCategory && settings.AllowAppChannelCategories && !protectedTarget && rows.Count(child => child.ParentId == row.Id) < MaxAppsPerCategory,
+						CanAddChannel = settings.AllowAppChannelCreation && row.IsCategory && settings.AllowAppChannelCategories && !protectedTarget,
+						ChildSlots = settings.AllowAppChannelCreation && row.IsCategory && row.CanAddChannel && !protectedTarget && TryId(row.Id, out var categoryId)
+							? capacity.ChildSlots(categoryId, selfService: true) : null,
 						Revision = protectedTarget ? null : row.Revision,
 						GuestMembers = [.. s_previewGuests.Where(guest => row.GuestIds.Contains(guest.Id))]
 					};
-				})], settings.AllowAppChannelCreation && settings.AllowAppChannelCategories, canCreate, settings.AllowAppChannelCreation));
+				})], settings.AllowAppChannelCreation && settings.AllowAppChannelCategories, canCreate, settings.AllowAppChannelCreation,
+					settings.AllowAppChannelCreation ? capacity.ServerChannels : null,
+					settings.AllowAppChannelCreation && settings.AllowAppChannelCategories ? capacity.ServerCategories : null,
+					canCreate && TryId(settings.AppChannelCategoryId, out var defaultId) ? capacity.ChildSlots(defaultId) : null));
 			if (!settings.AllowAppChannelCreation)
 				return Error(403, "App channel management is turned off in this server.");
 			if (input.RenameOnly && (input.ChannelId is null || input.Delete || input.Name is null))
@@ -518,10 +542,12 @@ internal static partial class TestingAppChannelRoutes
 				if (input.CategoryRevision != category.Revision)
 					return Error(409, "This category changed. Refresh before adding a channel.");
 				parent = category.Id;
-				if (rows.Count(channel => channel.ParentId == parent) >= MaxAppsPerCategory)
-					return Error(409, "This app category is full.");
 				guestIds = category.GuestIds;
 			}
+			var capacityError = CreationCapacityError(capacity, input.Category, selected.Length,
+				TryId(parent, out var destinationId) ? destinationId : null, existingCategoryIndex >= 0);
+			if (capacityError is not null)
+				return Error(409, capacityError);
 			if (rows.Any(channel => string.Equals(channel.Name, name, StringComparison.OrdinalIgnoreCase)
 				&& (input.Category ? channel.IsCategory : channel.ParentId == parent)))
 				return Error(409, "That name is already in use at this location.");
@@ -683,15 +709,16 @@ internal static partial class TestingAppChannelRoutes
 			.Select(overwrite => Format(overwrite.Id)).Order(StringComparer.Ordinal)];
 
 	private static ChannelRow Describe(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
-		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
+		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed, ChannelCapacity? capacity = null)
 	{
 		var editable = access.Settings.AllowAppChannelCreation && CanEdit(access, channel, channels, managed);
 		var deletable = access.Settings.AllowAppChannelCreation && CanDelete(access, channel, channels, managed);
+		var canAdd = access.Settings.AllowAppChannelCreation && CanAdd(access, channel, channels, managed);
 		var guests = editable ? GuestIds(access, channel).Where(id => id != Format(access.Member.Id)).ToArray() : [];
 		return new(Format(channel.Id), channel.Name, TrackerAppChannelProtection.AssociatedApplicationId(channel, access.TrackerId) is { } app ? Format(app) : null,
 			channel.ParentId is { } parent ? Format(parent) : null, IsPrivate(channel, access.Guild.Id),
 			guests,
-			editable, channel.Type == ChannelType.Category) { Revision = editable || deletable ? Revision(channel, channels) : null, Deletable = deletable, CanAddChannel = access.Settings.AllowAppChannelCreation && CanAdd(access, channel, channels, managed),
+			editable, channel.Type == ChannelType.Category) { Revision = editable || deletable ? Revision(channel, channels) : null, Deletable = deletable, CanAddChannel = canAdd, ChildSlots = canAdd ? capacity?.ChildSlots(channel.Id, selfService: true) : null,
 			Protected = TrackerAppChannelProtection.IsProtectedTarget(channel, channels, access.TrackerId),
 			VisibilityLocked = editable && LocksVisibility(access, channel),
 			PreservesCustomAccess = editable && !HasSimpleOverwrites(access, channel),
@@ -802,6 +829,44 @@ internal static partial class TestingAppChannelRoutes
 		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0 && value == Format(id);
 
 	private static string Format(ulong id) => GuildRoleSettings.Format(id);
+	internal sealed record SlotCapacity(int Limit, int Remaining);
+	internal sealed record ChannelCapacity(SlotCapacity ServerChannels, SlotCapacity ServerCategories, IReadOnlyDictionary<ulong, int> ChildCounts)
+	{
+		internal SlotCapacity ChildSlots(ulong parentId, bool selfService = false)
+			=> Slots(selfService ? MaxAppsPerCategory : MaxChannelsPerCategory, this.ChildCounts.GetValueOrDefault(parentId));
+	}
+
+	private static SlotCapacity Slots(int limit, int used) => new(limit, Math.Max(0, limit - used));
+
+	internal static ChannelCapacity MeasureCapacity(IEnumerable<(ChannelType Type, ulong? ParentId)> channels)
+	{
+		var count = 0;
+		var categories = 0;
+		Dictionary<ulong, int> children = [];
+		foreach (var (type, parent) in channels)
+		{
+			if (type is ChannelType.NewsThread or ChannelType.PublicThread or ChannelType.PrivateThread)
+				continue;
+			count++;
+			if (type == ChannelType.Category)
+				categories++;
+			else if (parent is { } id)
+				children[id] = children.GetValueOrDefault(id) + 1;
+		}
+		return new(Slots(MaxGuildChannels, count), Slots(MaxGuildCategories, categories), children);
+	}
+
+	internal static string? CreationCapacityError(ChannelCapacity capacity, bool category, int channels, ulong? parentId, bool selfService)
+	{
+		if (capacity.ServerChannels.Remaining < channels + (category ? 1 : 0))
+			return "This server does not have enough channel slots left.";
+		if (category && capacity.ServerCategories.Remaining is 0)
+			return "This server has reached its category limit.";
+		if (!category && parentId is { } parent && capacity.ChildSlots(parent, selfService).Remaining is 0)
+			return selfService ? "This app category has reached the tracker’s 10-channel limit." : "The default app category has reached Discord’s 50-channel limit.";
+		return null;
+	}
+
 	private static bool IsDiscordError(Exception ex) => ex is DisCatSharpException or HttpRequestException;
 
 	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);

@@ -27,7 +27,44 @@ internal static class TestingAppChannelSmoke
 		Expect(publicPlan.Length is 1 && publicPlan[0].Target == bot, "Public access removes only the managed privacy overwrites.");
 		VerifyCustomOverwrites(guild, bot);
 		VerifyDeletionCustody();
+		VerifyChannelCapacity();
 		Console.WriteLine("Passed: Testing app channel permission plans.");
+	}
+
+	private static void VerifyChannelCapacity()
+	{
+		const ulong defaultCategory = 1;
+		const ulong ownCategory = 2;
+		var channels = new List<(ChannelType, ulong?)>();
+		channels.AddRange(Enumerable.Repeat((ChannelType.Category, (ulong?)null), 50));
+		channels.AddRange(Enumerable.Repeat((ChannelType.Application, (ulong?)defaultCategory), 49));
+		channels.Add((ChannelType.Voice, defaultCategory));
+		channels.AddRange(Enumerable.Repeat((ChannelType.Application, (ulong?)ownCategory), 10));
+		channels.AddRange(Enumerable.Repeat((ChannelType.Text, (ulong?)null), 389));
+		channels.Add((ChannelType.PublicThread, defaultCategory));
+		var capacity = TestingAppChannelRoutes.MeasureCapacity(channels);
+		Expect(capacity.ServerChannels is { Remaining: 1, Limit: 500 } && capacity.ServerCategories is { Remaining: 0, Limit: 50 },
+			"Categories consume guild channel slots, and threads do not.");
+		Expect(capacity.ChildSlots(defaultCategory) is { Remaining: 0, Limit: 50 }
+			&& capacity.ChildSlots(ownCategory, selfService: true) is { Remaining: 0, Limit: 10 },
+			"Other channel types count too, and the tracker-specific child limit stays separate.");
+		Expect(TestingAppChannelRoutes.CreationCapacityError(capacity, false, 1, 3, false) is null
+			&& TestingAppChannelRoutes.CreationCapacityError(capacity, true, 0, null, false) is not null,
+			"A capped category count does not stop adding a channel to a different category.");
+		Expect(TestingAppChannelRoutes.CreationCapacityError(capacity, false, 1, defaultCategory, false) is not null
+			&& TestingAppChannelRoutes.CreationCapacityError(capacity, false, 1, ownCategory, true) is not null,
+			"Each full destination is blocked independently.");
+		channels.RemoveAt(0);
+		channels.Add((ChannelType.Text, null));
+		capacity = TestingAppChannelRoutes.MeasureCapacity(channels);
+		Expect(capacity.ServerCategories.Remaining is 1 && TestingAppChannelRoutes.CreationCapacityError(capacity, true, 0, null, false) is null
+			&& TestingAppChannelRoutes.CreationCapacityError(capacity, true, 1, null, false) is not null,
+			"A category with an initial app channel requires two server slots.");
+		channels.AddRange([(ChannelType.Text, null), (ChannelType.Text, null)]);
+		capacity = TestingAppChannelRoutes.MeasureCapacity(channels);
+		Expect(capacity.ServerChannels.Remaining is 0 && TestingAppChannelRoutes.CreationCapacityError(capacity, false, 1, 3, false) is not null,
+			"Over-cap counts are clamped and all creation is blocked.");
+		Console.WriteLine("Passed: Testing channel and category capacity accounts for all eligible guild channels and separate creation limits.");
 	}
 
 	private static void VerifyDeletionCustody()

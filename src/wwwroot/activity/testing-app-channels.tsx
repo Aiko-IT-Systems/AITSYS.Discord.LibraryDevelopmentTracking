@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { Button, Card, Combobox, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, Text, TextInput, TrashIcon } from "@discord/mana";
+import { CapacityNotice } from "./capacity-notice";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { ViewerAvatar } from "./viewer-avatar";
 import { openActivityLink } from "./discord-actions";
@@ -9,11 +10,14 @@ import { memberName, type RegistryMember } from "../admin/test-bots/model";
 
 type Server = { id: string; name: string; allowAppChannelCreation?: boolean };
 type Bot = { id: string; name: string; avatarHash?: string | null };
+type SlotCapacity = { limit: number; remaining: number };
 type Channel = {
 	id: string; name: string; appId?: string | null; parentId?: string | null; isPrivate: boolean;
+	childSlots?: SlotCapacity | null;
 	guestIds: string[]; guestMembers?: RegistryMember[]; visibilityLocked?: boolean; preservesCustomAccess?: boolean; editable: boolean; deletable?: boolean; protected?: boolean; canAddChannel?: boolean; isCategory: boolean; revision: string;
 };
-type Snapshot = { apps: Bot[]; channels: Channel[]; allowCategories: boolean; canCreate: boolean; managementEnabled?: boolean };
+type Snapshot = { apps: Bot[]; channels: Channel[]; allowCategories: boolean; canCreate: boolean; managementEnabled?: boolean;
+	serverChannels?: SlotCapacity | null; serverCategories?: SlotCapacity | null; defaultCategory?: SlotCapacity | null };
 type Draft = { category: boolean; name: string; appIds: string[]; private: boolean; guests: string[]; target?: Channel; parent?: Channel };
 
 function ChannelField({ label, children }: { label: string; children: ReactNode }) {
@@ -92,8 +96,13 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 	const accessChanged = !!draft?.target && (draft.private !== draft.target.isPrivate
 		|| draft.private && (draft.guests.length !== draft.target.guestIds.length
 			|| draft.guests.some((id) => !draft.target!.guestIds.includes(id))));
+	const serverFull = snapshot?.serverChannels?.remaining === 0;
+	const categoriesFull = snapshot?.serverCategories?.remaining === 0;
+	const defaultFull = snapshot?.defaultCategory?.remaining === 0;
+	const creationBlocked = serverFull || (draft?.category ? categoriesFull
+		: draft?.parent ? snapshot?.channels.find(({ id }) => id === draft.parent?.id)?.childSlots?.remaining === 0 : defaultFull);
 	const valid = draft && (draft.target ? (!renaming || validName) && (renaming || accessChanged)
-		: validName && (draft.category || draft.appIds.length > 0));
+		: !creationBlocked && validName && (draft.category || draft.appIds.length > 0));
 	const newDraft = (category: boolean, parent?: Channel) => {
 		setError("");
 		setGuestQuery("");
@@ -157,8 +166,8 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 		? snapshot?.channels.filter((channel) => channel.parentId === deleting.id) ?? [] : [];
 
 	const actions = (channel: Channel) => <div className="testing-channel-actions">
-		{!channel.protected && channel.canAddChannel && <ActionTooltipButton tooltip="Add app channel" aria-label={`Add app channel to ${channel.name}`}
-			icon={PlusIcon} variant="secondary" size="sm" disabled={!snapshot?.apps.length} onClick={() => newDraft(false, channel)} />}
+		{!channel.protected && channel.canAddChannel && <ActionTooltipButton tooltip={serverFull ? "The server is out of channel slots" : channel.childSlots?.remaining === 0 ? "This app category is full" : "Add app channel"} aria-label={`Add app channel to ${channel.name}`}
+			icon={PlusIcon} variant="secondary" size="sm" disabled={serverFull || channel.childSlots?.remaining === 0 || !snapshot?.apps.length} onClick={() => newDraft(false, channel)} />}
 		{!channel.isCategory && <ActionTooltipButton tooltip="Open channel" aria-label={`Open channel ${channel.name}`}
 			icon={LinkExternalSmallIcon} variant="secondary" size="sm"
 			onClick={() => void openActivityLink("https://discord.com/channels/" + server.id + "/" + channel.id)} />}
@@ -209,9 +218,9 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 					</div>
 					<ActionTooltipButton aria-label="Refresh app channels" tooltip="Refresh app channels" icon={RefreshIcon}
 							variant="secondary" size="md" loading={refreshing} aria-busy={refreshing} disabled={refreshing || busy || !!draft || !!deleting} onClick={() => setReload((value) => value + 1)} />
-					{snapshot?.allowCategories && <Button text="Create category" variant="secondary" size="md"
+					{snapshot?.allowCategories && <Button text="Create category" variant="secondary" size="md" disabled={serverFull || categoriesFull}
 							onClick={() => newDraft(true)} />}
-					{snapshot && !readOnly && <Button text="Create app channel" variant="primary" size="md" disabled={!snapshot.canCreate || !snapshot.apps.length}
+					{snapshot && !readOnly && <Button text="Create app channel" variant="primary" size="md" disabled={serverFull || defaultFull || !snapshot.canCreate || !snapshot.apps.length}
 							onClick={() => newDraft(false)} />}
 				</div>
 			</div>
@@ -222,6 +231,14 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			<Button text="Retry" variant="secondary" size="sm" onClick={() => setReload((value) => value + 1)} />
 		</div> : !snapshot ? <Text role="status" variant="text-sm/normal">Loading app channels…</Text> : <>
 			{refreshing && <Text role="status" variant="text-sm/normal" color="text-secondary">Refreshing app channels…</Text>}
+			{!readOnly && <>
+				{snapshot.serverChannels && <CapacityNotice free={snapshot.serverChannels.remaining} limit={snapshot.serverChannels.limit}
+					slotLabel="server channel" emptyDetail="New app channels and categories can’t be created." />}
+				{snapshot.serverCategories && <CapacityNotice free={snapshot.serverCategories.remaining} limit={snapshot.serverCategories.limit}
+					slotLabel="server category" emptyDetail="New categories can’t be created." />}
+				{snapshot.defaultCategory && <CapacityNotice free={snapshot.defaultCategory.remaining} limit={snapshot.defaultCategory.limit}
+					slotLabel="default app category channel" emptyDetail="Create a category or add the app channel to another eligible category." />}
+			</>}
 			{!readOnly && !snapshot.apps.length && <Text variant="text-sm/normal" color="text-secondary">You don’t maintain any registered bots in this server yet.</Text>}
 			{!readOnly && snapshot.apps.length > 0 && !snapshot.canCreate && <Text variant="text-sm/normal" color="text-secondary">An admin needs to choose a default category for this server.</Text>}
 			{!snapshot.channels.length && (readOnly || snapshot.apps.length > 0) && <Text variant="text-sm/normal" color="text-secondary">No app channels yet.</Text>}
@@ -247,6 +264,8 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 						</div>
 						{actions(category)}
 					</div>
+					{!readOnly && category.childSlots && <CapacityNotice free={category.childSlots.remaining} limit={category.childSlots.limit}
+						slotLabel="channel" emptyDetail="This app category is full." lowDetail="This app category is nearly full." />}
 					{isOpen && <div id={groupId}>{children.map((channel) => channelRow(channel, true))}</div>}
 				</article>;
 			})}

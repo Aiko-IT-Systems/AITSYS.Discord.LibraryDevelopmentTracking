@@ -1,3 +1,4 @@
+import { CapacityNotice } from "./capacity-notice";
 import { TestingAppChannels } from "./testing-app-channels";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
@@ -7,7 +8,6 @@ import {
 	ChevronDownIcon,
 	ChevronUpIcon,
 	Heading,
-	InlineNotice,
 	Modal,
 	ModalActionBar,
 	ModalBody,
@@ -47,15 +47,8 @@ function AppSlotNotice({ server }: { server: TestingServer }) {
 	const free = server.freeAppSlots;
 	if (free == null || server.appSlotLimit == null)
 		return <Text variant="text-sm/normal" color="text-secondary">App slot count unavailable.</Text>;
-	if (free === 0)
-		return <InlineNotice type="critical">
-			<strong>No app slots free.</strong> Another app may not fit.
-		</InlineNotice>;
-	if (free <= 5)
-		return <InlineNotice type="warning">
-			<strong>Only {free} of {server.appSlotLimit} app slots free.</strong> The server is nearly full.
-		</InlineNotice>;
-	return <Text variant="text-sm/normal" color="text-secondary">{free} of {server.appSlotLimit} app slots free.</Text>;
+	return <CapacityNotice free={free} limit={server.appSlotLimit} slotLabel="app" showAvailable
+		emptyDetail="Another app may not fit." lowDetail="The server is nearly full." />;
 }
 
 function RegistrationServerPicker({ guilds, value, disabled, onChange }: {
