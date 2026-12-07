@@ -1,6 +1,6 @@
 import { CapacityNotice } from "./capacity-notice";
 import { TestingAppChannels } from "./testing-app-channels";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useVisibleRefresh } from "./use-visible-refresh";
 import {
 	Button,
@@ -8,6 +8,7 @@ import {
 	ChevronDownIcon,
 	ChevronUpIcon,
 	Heading,
+	InlineNotice,
 	Modal,
 	ModalActionBar,
 	ModalBody,
@@ -137,6 +138,34 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const availableTargets = addingServer ? requestTargets(addingServer.bot.botId) : [];
 	const guildName = (id: string) => snapshot?.guilds.find((entry) => entry.id === id)?.name ?? id;
 	const selectedGuild = snapshot?.guilds.some((entry) => entry.id === guild) ? guild : snapshot?.guilds[0]?.id ?? "";
+	const requestAppId = registrationOpen ? botId.trim() : addingServer?.bot.botId ?? "";
+	const requestGuild = registrationOpen ? selectedGuild : addingServer?.guildId ?? "";
+	const visibilityPath = requestGuild && validId(requestAppId)
+		? testingSelfServiceEndpoint + "/registration-visibility?" + new URLSearchParams({ guildId: requestGuild, applicationId: requestAppId }) : "";
+	const [visibility, setVisibility] = useState<{ path: string; botPublic: boolean | null } | null>(null);
+	const fetchVisibility = useEffectEvent((path: string, signal: AbortSignal) =>
+		fetchActivityJson<{ botPublic: boolean | null }>(path, { signal }));
+	useEffect(() => {
+		setVisibility(null);
+		if (!visibilityPath) return;
+		const controller = new AbortController();
+		const settle = (botPublic: boolean | null) => {
+			window.clearTimeout(deadline);
+			if (!controller.signal.aborted) setVisibility({ path: visibilityPath, botPublic });
+		};
+		const timer = window.setTimeout(() => {
+			void fetchVisibility(visibilityPath, controller.signal).then(({ botPublic }) => settle(botPublic), () => settle(null));
+		}, 350);
+		const deadline = window.setTimeout(() => {
+			settle(null);
+			controller.abort();
+		}, 4500);
+		return () => { controller.abort(); window.clearTimeout(timer); window.clearTimeout(deadline); };
+	}, [visibilityPath]);
+	const visibilityPending = !!visibilityPath && visibility?.path !== visibilityPath;
+	const privateBotNotice = visibility?.path === visibilityPath && visibility.botPublic === false
+		? <InlineNotice type="warning"><strong>This bot is private.</strong> Enable Public Bot in the Discord Developer Portal until registration is complete. You can turn it off again after the bot is added.</InlineNotice>
+		: null;
 
 	async function submit(action: "request" | "claim", target: BotReference, requestNote?: string, fromBotCard = false) {
 		if (busy) return;
@@ -319,10 +348,11 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<ModalBody>
 					<form id={registrationFormId} className="form-stack" onSubmit={(event) => {
 						event.preventDefault();
-						if (selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
+						if (!visibilityPending && selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
 					}}>
 						<RegistrationServerPicker guilds={snapshot.guilds} value={selectedGuild} onChange={setGuild} disabled={busy} />
 						<TextInput label="Application ID" value={botId} onChange={setBotId} required maxLength={20} disabled={busy} />
+						{privateBotNotice}
 						<TextInput label="What are you testing? (optional)" value={purpose} onChange={setPurpose} maxLength={500} disabled={busy} />
 						{registrationError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{registrationError}</Text>}
 					</form>
@@ -330,7 +360,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<ModalFooter className="testing-registration-actions">
 					<Button text="Cancel" variant="secondary" disabled={busy} onClick={() => setRegistrationOpen(false)} />
 					<Button type="submit" form={registrationFormId} text="Send request" variant="primary"
-						loading={busy} disabled={busy || !selectedGuild || !validId(botId.trim())} />
+						loading={busy || visibilityPending} disabled={busy || visibilityPending || !selectedGuild || !validId(botId.trim())} />
 				</ModalFooter>
 			</Modal>
 			<Modal open={addingServer !== null} onClose={() => { if (!busy) setAddingServer(null); }} dismissable={!busy} size="md">
@@ -340,14 +370,15 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 
 						<RegistrationServerPicker guilds={availableTargets} value={addingServer.guildId}
 							onChange={(guildId) => setAddingServer({ ...addingServer, guildId })} disabled={busy || !availableTargets.length} />
+						{privateBotNotice}
 						<TextInput label="What are you testing? (optional)" value={addingServer.note} maxLength={500}
 							disabled={busy} onChange={(note) => setAddingServer({ ...addingServer, note })} />
 					</div>}
 				</ModalBody>
 				<ModalActionBar actions={[
 					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setAddingServer(null) },
-					{ text: "Send request", variant: "primary", disabled: busy || !availableTargets.some((server) => server.id === addingServer?.guildId),
-						loading: busy, onClick: () => { if (addingServer) void submit("request", { guildId: addingServer.guildId, botId: addingServer.bot.botId }, addingServer.note, true); } },
+					{ text: "Send request", variant: "primary", disabled: busy || visibilityPending || !availableTargets.some((server) => server.id === addingServer?.guildId),
+						loading: busy || visibilityPending, onClick: () => { if (addingServer && !visibilityPending) void submit("request", { guildId: addingServer.guildId, botId: addingServer.bot.botId }, addingServer.note, true); } },
 				]} />
 			</Modal>
 			<Modal open={removing !== null} onClose={() => { if (!busy) setRemoving(null); }} dismissable={!busy} size="md">

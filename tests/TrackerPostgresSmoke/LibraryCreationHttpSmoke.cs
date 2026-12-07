@@ -164,6 +164,21 @@ internal static class LibraryCreationHttpSmoke
 		const string bot = "987654321098765432";
 		const string memberPath = "/api/v1/activity/testing/bots/";
 		const string reviewPath = "/api/v1/admin/bot-registration-requests/";
+		var visibility = memberPath + "registration-visibility?guildId=" + primary + "&applicationId=";
+		using var signedOutVisibility = await client.GetAsync(visibility + "900000000000000101", token);
+		if (signedOutVisibility.StatusCode is not HttpStatusCode.NotFound)
+			throw new InvalidOperationException("Registration visibility requires an Activity session.");
+		foreach (var (application, expected) in new[] { ("900000000000000101", JsonValueKind.False),
+			("900000000000000102", JsonValueKind.True), ("900000000000000199", JsonValueKind.Null) })
+		{
+			using var lookup = new HttpRequestMessage(HttpMethod.Get, visibility + application);
+			lookup.Headers.Add("X-Smoke-User", owner);
+			using var reply = await client.SendAsync(lookup, token);
+			reply.EnsureSuccessStatusCode();
+			if ((await reply.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("botPublic").ValueKind != expected)
+				throw new InvalidOperationException("The registration visibility check must distinguish private, public and unknown.");
+		}
+		Console.WriteLine("Passed: registration visibility is session-scoped and distinguishes private, public and unknown.");
 		db.Add(new TestBotRegistryEntry
 		{
 			GuildId = primary, BotId = bot, MaintainerIds = [owner], UpdatedAt = DateTimeOffset.UtcNow, Purpose = "Leave this note unchanged."

@@ -10,6 +10,7 @@ using DisCatSharp.Exceptions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
@@ -19,6 +20,7 @@ internal static class ActivityTestBotSelfService
 	private const long RosterAssignmentLock = 6983950242685933741L;
 	private const string PreviewClaimBot = "900000000000000101";
 	private const string PreviewRemovalBot = "900000000000000102";
+	private static readonly SemaphoreSlim s_visibilityLookups = new(4, 4);
 	private static readonly TimeSpan s_requestCooldown = TimeSpan.FromMinutes(1);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
@@ -111,6 +113,50 @@ internal static class ActivityTestBotSelfService
 					};
 				})
 			});
+		});
+
+		members.MapGet("/registration-visibility", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+			IMemoryCache cache, string? guildId, string? applicationId, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (!TryId(guildId, out var server) || !configured.Contains(server) || !TryId(applicationId, out var application))
+				return Error(400, "Choose an available server and enter a valid application ID.");
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session || !session.GuildIds.Contains(server)
+				|| await GuildRoleSettings.FindAsync(db, server, token) is not { TestBotsEnabled: true } settings)
+				return Results.NotFound();
+			if (designPreview)
+				return auth.IsDesignModeActive
+					? Results.Json(new { botPublic = applicationId == PreviewClaimBot ? (bool?)false : applicationId == PreviewRemovalBot ? true : null })
+					: Results.NotFound();
+
+			if (!discord.Guilds.TryGetValue(server, out var guild) || guild.IsUnavailable
+				|| !guild.Members.TryGetValue(session.UserId, out var member) || member.IsBot || !settings.AllowsTestBots(member.RoleIds))
+				return Results.NotFound();
+
+			var key = ("testing-registration-visibility", application);
+			if (cache.TryGetValue<bool>(key, out var cached))
+				return Results.Json(new { botPublic = (bool?)cached });
+			if (!await s_visibilityLookups.WaitAsync(0, token))
+				return Results.Json(new { botPublic = (bool?)null });
+			try
+			{
+				using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+				deadline.CancelAfter(TimeSpan.FromSeconds(3));
+				var rpc = await discord.GetRpcApplicationAsync(application, deadline.Token);
+				bool? botPublic = rpc is not null && rpc.Id == application ? rpc.IsPublic : null;
+				if (botPublic is { } known)
+					cache.Set(key, known, TimeSpan.FromSeconds(15));
+				return Results.Json(new { botPublic });
+			}
+			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException or Newtonsoft.Json.JsonException
+				|| ex is OperationCanceledException && !token.IsCancellationRequested)
+			{
+				return Results.Json(new { botPublic = (bool?)null });
+			}
+			finally
+			{
+				s_visibilityLookups.Release();
+			}
 		});
 
 		members.MapPost("/", async (HttpContext context, ActivityAuthService auth, BotSubmission input, TrackerDbContext db,
