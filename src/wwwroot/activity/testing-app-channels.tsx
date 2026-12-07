@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Button, Card, Combobox, ChevronDownIcon, ChevronUpIcon, HashmarkIcon, LinkExternalSmallIcon, Modal, ModalActionBar, ModalBody, ModalHeader, PencilIcon, PlusIcon, RefreshIcon, Select, Text, TextInput, TrashIcon } from "@discord/mana";
 import { CapacityNotice } from "./capacity-notice";
 import { ActionTooltipButton } from "../action-tooltip-button";
@@ -19,6 +19,31 @@ type Channel = {
 type Snapshot = { apps: Bot[]; channels: Channel[]; allowCategories: boolean; canCreate: boolean; managementEnabled?: boolean;
 	serverChannels?: SlotCapacity | null; serverCategories?: SlotCapacity | null; defaultCategory?: SlotCapacity | null };
 type Draft = { category: boolean; name: string; appIds: string[]; private: boolean; guests: string[]; target?: Channel; parent?: Channel };
+
+function organizeChannels(snapshot: Snapshot | null) {
+	const channels = snapshot?.channels ?? [];
+	const categories = channels.filter((channel) => channel.isCategory);
+	const categoryIds = new Set(categories.map((category) => category.id));
+	const standaloneChannels: Channel[] = [];
+	const childrenByParent = new Map<string, Channel[]>();
+
+	for (const channel of channels) {
+		const parentId = channel.parentId;
+		if (parentId) {
+			const children = childrenByParent.get(parentId);
+			if (children)
+				children.push(channel);
+			else
+				childrenByParent.set(parentId, [channel]);
+		}
+
+		// Channels in the default or an unmanaged category still appear on their own.
+		if (!channel.isCategory && (!parentId || !categoryIds.has(parentId)))
+			standaloneChannels.push(channel);
+	}
+
+	return { categories, standaloneChannels, childrenByParent, botsById: new Map(snapshot?.apps.map((bot) => [bot.id, bot])) };
+}
 
 function ChannelField({ label, children }: { label: string; children: ReactNode }) {
 	return <div className="mana-field">
@@ -42,6 +67,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 }) {
 	const endpoint = "/api/v1/activity/testing/app-channels/" + encodeURIComponent(server.id);
 	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+	const { categories, standaloneChannels, childrenByParent, botsById } = useMemo(() => organizeChannels(snapshot), [snapshot]);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [deleting, setDeleting] = useState<Channel | null>(null);
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -164,7 +190,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 		}
 	}
 	const deleteChildren = deleting?.isCategory
-		? snapshot?.channels.filter((channel) => channel.parentId === deleting.id) ?? [] : [];
+		? childrenByParent.get(deleting.id) ?? [] : [];
 
 	const actions = (channel: Channel) => <div className="testing-channel-actions">
 		{!channel.protected && channel.canAddChannel && <ActionTooltipButton tooltip={serverFull ? "The server is out of channel slots" : channel.childSlots?.remaining === 0 ? "This app category is full" : "Add app channel"} aria-label={`Add app channel to ${channel.name}`}
@@ -180,31 +206,30 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			icon={TrashIcon} variant="critical-primary" size="sm" onClick={() => { setError(""); setDeleting(channel); }} />}
 	</div>;
 
-	const channelRow = (channel: Channel, nested = false) => <div key={channel.id}
-		className={nested ? "testing-channel-row testing-server-row" : "testing-channel-row testing-record"}>
-		<div className="testing-identity">
-			<HashmarkIcon size={20} aria-hidden="true" />
-			<div className="testing-record-details">
-				<div className="test-bot-counts">
-					<Text variant="text-sm/semibold">{channel.name}</Text>
-					<span className="testing-status">{channel.isPrivate ? "Private" : "Public"}</span>
-					{channel.protected && <span className="testing-status">Protected</span>}
+	const channelRow = (channel: Channel, nested = false) => {
+		const app = channel.appId ? botsById.get(channel.appId) : undefined;
+		const botName = app?.name ?? channel.appId ?? "";
+		return <div key={channel.id}
+			className={nested ? "testing-channel-row testing-server-row" : "testing-channel-row testing-record"}>
+			<div className="testing-identity">
+				<HashmarkIcon size={20} aria-hidden="true" />
+				<div className="testing-record-details">
+					<div className="test-bot-counts">
+						<Text variant="text-sm/semibold">{channel.name}</Text>
+						<span className="testing-status">{channel.isPrivate ? "Private" : "Public"}</span>
+						{channel.protected && <span className="testing-status">Protected</span>}
+					</div>
+					{channel.appId && <div className="testing-identity testing-channel-bot">
+						<ViewerAvatar viewer={{ id: channel.appId, username: botName, avatarHash: app?.avatarHash }}
+							className="test-bot-avatar" onError={onError} />
+						<Text variant="text-sm/normal" color="text-secondary">{botName}</Text>
+					</div>}
 				</div>
-				{channel.appId && (() => {
-					const app = snapshot?.apps.find((bot) => bot.id === channel.appId);
-					const name = app?.name ?? channel.appId;
-					return <div className="testing-identity testing-channel-bot">
-						<ViewerAvatar viewer={{ id: channel.appId, username: name, avatarHash: app?.avatarHash }}
-							className="test-bot-avatar" onError={(cause, title) => onError(cause, title ?? "Couldn't open bot profile")} />
-						<Text variant="text-sm/normal" color="text-secondary">{name}</Text>
-					</div>;
-				})()}
 			</div>
-		</div>
-		{actions(channel)}
-	</div>;
+			{actions(channel)}
+		</div>;
+	};
 
-	const categories = snapshot?.channels.filter((channel) => channel.isCategory) ?? [];
 	const readOnly = snapshot?.managementEnabled === false;
 	if (readOnly && !snapshot?.channels.length && servers.length === 1) return null;
 	return <Card padding={16}>
@@ -244,7 +269,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 			{!readOnly && snapshot.apps.length > 0 && !snapshot.canCreate && <Text variant="text-sm/normal" color="text-secondary">An admin needs to choose a default category for this server.</Text>}
 			{!snapshot.channels.length && (readOnly || snapshot.apps.length > 0) && <Text variant="text-sm/normal" color="text-secondary">No app channels yet.</Text>}
 			{categories.map((category) => {
-				const children = snapshot.channels.filter((channel) => channel.parentId === category.id);
+				const children = childrenByParent.get(category.id) ?? [];
 				const isOpen = expanded.has(category.id);
 				const groupId = "testing-app-category-" + category.id;
 				return <article className="testing-record" key={category.id}>
@@ -270,7 +295,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 					{isOpen && <div id={groupId}>{children.map((channel) => channelRow(channel, true))}</div>}
 				</article>;
 			})}
-			{snapshot.channels.filter((channel) => !channel.isCategory && !categories.some((category) => channel.parentId === category.id)).map((channel) => channelRow(channel))}
+			{standaloneChannels.map((channel) => channelRow(channel))}
 		</>}
 		<Modal open={draft !== null} onClose={() => { if (!busy) setDraft(null); }} dismissable={!busy} size="md">
 			<ModalHeader title={draft?.target ? draft.category ? "Edit access" : "Edit app channel" : draft?.category ? "Create category" : "Create app channel"} subtitle={draft?.target?.name ?? draft?.parent?.name ?? server.name} />
