@@ -1,0 +1,51 @@
+import { useRef, useState } from "react";
+import type { ActivityJsonFetcher } from "../../activity/request-types";
+import { endpoint, type RegistrySnapshot } from "./model";
+
+export type RegistryRequestGate = {
+	busy: boolean;
+	isActive: () => boolean;
+	run: (request: () => Promise<void>) => Promise<void>;
+};
+
+export function useRegistryRoster(fetchActivityJson: ActivityJsonFetcher, onError: (cause: unknown, title: string) => void) {
+	const [snapshot, setSnapshot] = useState<RegistrySnapshot | null>(null);
+	const [guildId, setGuildId] = useState("");
+	const [busy, setBusy] = useState(false);
+	const activeRequest = useRef(false);
+
+	// Serialize roster loads and mutations, including a second click before React renders the disabled button.
+	const requestGate: RegistryRequestGate = {
+		busy,
+		isActive: () => activeRequest.current,
+		async run(request) {
+			if (activeRequest.current) return;
+			activeRequest.current = true;
+			setBusy(true);
+			try {
+				await request();
+			} finally {
+				activeRequest.current = false;
+				setBusy(false);
+			}
+		},
+	};
+
+	async function load(nextGuildId = guildId, onLoaded?: () => void) {
+		await requestGate.run(async () => {
+			try {
+				const url = (id: string) => id ? endpoint + "?" + new URLSearchParams({ guildId: id }) : endpoint;
+				const result = await fetchActivityJson<RegistrySnapshot>(url(nextGuildId));
+				const first = result.guilds[0]?.id;
+				const selected = !nextGuildId && first ? await fetchActivityJson<RegistrySnapshot>(url(first)) : result;
+				setSnapshot(selected);
+				onLoaded?.();
+				setGuildId(nextGuildId || first || "");
+			} catch (cause) {
+				onError(cause, "Couldn't load the bot registry");
+			}
+		});
+	}
+
+	return { snapshot, setSnapshot, guildId, requestGate, load };
+}
