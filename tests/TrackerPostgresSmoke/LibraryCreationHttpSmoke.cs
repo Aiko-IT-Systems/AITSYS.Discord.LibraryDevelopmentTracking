@@ -56,6 +56,8 @@ internal static class LibraryCreationHttpSmoke
 		builder.Services.AddSingleton<GitHubPullRequestClient>();
 		builder.Services.AddMemoryCache();
 		builder.Services.AddSingleton<GuildAppIntegrations>();
+		builder.Services.AddSingleton(services => new ActivitySystemHealth(services.GetRequiredService<IServiceScopeFactory>(),
+			services.GetRequiredService<ILogger<ActivitySystemHealth>>(), discord, true, () => null));
 		builder.Services.AddDistributedMemoryCache();
 		builder.Services.AddSingleton<TrackerReadCache>();
 		builder.Services.AddSingleton<TrackerUpdates>();
