@@ -20,6 +20,7 @@ type Notifications = {
 	onSuccess: (message: string) => void;
 };
 type Props = Notifications & { readOnly: boolean; fetchActivityJson: ActivityJsonFetcher };
+const isUnlinked = (channel: Channel) => !channel.applicationId;
 const personName = (person: Person) => person.displayName?.trim() || person.username;
 
 export function AdminAppChannels({ readOnly, fetchActivityJson, onError, onSuccess }: Props) {
@@ -104,7 +105,7 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 
 	const term = query.trim().toLowerCase();
 	const matches = (...values: (string | undefined)[]) => values.some((value) => value?.toLowerCase().includes(term));
-	const rows = snapshot?.channels.filter((channel) => (!unlinkedOnly || !channel.registered)
+	const rows = snapshot?.channels.filter((channel) => (!unlinkedOnly || isUnlinked(channel))
 		&& (!term || matches(channel.id, channel.name, channel.category, channel.applicationId,
 		channel.bot?.displayName, channel.bot?.username, ...channel.explicitUsers.flatMap((person) => [person.id, person.displayName, person.username])))) ?? [];
 	const missing = snapshot?.botsWithoutVisibleChannels.filter((bot) => !term || matches(bot.id, bot.displayName, bot.username)) ?? [];
@@ -138,7 +139,7 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 			: loading ? <Text role="status" variant="text-sm/normal">Loading app channels…</Text>
 			: snapshot && <>
 				<Text variant="text-sm/medium" color="text-secondary" role="status">
-					{snapshot.channels.length} visible · {snapshot.channels.filter((channel) => !channel.registered).length} unlinked
+					{snapshot.channels.length} visible · {snapshot.channels.filter(isUnlinked).length} without an app ID
 				</Text>
 				{missing.length > 0 && <Card padding={12}>
 					<details className="admin-app-channel-missing">
@@ -146,7 +147,7 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 						<div className="admin-app-channel-people">{missing.map((person) => identity(person, snapshot.preview))}</div>
 					</details>
 				</Card>}
-				{!rows.length && <Text variant="text-sm/normal" color="text-secondary">{term || unlinkedOnly ? "No matching app channels." : "No visible app channels."}</Text>}
+				{!rows.length && <Text variant="text-sm/normal" color="text-secondary">{term ? "No matching app channels." : unlinkedOnly ? "No app channels without an app ID." : "No visible app channels."}</Text>}
 				{rows.map((channel) => {
 					const url = "https://discord.com/channels/" + guild.id + "/" + channel.id;
 					return <Card key={channel.id} padding={12}>
@@ -159,7 +160,7 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 										void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open app channel"));
 									}}>#{channel.name}</a>}
 								</Text>
-								{!channel.applicationId && <Chip text="No app ID" />}
+								{isUnlinked(channel) && <Chip text="No app ID" />}
 								{channel.everyoneDenied && <Chip text="Restricted" />}
 								{channel.protected && <Chip text="Protected" />}
 							</div>
