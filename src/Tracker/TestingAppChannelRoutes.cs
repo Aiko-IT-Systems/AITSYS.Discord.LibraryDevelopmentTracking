@@ -40,7 +40,10 @@ internal static partial class TestingAppChannelRoutes
 	{
 		public string? Revision { get; init; }
 		public bool Deletable { get; init; }
+		public bool Protected { get; init; }
 		public bool CanAddChannel { get; init; }
+		public bool VisibilityLocked { get; init; }
+		public bool PreservesCustomAccess { get; init; }
 		public GuestChoice[] GuestMembers { get; init; } = [];
 	}
 	private sealed record ChannelInput(string? Name, string[]? AppIds, bool Private, string[]? GuestIds, bool Category, string? ChannelId, string? Revision, bool Delete = false, string? TargetCategoryId = null, string? CategoryRevision = null);
@@ -144,6 +147,9 @@ internal static partial class TestingAppChannelRoutes
 				{
 					if (!TryId(input.ChannelId, out var channelId) || channels.FirstOrDefault(x => x.Id == channelId) is not { } target)
 						return Results.NotFound();
+					if (TrackerAppChannelProtection.IsProtectedTarget(target, channels, access.TrackerId))
+						return (target.Type == ChannelType.Category ? IsOwnedCategory(access, target, channels) : CanList(access, target))
+							? Error(403, TrackerAppChannelProtection.Message) : Results.NotFound();
 					var managed = input.Delete || target.Type == ChannelType.Category ? await ReadManagedAsync(db, guildId, token) : null;
 					if (input.Delete ? !CanDelete(access, target, channels, managed!) : !CanEdit(access, target, channels, managed))
 						return Results.NotFound();
@@ -154,9 +160,24 @@ internal static partial class TestingAppChannelRoutes
 					var children = target.Type == ChannelType.Category
 						? channels.Where(channel => channel.ParentId == target.Id).ToArray() : [];
 					// Tighten child permissions before their category, so a private update cannot leave a public child behind.
-					foreach (var channel in children.Append(target))
+					foreach (var expected in children.Append(target))
 					{
-						var overwrites = BuildOverwrites(id, input.Private, people, StructuralOverwrites(access, channel));
+						var channel = await discord.GetChannelAsync(expected.Id, fetch: true, cancellationToken: token);
+						if (TrackerAppChannelProtection.IsProtected(channel, access.TrackerId))
+							return Partial(created, updated, TrackerAppChannelProtection.Message);
+						if (channel.Id != expected.Id || channel.GuildId != id || Revision(channel, []) != Revision(expected, []))
+							return Partial(created, updated, "The channel or its permissions changed. Refresh before continuing.");
+						if (channel.Type == ChannelType.Category && TrackerAppChannelProtection.IsProtectedTarget(channel,
+							await access.Guild.GetChannelsAsync(token), access.TrackerId))
+							return Partial(created, updated, TrackerAppChannelProtection.Message);
+						var overwrites = channel.Type == ChannelType.Application && !HasSimpleOverwrites(access, channel)
+							? TestingChannelAccessOverwrites.PlanEdit(id, IsPrivate(channel, id), input.Private,
+								people.Where(person => person != access.Member.Id || !channel.PermissionOverwrites.Any(overwrite =>
+									overwrite.Id == person && overwrite.Type == OverwriteType.Member && !IsGuestOverwrite(overwrite))),
+								ReadOverwrites(channel), person => IsStructuralMember(access, channel, person))
+							: BuildOverwrites(id, input.Private, people, StructuralOverwrites(access, channel));
+						if (overwrites is null)
+							return Partial(created, updated, "This change would replace custom Discord access. Adjust it in Discord instead.");
 						await VerifyUpdateAsync(discord, channel, overwrites, reason, token);
 						updated++;
 					}
@@ -255,6 +276,8 @@ internal static partial class TestingAppChannelRoutes
 			foreach (var expected in children.Append(target))
 			{
 				var current = await discord.GetChannelAsync(expected.Id, fetch: true, cancellationToken: token);
+				if (TrackerAppChannelProtection.IsProtected(current, access.TrackerId))
+					return DeleteResult(deleted, TrackerAppChannelProtection.Message);
 				if (!IsManaged(access, current, managed) || Revision(current, []) != Revision(expected, []))
 					return DeleteResult(deleted, "A channel changed during deletion. No further channels were removed.");
 				if (current.Type == ChannelType.Category && (await access.Guild.GetChannelsAsync(token)).Any(channel => channel.ParentId == current.Id))
@@ -294,7 +317,7 @@ internal static partial class TestingAppChannelRoutes
 	private static bool CanDelete(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
 	{
-		if (!IsManaged(access, channel, managed))
+		if (TrackerAppChannelProtection.IsProtectedTarget(channel, channels, access.TrackerId) || !IsManaged(access, channel, managed))
 			return false;
 		if (channel.Type == ChannelType.Application)
 			return CanList(access, channel) && HasSimpleOverwrites(access, channel)
@@ -330,18 +353,29 @@ internal static partial class TestingAppChannelRoutes
 			|| context.Items[typeof(ActivitySession)] is not ActivitySession session
 			|| await GuildRoleSettings.FindAsync(db, id, token) is not { TestBotsEnabled: true } settings)
 			return Results.NotFound();
-		BotChoice[] apps = [new("900000000000000101", "Preview Bot"), new("900000000000000102", "Preview Helper")];
+		BotChoice[] apps = [new("900000000000000101", "Preview Bot"), new("900000000000000102", "Preview Helper"),
+			new(Format(TrackerAppChannelProtection.PreviewTrackerId), "Preview Tracker")];
 		var rows = s_previewChannels.GetOrAdd((session.UserId, guildId), _ => []);
 		var canCreate = settings.AllowAppChannelCreation && settings.AppChannelCategoryId is not null;
 		lock (rows)
 		{
+			static bool ProtectedChannel(ChannelRow row) => TryId(row.Id, out var channel) && TrackerAppChannelProtection.IsProtected(channel,
+				TryId(row.AppId, out var app) ? app : null, TrackerAppChannelProtection.PreviewTrackerId);
+			bool ProtectedTarget(ChannelRow row)
+				=> ProtectedChannel(row) || row.IsCategory && rows.Any(child => child.ParentId == row.Id && ProtectedChannel(child));
 			if (input is null)
-				return Results.Json(new ChannelSnapshot(apps, [.. rows.Select(row => row with
+				return Results.Json(new ChannelSnapshot(apps, [.. rows.Select(row =>
 				{
-					Editable = settings.AllowAppChannelCreation && row.Editable,
-					Deletable = settings.AllowAppChannelCreation && row.Deletable,
-					CanAddChannel = settings.AllowAppChannelCreation && row.IsCategory && settings.AllowAppChannelCategories && rows.Count(child => child.ParentId == row.Id) < MaxAppsPerCategory,
-					GuestMembers = [.. s_previewGuests.Where(guest => row.GuestIds.Contains(guest.Id))]
+					var protectedTarget = ProtectedTarget(row);
+					return row with
+					{
+						Protected = protectedTarget,
+						Editable = settings.AllowAppChannelCreation && row.Editable && !protectedTarget,
+						Deletable = settings.AllowAppChannelCreation && row.Deletable && !protectedTarget,
+						CanAddChannel = settings.AllowAppChannelCreation && row.IsCategory && settings.AllowAppChannelCategories && !protectedTarget && rows.Count(child => child.ParentId == row.Id) < MaxAppsPerCategory,
+						Revision = protectedTarget ? null : row.Revision,
+						GuestMembers = [.. s_previewGuests.Where(guest => row.GuestIds.Contains(guest.Id))]
+					};
 				})], settings.AllowAppChannelCreation && settings.AllowAppChannelCategories, canCreate, settings.AllowAppChannelCreation));
 			if (!settings.AllowAppChannelCreation)
 				return Error(403, "App channel management is turned off in this server.");
@@ -353,9 +387,13 @@ internal static partial class TestingAppChannelRoutes
 			if (input.ChannelId is not null)
 			{
 				var current = rows.FindIndex(channel => channel.Id == input.ChannelId);
-				if (current < 0 || (input.Delete ? !rows[current].Deletable : !rows[current].Editable) || rows[current].IsCategory && !settings.AllowAppChannelCategories)
+				if (current < 0)
 					return Results.NotFound();
 				var row = rows[current];
+				if (ProtectedTarget(row))
+					return Error(403, TrackerAppChannelProtection.Message);
+				if ((input.Delete ? !row.Deletable : !row.Editable) || row.IsCategory && !settings.AllowAppChannelCategories)
+					return Results.NotFound();
 				if (row.Revision != input.Revision)
 					return Error(409, "The channel or its permissions changed. Refresh before continuing.");
 				if (input.Delete)
@@ -391,7 +429,7 @@ internal static partial class TestingAppChannelRoutes
 			{
 				if (!settings.AllowAppChannelCategories || input.Category || input.Private || guests.Length is not 0)
 					return Error(400, "A new channel in an existing category inherits its access.");
-				existingCategoryIndex = rows.FindIndex(channel => channel.Id == input.TargetCategoryId && channel.CanAddChannel);
+				existingCategoryIndex = rows.FindIndex(channel => channel.Id == input.TargetCategoryId && channel.CanAddChannel && !ProtectedTarget(channel));
 				if (existingCategoryIndex < 0)
 					return Results.NotFound();
 				var category = rows[existingCategoryIndex];
@@ -462,17 +500,21 @@ internal static partial class TestingAppChannelRoutes
 
 	private static bool CanList(Access access, DiscordChannel channel)
 		=> channel.GuildId == access.Guild.Id && channel.Type == ChannelType.Application
-			&& channel.ApplicationId is { } app && access.Apps.ContainsKey(app) && CanSee(access, channel);
+			&& TrackerAppChannelProtection.AssociatedApplicationId(channel, access.TrackerId) is { } app
+			&& access.Apps.ContainsKey(app) && CanSee(access, channel);
 
 	private static bool CanSee(Access access, DiscordChannel channel)
-		=> (channel.PermissionsFor(access.Member) & (View | Permissions.Administrator)) != 0;
+		=> (channel.Flags & ChannelFlags.Obfuscated) == 0
+			&& (channel.PermissionsFor(access.Member) & (View | Permissions.Administrator)) != 0;
 
 	private static bool CanEdit(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel>? managed = null)
-		=> channel.Type == ChannelType.Category ? IsOwnedCategory(access, channel, channels)
-			|| managed is not null && CanDelete(access, channel, channels, managed) && !channels.Any(child => child.ParentId == channel.Id)
-			: CanList(access, channel) && HasSimpleOverwrites(access, channel)
-				&& channel.ParentId is { } parent && Format(parent) == access.Settings.AppChannelCategoryId;
+		=> !TrackerAppChannelProtection.IsProtectedTarget(channel, channels, access.TrackerId)
+			&& (channel.Type == ChannelType.Category ? IsOwnedCategory(access, channel, channels)
+				|| managed is not null && CanDelete(access, channel, channels, managed) && !channels.Any(child => child.ParentId == channel.Id)
+				: CanList(access, channel)
+					&& channel.ParentId is { } parent && Format(parent) == access.Settings.AppChannelCategoryId
+					&& (IsPrivate(channel, access.Guild.Id) || !LocksVisibility(access, channel)));
 
 	private static bool IsOwnedCategory(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels)
 	{
@@ -487,7 +529,20 @@ internal static partial class TestingAppChannelRoutes
 	}
 
 	private static bool IsStructural(Access access, DiscordChannel channel, DiscordOverwrite overwrite)
-		=> overwrite.Type == OverwriteType.Member && (overwrite.Id == channel.ApplicationId || overwrite.Id == access.TrackerId);
+		=> overwrite.Type == OverwriteType.Member && IsStructuralMember(access, channel, overwrite.Id);
+
+	private static bool IsStructuralMember(Access access, DiscordChannel channel, ulong id)
+		=> id == channel.ApplicationId || id == access.TrackerId;
+
+	private static DiscordOverwriteBuilder[] ReadOverwrites(DiscordChannel channel)
+		=> [.. channel.PermissionOverwrites.Select(overwrite => new DiscordOverwriteBuilder(overwrite))];
+
+	private static bool LocksVisibility(Access access, DiscordChannel channel)
+		=> TestingChannelAccessOverwrites.LocksVisibility(access.Guild.Id, ReadOverwrites(channel), person => IsStructuralMember(access, channel, person));
+
+	private static bool IsGuestOverwrite(DiscordOverwrite overwrite)
+		=> overwrite.Type == OverwriteType.Member && overwrite.Denied == 0
+			&& (overwrite.Allowed & View) != 0 && (overwrite.Allowed & ~GuestPermissions) == 0;
 
 	private static IEnumerable<DiscordOverwriteBuilder> StructuralOverwrites(Access access, DiscordChannel channel)
 		=> channel.PermissionOverwrites.Where(overwrite => IsStructural(access, channel, overwrite)).Select(overwrite => new DiscordOverwriteBuilder(overwrite));
@@ -503,7 +558,7 @@ internal static partial class TestingAppChannelRoutes
 
 	private static string[] GuestIds(Access access, DiscordChannel channel)
 		=> [.. channel.PermissionOverwrites.Where(overwrite => overwrite.Type == OverwriteType.Member
-				&& !IsStructural(access, channel, overwrite) && (overwrite.Allowed & View) != 0)
+				&& !IsStructural(access, channel, overwrite) && IsGuestOverwrite(overwrite))
 			.Select(overwrite => Format(overwrite.Id)).Order(StringComparer.Ordinal)];
 
 	private static ChannelRow Describe(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
@@ -512,10 +567,13 @@ internal static partial class TestingAppChannelRoutes
 		var editable = access.Settings.AllowAppChannelCreation && CanEdit(access, channel, channels, managed);
 		var deletable = access.Settings.AllowAppChannelCreation && CanDelete(access, channel, channels, managed);
 		var guests = editable ? GuestIds(access, channel).Where(id => id != Format(access.Member.Id)).ToArray() : [];
-		return new(Format(channel.Id), channel.Name, channel.ApplicationId is { } app ? Format(app) : null,
+		return new(Format(channel.Id), channel.Name, TrackerAppChannelProtection.AssociatedApplicationId(channel, access.TrackerId) is { } app ? Format(app) : null,
 			channel.ParentId is { } parent ? Format(parent) : null, IsPrivate(channel, access.Guild.Id),
 			guests,
 			editable, channel.Type == ChannelType.Category) { Revision = editable || deletable ? Revision(channel, channels) : null, Deletable = deletable, CanAddChannel = access.Settings.AllowAppChannelCreation && CanAdd(access, channel, channels, managed),
+			Protected = TrackerAppChannelProtection.IsProtectedTarget(channel, channels, access.TrackerId),
+			VisibilityLocked = editable && LocksVisibility(access, channel),
+			PreservesCustomAccess = editable && !HasSimpleOverwrites(access, channel),
 			GuestMembers = [.. guests.Select(id => access.Guild.Members.GetValueOrDefault(ulong.Parse(id, CultureInfo.InvariantCulture)))
 				.OfType<DiscordMember>().Where(member => !member.IsBot).Select(ToGuest)]
 		};

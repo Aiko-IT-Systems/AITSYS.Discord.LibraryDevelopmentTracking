@@ -22,16 +22,17 @@ internal static class TestBotRemoval
 		internal static ChannelCleanupPlan Empty { get; } = new([], true);
 	}
 
-	internal static bool IsAppChannel(DiscordChannel channel, ulong guildId, ulong applicationId)
-		=> IsEligibleChannel(channel, guildId, applicationId) && channel.ApplicationId == applicationId;
+	internal static bool IsAppChannel(DiscordChannel channel, ulong guildId, ulong applicationId, ulong? trackerId = null)
+		=> IsEligibleChannel(channel, guildId, applicationId, trackerId) && channel.ApplicationId == applicationId;
 
-	internal static bool IsVerifiedChannelAfterKick(DiscordChannel current, VerifiedChannel verified, ulong guildId, ulong applicationId)
-		=> IsEligibleChannel(current, guildId, applicationId) && current.Id == verified.Id && current.Type == verified.Type
+	internal static bool IsVerifiedChannelAfterKick(DiscordChannel current, VerifiedChannel verified, ulong guildId, ulong applicationId, ulong? trackerId = null)
+		=> IsEligibleChannel(current, guildId, applicationId, trackerId) && current.Id == verified.Id && current.Type == verified.Type
 			&& (current.ApplicationId is null || current.ApplicationId == applicationId);
 
-	private static bool IsEligibleChannel(DiscordChannel channel, ulong guildId, ulong applicationId)
+	private static bool IsEligibleChannel(DiscordChannel channel, ulong guildId, ulong applicationId, ulong? trackerId)
 		=> guildId is not 0 && applicationId is not 0 && channel.Id is not 0 && channel.GuildId == guildId
-			&& channel.Type is not (ChannelType.Category or ChannelType.Private or ChannelType.Group);
+			&& channel.Type is not (ChannelType.Category or ChannelType.Private or ChannelType.Group)
+			&& !TrackerAppChannelProtection.IsProtected(channel.Id, channel.ApplicationId ?? applicationId, trackerId);
 
 	internal static async Task<ChannelCleanupPlan> DiscoverAppChannelsAsync(DiscordClient discord, DiscordGuild guild,
 		ulong applicationId, ILogger logger, CancellationToken token)
@@ -54,15 +55,14 @@ internal static class TestBotRemoval
 		var complete = true;
 		// Discord can clear application_id during the kick. Prove the guild and app
 		// on a fresh channel response now, and carry only IDs verified in this operation.
-		foreach (var candidate in channels.Where(channel => channel.ApplicationId == applicationId && channel.Id is not 0
-			&& channel.Type is not (ChannelType.Category or ChannelType.Private or ChannelType.Group)).DistinctBy(channel => channel.Id))
+		foreach (var candidate in channels.Where(channel => IsAppChannel(channel, guild.Id, applicationId, discord.CurrentUser?.Id)).DistinctBy(channel => channel.Id))
 		{
 			if (token.IsCancellationRequested)
 				return new(verified, false);
 			try
 			{
 				var current = await discord.GetChannelAsync(candidate.Id, fetch: true, cancellationToken: token);
-				if (current.Id == candidate.Id && IsAppChannel(current, guild.Id, applicationId))
+				if (current.Id == candidate.Id && IsAppChannel(current, guild.Id, applicationId, discord.CurrentUser?.Id))
 					verified.Add(new(current.Id, current.Type));
 				else
 					complete = false;
@@ -92,7 +92,7 @@ internal static class TestBotRemoval
 			try
 			{
 				var current = await discord.GetChannelAsync(verified.Id, fetch: true, cancellationToken: token);
-				if (!IsVerifiedChannelAfterKick(current, verified, guild.Id, applicationId))
+				if (!IsVerifiedChannelAfterKick(current, verified, guild.Id, applicationId, discord.CurrentUser?.Id))
 				{
 					complete = false;
 					continue;

@@ -51,6 +51,18 @@ internal static class TestBotRetirementSmoke
 			&& TestBotRemoval.IsVerifiedChannelAfterKick(afterKick[0], verified, 10, 101)
 			&& afterKick.Skip(1).All(channel => !TestBotRemoval.IsVerifiedChannelAfterKick(channel, verified, 10, 101)),
 			"only a pre-verified channel may be cleaned after Discord clears the app ID, never a relinked or different channel");
+		const string protectedPayload = """
+			[
+				{"id":"1549864449371021403","guild_id":"10","type":21,"application_id":"101"},
+				{"id":"1556051284597936179","guild_id":"10","type":21,"application_id":null}
+			]
+			""";
+		var protectedChannels = DiscordJson.DeserializeIEnumerableObject<List<DiscordChannel>>(protectedPayload, null);
+		Expect(!TestBotRemoval.IsAppChannel(protectedChannels[0], 10, 101)
+			&& !TestBotRemoval.IsVerifiedChannelAfterKick(protectedChannels[1], new(protectedChannels[1].Id, protectedChannels[1].Type), 10, 101)
+			&& !TestBotRemoval.IsAppChannel(channels[0], 10, 101, trackerId: 101)
+			&& !TestBotRemoval.IsVerifiedChannelAfterKick(afterKick[0], verified, 10, 101, trackerId: 101),
+			"bot removal cleanup must never delete fixed tracker channels or channels associated with the tracker app");
 		var integrationSnapshot = GuildAppIntegrations.Summarize(items);
 		Expect(integrationSnapshot.FindRemovalTarget(102, 999) == 100
 			&& integrationSnapshot.FindRemovalTarget(111, 999) == 110 && integrationSnapshot.FindRemovalTarget(131, 999) is null

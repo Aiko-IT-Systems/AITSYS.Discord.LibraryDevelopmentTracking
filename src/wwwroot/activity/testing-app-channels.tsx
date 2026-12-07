@@ -11,7 +11,7 @@ type Server = { id: string; name: string; allowAppChannelCreation?: boolean };
 type Bot = { id: string; name: string; avatarHash?: string | null };
 type Channel = {
 	id: string; name: string; appId?: string | null; parentId?: string | null; isPrivate: boolean;
-	guestIds: string[]; guestMembers?: RegistryMember[]; editable: boolean; deletable?: boolean; canAddChannel?: boolean; isCategory: boolean; revision: string;
+	guestIds: string[]; guestMembers?: RegistryMember[]; visibilityLocked?: boolean; preservesCustomAccess?: boolean; editable: boolean; deletable?: boolean; protected?: boolean; canAddChannel?: boolean; isCategory: boolean; revision: string;
 };
 type Snapshot = { apps: Bot[]; channels: Channel[]; allowCategories: boolean; canCreate: boolean; managementEnabled?: boolean };
 type Draft = { category: boolean; name: string; appIds: string[]; private: boolean; guests: string[]; target?: Channel; parent?: Channel };
@@ -142,15 +142,15 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 		? snapshot?.channels.filter((channel) => channel.parentId === deleting.id) ?? [] : [];
 
 	const actions = (channel: Channel) => <div className="testing-channel-actions">
-		{channel.canAddChannel && <ActionTooltipButton tooltip="Add app channel" aria-label={`Add app channel to ${channel.name}`}
+		{!channel.protected && channel.canAddChannel && <ActionTooltipButton tooltip="Add app channel" aria-label={`Add app channel to ${channel.name}`}
 			icon={PlusIcon} variant="secondary" size="sm" disabled={!snapshot?.apps.length} onClick={() => newDraft(false, channel)} />}
 		{!channel.isCategory && <ActionTooltipButton tooltip="Open channel" aria-label={`Open channel ${channel.name}`}
 			icon={LinkExternalSmallIcon} variant="secondary" size="sm"
 			onClick={() => void openActivityLink("https://discord.com/channels/" + server.id + "/" + channel.id)} />}
-		{(channel.editable || snapshot?.managementEnabled === false) && <ActionTooltipButton
+		{!channel.protected && (channel.editable || snapshot?.managementEnabled === false) && <ActionTooltipButton
 			tooltip={snapshot?.managementEnabled === false ? "Editing is turned off for this server" : "Edit access"} disabled={snapshot?.managementEnabled === false} aria-label={`Edit access for ${channel.name}`}
 			icon={PencilIcon} variant="secondary" size="sm" onClick={() => edit(channel)} />}
-		{(channel.deletable || snapshot?.managementEnabled === false) && <ActionTooltipButton
+		{!channel.protected && (channel.deletable || snapshot?.managementEnabled === false) && <ActionTooltipButton
 			tooltip={snapshot?.managementEnabled === false ? "Deletion is turned off for this server" : "Delete"} disabled={snapshot?.managementEnabled === false} aria-label={`Delete ${channel.name}`}
 			icon={TrashIcon} variant="critical-primary" size="sm" onClick={() => { setError(""); setDeleting(channel); }} />}
 	</div>;
@@ -163,6 +163,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 				<div className="test-bot-counts">
 					<Text variant="text-sm/semibold">{channel.name}</Text>
 					<span className="testing-status">{channel.isPrivate ? "Private" : "Public"}</span>
+					{channel.protected && <span className="testing-status">Protected</span>}
 				</div>
 				{channel.appId && (() => {
 					const app = snapshot?.apps.find((bot) => bot.id === channel.appId);
@@ -217,6 +218,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 						<div className="test-bot-counts">
 							<Text variant="text-sm/semibold">{category.name}</Text>
 							<span className="testing-status">{category.isPrivate ? "Private" : "Public"}</span>
+							{category.protected && <span className="testing-status">Protected</span>}
 							<Button text={children.length === 1 ? "1 channel" : `${children.length} channels`}
 								variant="secondary" size="sm" icon={isOpen ? ChevronUpIcon : ChevronDownIcon} iconPosition="end"
 								aria-expanded={isOpen} aria-controls={groupId}
@@ -254,10 +256,12 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 						<Text tag="p" variant="text-sm/normal">{draft.parent.isPrivate ? "Private" : "Public in this server"}</Text>
 						<Text tag="p" variant="text-sm/normal" color="text-subtle">Inherited from {draft.parent.name}.</Text>
 					</div> : <ChannelField label="Visibility">
-						<Select<string> label="Visibility" fullWidth disabled={busy} value={draft.private ? "private" : "public"}
+						<Select<string> label="Visibility" fullWidth disabled={busy || draft.target?.visibilityLocked} value={draft.private ? "private" : "public"}
 							options={[{ value: "private", label: "Private" }, { value: "public", label: "Public in this server" }]}
 							onChange={(value) => { setGuestQuery(""); setDraft({ ...draft, private: value === "private" }); }} />
-						{!draft.private && <Text tag="p" variant="text-sm/normal" color="text-subtle">Uses the server’s normal channel permissions.</Text>}
+						{draft.target?.visibilityLocked
+							? <Text tag="p" variant="text-sm/normal" color="text-subtle">Change visibility in Discord. Existing role and custom member access stays in place.</Text>
+							: !draft.private && <Text tag="p" variant="text-sm/normal" color="text-subtle">Uses the server’s normal channel permissions.</Text>}
 					</ChannelField>}
 					{draft.private && <ChannelField label="Allowed members (optional)">
 						<div className="test-bot-picker test-bot-maintainer-field"
@@ -287,7 +291,9 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 								}} />
 							{draft.guests.length >= 20 && <Text variant="text-xs/normal" color="text-secondary">20 members selected</Text>}
 						</div>
-						<Text tag="p" variant="text-sm/normal" color="text-subtle">You’re included automatically. Server admins still have access.</Text>
+						<Text tag="p" variant="text-sm/normal" color="text-subtle">{draft.target?.preservesCustomAccess
+							? "This edits the direct allowlist only. Existing role and custom member permissions are kept."
+							: "You’re included automatically. Server admins still have access."}</Text>
 						{guestError && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{guestError}</Text>}
 					</ChannelField>}
 					{error && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{error}</Text>}

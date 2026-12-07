@@ -12,7 +12,7 @@ type Guild = { id: string; name: string };
 type Person = { id: string; username: string; displayName?: string; avatarHash?: string };
 type Channel = {
 	id: string; name: string; category?: string; applicationId?: string; bot?: Person; registered: boolean;
-	explicitUsers: Person[]; hasRoleGrants: boolean; everyoneDenied: boolean; preview?: boolean;
+	explicitUsers: Person[]; hasRoleGrants: boolean; everyoneDenied: boolean; preview?: boolean; protected?: boolean;
 };
 type Snapshot = { channels: Channel[]; botsWithoutVisibleChannels: Person[]; preview?: boolean };
 type Notifications = {
@@ -86,7 +86,7 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 	}
 
 	async function remove() {
-		if (!deleting || readOnly || busy) return;
+		if (!deleting || deleting.protected || readOnly || busy) return;
 		setBusy(true);
 		setDeleteError("");
 		try {
@@ -161,8 +161,9 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 								</Text>
 								{!channel.registered && <Chip text={channel.applicationId ? "Not registered here" : "No app ID"} />}
 								{channel.everyoneDenied && <Chip text="Restricted" />}
+								{channel.protected && <Chip text="Protected" />}
 							</div>
-							{!readOnly && <ActionTooltipButton aria-label={"Delete app channel " + channel.name}
+							{!readOnly && !channel.protected && <ActionTooltipButton aria-label={"Delete app channel " + channel.name}
 								tooltip="Delete app channel" icon={TrashIcon} size="sm" variant="critical-primary"
 								onClick={() => { setDeleteError(""); setDeleting(channel); }} />}
 						</div>

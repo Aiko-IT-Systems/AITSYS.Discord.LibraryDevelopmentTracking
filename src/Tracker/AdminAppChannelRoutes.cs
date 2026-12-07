@@ -25,7 +25,7 @@ internal static class AdminAppChannelRoutes
 	private const Permissions View = Permissions.AccessChannels;
 	private sealed record Person(string Id, string Username, string? DisplayName = null, string? AvatarHash = null, bool IsBot = false);
 	private sealed record Channel(string Id, string Name, string? Category, string? ApplicationId, Person? Bot, bool Registered,
-		Person[] ExplicitUsers, bool HasRoleGrants, bool EveryoneDenied, bool Preview = false);
+		Person[] ExplicitUsers, bool HasRoleGrants, bool EveryoneDenied, bool Preview = false, bool Protected = false);
 	private sealed record Snapshot(Channel[] Channels, Person[] BotsWithoutVisibleChannels, bool Preview = false);
 
 	internal static void Map(RouteGroupBuilder routes, DiscordClient discord, IReadOnlySet<ulong> guildIds, bool designPreview,
@@ -61,7 +61,7 @@ internal static class AdminAppChannelRoutes
 				var categories = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Category && CanSee(channel, member))
 					.ToDictionary(channel => channel.Id, channel => channel.Name);
 				var visible = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Application && CanSee(channel, member))
-					.Select(channel => Describe(guild, channel, categories, registered));
+					.Select(channel => Describe(guild, channel, categories, registered, discord.CurrentUser?.Id));
 				return Results.Json(BuildSnapshot(visible, registered.Select(bot => ToPerson(guild, bot, isBot: true))));
 			}
 			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
@@ -82,7 +82,10 @@ internal static class AdminAppChannelRoutes
 			{
 				if (!auth.IsDesignModeActive)
 					return Results.NotFound();
-				if (!Preview().Channels.Any(channel => channel.Id == channelId) || !previewDeletes.TryAdd((id, channelId), 0))
+				var previewChannel = Preview().Channels.FirstOrDefault(channel => channel.Id == channelId);
+				if (previewChannel?.Protected == true)
+					return Error(403, TrackerAppChannelProtection.Message);
+				if (previewChannel is null || !previewDeletes.TryAdd((id, channelId), 0))
 					return Results.NotFound();
 				return Results.Json(new { deleted = true });
 			}
@@ -108,6 +111,11 @@ internal static class AdminAppChannelRoutes
 				}
 				if (channel.Id != target || channel.GuildId != id || channel.Type != ChannelType.Application || !CanSee(channel, member))
 					return Results.NotFound();
+				var trackerId = discord.CurrentUser?.Id ?? guild.CurrentMember?.Id;
+				if (TrackerAppChannelProtection.IsProtected(channel, trackerId))
+					return Error(403, TrackerAppChannelProtection.Message);
+				if (trackerId is null or 0)
+					return Error(503, "Tracker identity is temporarily unavailable.");
 				await channel.DeleteAsync($"Deleted from Tracker Admin by {session.UserId}", token);
 				try
 				{
@@ -143,10 +151,10 @@ internal static class AdminAppChannelRoutes
 		=> (channel.Flags & ChannelFlags.Obfuscated) == 0
 			&& (channel.PermissionsFor(member) & (View | Permissions.Administrator)) != 0;
 
-	private static Channel Describe(DiscordGuild guild, DiscordChannel channel, Dictionary<ulong, string> categories, IReadOnlySet<string> registered)
+	private static Channel Describe(DiscordGuild guild, DiscordChannel channel, Dictionary<ulong, string> categories, IReadOnlySet<string> registered, ulong? trackerId)
 	{
 		var application = channel.ApplicationId is { } app ? Format(app) : null;
-		var tracker = guild.CurrentMember?.Id;
+		var tracker = trackerId ?? guild.CurrentMember?.Id;
 		var explicitUsers = channel.PermissionOverwrites
 			.Where(overwrite => overwrite.Type == OverwriteType.Member && (overwrite.Allowed & View) != 0
 				&& overwrite.Id != channel.ApplicationId && overwrite.Id != tracker)
@@ -158,7 +166,7 @@ internal static class AdminAppChannelRoutes
 			overwrite.Type == OverwriteType.Role && overwrite.Id == guild.Id && (overwrite.Denied & View) != 0);
 		return new(Format(channel.Id), channel.Name, channel.ParentId is { } parent ? categories.GetValueOrDefault(parent) : null,
 			application, application is null ? null : ToPerson(guild, application, isBot: true), application is not null && registered.Contains(application),
-			explicitUsers, roleGrants, everyoneDenied);
+			explicitUsers, roleGrants, everyoneDenied, Protected: TrackerAppChannelProtection.IsProtected(channel, tracker));
 	}
 
 	private static Person ToPerson(DiscordGuild guild, string id, bool isBot = false)
@@ -184,7 +192,8 @@ internal static class AdminAppChannelRoutes
 		return ([
 			new("900000000000000211", "cat-playground", "App Channels", catBot.Id, catBot, true, [guest], true, true, Preview: true),
 			new("900000000000000212", "unregistered-bot", "App Channels", otherBot.Id, otherBot, false, [], false, false, Preview: true),
-			new("900000000000000213", "missing-app-id", null, null, null, false, [], false, true, Preview: true)
+			new(Format(TrackerAppChannelProtection.CapTrackingChannelId), "missing-app-id", null, null, null, false, [], false, true, Preview: true,
+				Protected: TrackerAppChannelProtection.IsProtected(TrackerAppChannelProtection.CapTrackingChannelId, null, null))
 		], [catBot, sleepyBot]);
 	}
 

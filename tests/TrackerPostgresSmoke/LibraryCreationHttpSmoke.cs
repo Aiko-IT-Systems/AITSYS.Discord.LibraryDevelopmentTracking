@@ -456,6 +456,36 @@ internal static class LibraryCreationHttpSmoke
 		using var viewOnlyChannel = await SendAsync(HttpMethod.Post, new { targetCategoryId = empty.GetProperty("id").GetString(),
 			categoryRevision = empty.GetProperty("revision").GetString(), name = "view-only-app", appIds = new[] { "900000000000000101" } });
 		viewOnlyChannel.EnsureSuccessStatusCode();
+		// In a separate preview session, own a sample tracker channel and a category containing one.
+		const string protectionUser = "987654321098765403";
+		var trackerId = GuildRoleSettings.Format(TrackerAppChannelProtection.PreviewTrackerId);
+		using var protectedStandalone = await SendAsync(HttpMethod.Post, new { name = "protected-tracker", @private = true,
+			appIds = new[] { trackerId } }, protectionUser);
+		protectedStandalone.EnsureSuccessStatusCode();
+		using var protectedCategory = await SendAsync(HttpMethod.Post, new { name = "Protected Category", category = true, @private = true,
+			appIds = new[] { trackerId, "900000000000000101" } }, protectionUser);
+		protectedCategory.EnsureSuccessStatusCode();
+		using var protectedList = await SendAsync(HttpMethod.Get, user: protectionUser);
+		var protectedRows = (await protectedList.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		var protectionTargets = protectedRows.Where(row => row.GetProperty("protected").GetBoolean()).ToArray();
+		if (protectedRows.Length != 4 || protectionTargets.Length != 3 || protectionTargets.Count(row => row.GetProperty("isCategory").GetBoolean()) != 1
+			|| protectionTargets.Any(row => row.GetProperty("editable").GetBoolean() || row.GetProperty("deletable").GetBoolean()
+				|| row.GetProperty("canAddChannel").GetBoolean()))
+			throw new InvalidOperationException("Protected tracker channels and their parent category stay visible without mutation capabilities.");
+		foreach (var target in protectionTargets)
+		{
+			var protectedId = target.GetProperty("id").GetString();
+			using var blockedEdit = await SendAsync(HttpMethod.Post, new { channelId = protectedId, @private = false }, protectionUser);
+			using var blockedDelete = await SendAsync(HttpMethod.Post, new { channelId = protectedId, delete = true }, protectionUser);
+			if (blockedEdit.StatusCode != HttpStatusCode.Forbidden || blockedDelete.StatusCode != HttpStatusCode.Forbidden)
+				throw new InvalidOperationException("Tracker channel protections must block direct edits/deletes and category cascades before revisions are checked.");
+		}
+		using var unchanged = await SendAsync(HttpMethod.Get, user: protectionUser);
+		var unchangedRows = (await unchanged.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		if (unchangedRows.Length != 4 || unchangedRows.Any(row => !row.GetProperty("isPrivate").GetBoolean()))
+			throw new InvalidOperationException("A rejected category cascade must leave all channels and permissions untouched.");
+		Console.WriteLine("Passed: Testing protects tracker channels and categories containing protected children.");
+
 		// Simulate configured placements being deleted in Discord while their IDs remain in the database.
 		const string removedAnchor = "987654321098765490";
 		const string removedDefault = "987654321098765491";
@@ -565,6 +595,15 @@ internal static class LibraryCreationHttpSmoke
 			|| channels.Count(channel => !channel.GetProperty("registered").GetBoolean()) != 2
 			|| before.GetProperty("botsWithoutVisibleChannels").GetArrayLength() != 1)
 			throw new InvalidOperationException("The app channel inventory must distinguish direct grants, unmatched channels and bots without visible channels.");
+
+		var protectedId = GuildRoleSettings.Format(TrackerAppChannelProtection.CapTrackingChannelId);
+		var protectedChannel = channels.Single(channel => channel.GetProperty("id").GetString() == protectedId);
+		using var protectedDelete = await client.DeleteAsync(path + "/" + protectedId, token);
+		if (!protectedChannel.GetProperty("protected").GetBoolean() || protectedChannel.GetProperty("applicationId").ValueKind != JsonValueKind.Null
+			|| protectedDelete.StatusCode != HttpStatusCode.Forbidden
+			|| !TrackerAppChannelProtection.IsProtected(TrackerAppChannelProtection.AppAlphaTrackingChannelId, null, null)
+			|| !TrackerAppChannelProtection.IsProtected(1, 2, 2) || TrackerAppChannelProtection.IsProtected(1, 2, 3))
+			throw new InvalidOperationException("Admin deletion must protect both known tracker channels without metadata as well as channels associated with the current tracker app.");
 
 		using var outside = await client.GetAsync(root + "999999999999999999/app-channels", token);
 		using var unknown = await client.DeleteAsync(path + "/900000000000000299", token);

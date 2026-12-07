@@ -25,7 +25,44 @@ internal static class TestingAppChannelSmoke
 		Expect(privatePlan.Single(entry => entry.Target == bot).Allowed == Permissions.SendMessages, "Existing app permissions are preserved.");
 		var publicPlan = TestingAppChannelRoutes.BuildOverwrites(guild, false, [guest], [botOverwrite]);
 		Expect(publicPlan.Length is 1 && publicPlan[0].Target == bot, "Public access removes only the managed privacy overwrites.");
+		VerifyCustomOverwrites(guild, bot);
 		Console.WriteLine("Passed: Testing app channel permission plans.");
+	}
+
+	private static void VerifyCustomOverwrites(ulong guild, ulong bot)
+	{
+		const ulong role = 4;
+		const ulong oldGuest = 5;
+		const ulong newGuest = 6;
+		const ulong customMember = 7;
+		const ulong deniedMember = 8;
+		const Permissions view = Permissions.AccessChannels;
+		var botOverwrite = new DiscordOverwriteBuilder(bot).Allow(Permissions.ManageMessages);
+		var everyone = new DiscordOverwriteBuilder(guild, OverwriteType.Role).Deny(view | Permissions.SendMessages);
+		var customRole = new DiscordOverwriteBuilder(role, OverwriteType.Role).Allow(view).Deny(Permissions.EmbedLinks);
+		var custom = new DiscordOverwriteBuilder(customMember).Allow(view | Permissions.EmbedLinks);
+		var denied = new DiscordOverwriteBuilder(deniedMember).Deny(view);
+		var old = new DiscordOverwriteBuilder(oldGuest).Allow(view | Permissions.ReadMessageHistory);
+		DiscordOverwriteBuilder[] current = [botOverwrite, everyone, customRole, custom, denied, old];
+		bool Structural(ulong id) => id == bot;
+		var updated = TestingChannelAccessOverwrites.PlanEdit(guild, true, true, [newGuest], current, Structural)!;
+		foreach (var untouched in current.Where(overwrite => overwrite.Target != oldGuest))
+		{
+			var preserved = updated.Single(overwrite => overwrite.Target == untouched.Target);
+			Expect(preserved.Type == untouched.Type && preserved.Allowed == untouched.Allowed && preserved.Denied == untouched.Denied,
+				"An allowlist edit preserves role, app, and custom member overrides.");
+		}
+		Expect(!updated.Any(overwrite => overwrite.Target == oldGuest) && updated.Any(overwrite => overwrite.Target == newGuest && overwrite.Allowed == (view | Permissions.ReadMessageHistory)),
+			"Only ordinary guest grants are replaced.");
+		Expect(TestingChannelAccessOverwrites.PlanEdit(guild, true, false, [], current, Structural) is null,
+			"A visibility toggle cannot ignore retained role or custom member View Channel rules.");
+		Expect(TestingChannelAccessOverwrites.PlanEdit(guild, true, true, [deniedMember], current, Structural) is null,
+			"Adding a guest cannot override a custom member deny.");
+		Expect(TestingChannelAccessOverwrites.PlanEdit(guild, true, true, [customMember], current, Structural) is null,
+			"A custom grant cannot be mistaken for a removable ordinary guest grant.");
+		var opened = TestingChannelAccessOverwrites.PlanEdit(guild, true, false, [], [everyone, old, botOverwrite], Structural)!;
+		Expect(opened.Single(overwrite => overwrite.Target == guild).Denied == Permissions.SendMessages && !opened.Any(overwrite => overwrite.Target == oldGuest),
+			"When no advanced rules affect visibility, going public removes only the everyone View Channel deny and simple guest grants.");
 	}
 
 	internal static async Task VerifySyncStorageAsync(TrackerDbContext db, CancellationToken token)
