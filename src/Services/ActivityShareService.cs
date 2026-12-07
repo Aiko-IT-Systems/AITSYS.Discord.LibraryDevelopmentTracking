@@ -123,7 +123,3 @@ internal sealed class ActivityShareService(
 		return TimeSpan.Zero;
 	}
 }
-
-internal sealed record ActivityShareImageResponse(string MediaUrl);
-
-internal sealed record ActivityMediaViewerResponse(string Url);

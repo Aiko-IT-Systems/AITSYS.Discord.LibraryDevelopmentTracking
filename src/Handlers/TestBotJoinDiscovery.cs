@@ -9,17 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
-public sealed class TestBotJoinEvidence
-{
-	public required string GuildId { get; set; }
-	public required string BotId { get; set; }
-	public required string InstallerId { get; set; }
-	public DateTimeOffset JoinedAt { get; set; }
-}
-
 internal static class TestBotJoinDiscovery
 {
-
 	internal static void ConfigureTestBotJoinEvidence(this ModelBuilder modelBuilder)
 	{
 		var joins = modelBuilder.Entity<TestBotJoinEvidence>();
