@@ -154,6 +154,43 @@ internal static class RegistryMemberCacheSmoke
 		Console.WriteLine("Passed: label-free registration, stale restore rejection, and audited restore with metadata intact.");
 	}
 
+	internal static async Task VerifyTestingGuestSearchAsync()
+	{
+		const ulong human = 123456789012345680;
+		const ulong requester = 123456789012345681;
+		const ulong bot = 123456789012345682;
+		var guest = MakeMember(human, "alice", "Bee", false);
+		var members = new[] { guest, MakeMember(requester, "alice2", "Bee requester", false), MakeMember(bot, "alice3", "Bee bot", true) }
+			.ToDictionary(member => member.Id);
+		var restReads = 0;
+		Task<DiscordMember?> Fetch(ulong id)
+		{
+			restReads++;
+			return Task.FromResult(members.GetValueOrDefault(id));
+		}
+		Task<IReadOnlyList<DiscordMember>> Search()
+		{
+			restReads++;
+			return Task.FromResult<IReadOnlyList<DiscordMember>>([.. members.Values]);
+		}
+		foreach (var query in new[] { "A", "be", human.ToString() })
+			if (!(await TestingAppChannelRoutes.FindGuestMembersAsync(members, () => true, requester, query, Fetch, Search)).SequenceEqual([guest]))
+				throw new InvalidOperationException("Warm guest search must match username, nickname or exact ID, excluding bots and the requester.");
+		if ((await TestingAppChannelRoutes.FindGuestMembersAsync(members, () => true, requester, "missing", Fetch, Search)).Length is not 0
+			|| restReads is not 0)
+			throw new InvalidOperationException("A warm cache miss must not make a REST request.");
+		foreach (var query in new[] { "b", human.ToString() })
+			if (!(await TestingAppChannelRoutes.FindGuestMembersAsync(members, () => false, requester, query, Fetch, Search)).SequenceEqual([guest]))
+				throw new InvalidOperationException("Cold guest search must use REST while filtering the same ineligible members.");
+		var firstCheck = true;
+		bool DisconnectDuringSearch() { var pending = firstCheck; firstCheck = false; return pending; }
+		_ = await TestingAppChannelRoutes.FindGuestMembersAsync(members, DisconnectDuringSearch, requester, "b", Fetch, Search);
+		if (restReads is not 3)
+			throw new InvalidOperationException("The picker must fall back exactly once if the cache is cold or disconnects during search.");
+
+		Console.WriteLine("Passed: Testing guest search uses warm guild members and falls back only when needed.");
+	}
+
 	private static DiscordGuild MakeGuild(ulong id, bool unavailable, params DiscordMember[] members)
 	{
 		var guild = (DiscordGuild)Activator.CreateInstance(typeof(DiscordGuild), nonPublic: true)!;

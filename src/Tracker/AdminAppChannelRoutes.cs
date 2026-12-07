@@ -32,7 +32,7 @@ internal static class AdminAppChannelRoutes
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var previewDeletes = new ConcurrentDictionary<(ulong Guild, string Channel), byte>();
-		routes.MapGet("/{guildId}/app-channels", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
+		routes.MapGet("/{guildId}/app-channels", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
@@ -54,7 +54,7 @@ internal static class AdminAppChannelRoutes
 			{
 				if (await guild.TryGetMemberAsync(session.UserId, fetch: true, cancellationToken: token) is not { IsBot: false } member)
 					return Results.StatusCode(403);
-				var all = await guild.GetChannelsAsync(token);
+				var all = await health.ReadGuildChannelsAsync(guild, token);
 				var registered = (await db.Set<TestBotRegistryEntry>().AsNoTracking()
 					.Where(row => row.GuildId == guildId && row.RetiredAt == null).Select(row => row.BotId).ToArrayAsync(token))
 					.ToHashSet(StringComparer.Ordinal);

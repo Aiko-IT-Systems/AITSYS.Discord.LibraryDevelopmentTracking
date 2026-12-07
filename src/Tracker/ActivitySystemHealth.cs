@@ -2,10 +2,12 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 
 using DisCatSharp;
+using DisCatSharp.Entities;
 using DisCatSharp.Enums.Core;
 
 using Microsoft.EntityFrameworkCore;
@@ -27,10 +29,12 @@ internal sealed class ActivitySystemHealth
 	private readonly IServiceScopeFactory _scopes;
 	private readonly ILogger<ActivitySystemHealth> _logger;
 	private readonly DiscordClient _client;
+	private readonly ConcurrentDictionary<ulong, DiscordGuild> _warmedMemberGuilds = new();
 	private readonly bool _designPreview;
 	private readonly Func<IConnectionMultiplexer?> _redisConnection;
 	private HealthSnapshot? _snapshot;
 	private long _heartbeatTicks;
+	private int _gatewayCaughtUp;
 
 	internal ActivitySystemHealth(IServiceScopeFactory scopes, ILogger<ActivitySystemHealth> logger, DiscordClient client, bool designPreview, Func<IConnectionMultiplexer?> redisConnection)
 	{
@@ -47,11 +51,51 @@ internal sealed class ActivitySystemHealth
 			Interlocked.Exchange(ref this._heartbeatTicks, DateTimeOffset.UtcNow.UtcTicks);
 			return Task.CompletedTask;
 		};
+		client.GuildDownloadCompleted += (_, _) =>
+		{
+			Volatile.Write(ref this._gatewayCaughtUp, 1);
+			return Task.CompletedTask;
+		};
+		client.Resumed += (_, _) =>
+		{
+			Volatile.Write(ref this._gatewayCaughtUp, 1);
+			return Task.CompletedTask;
+		};
 		client.SocketClosed += (_, _) =>
 		{
+			Volatile.Write(ref this._gatewayCaughtUp, 0);
 			Interlocked.Exchange(ref this._heartbeatTicks, 0);
 			return Task.CompletedTask;
 		};
+	}
+
+	internal bool HasLiveGuildCache(DiscordGuild guild)
+	{
+		var heartbeatTicks = Interlocked.Read(ref this._heartbeatTicks);
+		return heartbeatTicks is not 0 && DateTimeOffset.UtcNow.UtcTicks - heartbeatTicks <= s_staleHeartbeat.Ticks
+			&& Volatile.Read(ref this._gatewayCaughtUp) is 1 && !guild.IsUnavailable
+			&& ReferenceEquals(this._client.Guilds.GetValueOrDefault(guild.Id), guild);
+	}
+
+	internal void ResetMemberCacheReadiness()
+		=> this._warmedMemberGuilds.Clear();
+
+	internal void MarkMemberCacheWarm(DiscordGuild guild)
+	{
+		if (ReferenceEquals(this._client.Guilds.GetValueOrDefault(guild.Id), guild))
+			this._warmedMemberGuilds[guild.Id] = guild;
+	}
+
+	internal bool HasLiveGuildMemberCache(DiscordGuild guild)
+		=> this.HasLiveGuildCache(guild) && ReferenceEquals(this._warmedMemberGuilds.GetValueOrDefault(guild.Id), guild)
+			&& guild.MemberCount is { } count && guild.Members.Count == count;
+
+	internal Task<IReadOnlyList<DiscordChannel>> ReadGuildChannelsAsync(DiscordGuild guild, CancellationToken token)
+	{
+		if (this.HasLiveGuildCache(guild) && guild.Channels.Values.ToArray() is { Length: > 0 } channels
+			&& this.HasLiveGuildCache(guild))
+			return Task.FromResult<IReadOnlyList<DiscordChannel>>(channels);
+		return guild.GetChannelsAsync(token);
 	}
 
 	internal async Task<HealthSnapshot> SampleAsync(CancellationToken cancellationToken)

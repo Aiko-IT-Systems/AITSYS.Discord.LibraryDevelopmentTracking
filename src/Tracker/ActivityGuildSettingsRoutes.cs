@@ -47,7 +47,7 @@ internal static class ActivityGuildSettingsRoutes
 				}));
 		});
 
-		routes.MapGet("/{guildId}/settings", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
+		routes.MapGet("/{guildId}/settings", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
@@ -58,7 +58,7 @@ internal static class ActivityGuildSettingsRoutes
 			var row = await GuildRoleSettings.FindAsync(db, id, token);
 			if (row is null)
 				return Results.NotFound();
-			var roles = await GetRolesAsync(row, id, designPreview && auth.IsDesignModeActive, discord, token);
+			var roles = await GetRolesAsync(row, id, designPreview && auth.IsDesignModeActive, discord, token, health);
 			if (roles is null)
 				return Error(503, "Discord roles for this server are unavailable. Try again before changing its settings.");
 			var libraries = await db.Libraries.AsNoTracking().OrderBy(library => library.Name)
@@ -68,7 +68,7 @@ internal static class ActivityGuildSettingsRoutes
 				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.LibraryDevelopersCanViewUnpublished,
 				row.BotDeveloperRoleId, row.BotDevelopersCanViewUnpublished, row.UserRoleId,
 				row.LibraryRoleMappingsEnabled, row.AllowAppChannelCreation, row.AllowAppChannelCategories,
-				row.AppChannelCategoryId, row.AppChannelBeforeCategoryId, categories = await GetCategoriesAsync(id, designPreview, discord, token), libraryMappings = row.ReadMappings(), roles, libraries
+				row.AppChannelCategoryId, row.AppChannelBeforeCategoryId, categories = await GetCategoriesAsync(id, designPreview, discord, token, health), libraryMappings = row.ReadMappings(), roles, libraries
 			});
 		});
 
@@ -205,7 +205,7 @@ internal static class ActivityGuildSettingsRoutes
 		=> !role.IsManaged && (role.Permissions & (Permissions.Administrator | Permissions.ManageGuild | Permissions.ManageRoles
 			| Permissions.ManageChannels | Permissions.ManageWebhooks | Permissions.KickMembers | Permissions.BanMembers | Permissions.ManageMessages)) == 0;
 
-	private static async Task<RoleChoice[]?> GetRolesAsync(GuildRoleSettings row, ulong id, bool localPreview, DiscordClient discord, CancellationToken token)
+	private static async Task<RoleChoice[]?> GetRolesAsync(GuildRoleSettings row, ulong id, bool localPreview, DiscordClient discord, CancellationToken token, ActivitySystemHealth? health = null)
 	{
 		if (localPreview)
 		{
@@ -221,7 +221,8 @@ internal static class ActivityGuildSettingsRoutes
 
 		try
 		{
-			var guild = await discord.GetGuildAsync(id, fetch: true, cancellationToken: token);
+			var guild = discord.Guilds.GetValueOrDefault(id) is { } cached && health?.HasLiveGuildCache(cached) is true
+				? cached : await discord.GetGuildAsync(id, fetch: true, cancellationToken: token);
 			if (guild.IsUnavailable)
 				return null;
 			return [.. guild.Roles.Values.Where(role => role.Id != id).OrderByDescending(role => role.Position)
@@ -233,7 +234,7 @@ internal static class ActivityGuildSettingsRoutes
 		}
 	}
 
-	private static async Task<CategoryChoice[]> GetCategoriesAsync(ulong id, bool designPreview, DiscordClient discord, CancellationToken token)
+	private static async Task<CategoryChoice[]> GetCategoriesAsync(ulong id, bool designPreview, DiscordClient discord, CancellationToken token, ActivitySystemHealth? health = null)
 	{
 		if (designPreview)
 			return [new(GuildRoleSettings.Format(id ^ (1UL << 55)), "App Channels"), new(GuildRoleSettings.Format(id ^ (1UL << 54)), "Internal")];
@@ -241,7 +242,7 @@ internal static class ActivityGuildSettingsRoutes
 			return [];
 		try
 		{
-			return [.. (await guild.GetChannelsAsync(token)).Where(channel => channel.Type == ChannelType.Category)
+			return [.. (await (health?.ReadGuildChannelsAsync(guild, token) ?? guild.GetChannelsAsync(token))).Where(channel => channel.Type == ChannelType.Category)
 				.OrderBy(channel => channel.Position).ThenBy(channel => channel.Id)
 				.Select(channel => new CategoryChoice(GuildRoleSettings.Format(channel.Id), channel.Name))];
 		}

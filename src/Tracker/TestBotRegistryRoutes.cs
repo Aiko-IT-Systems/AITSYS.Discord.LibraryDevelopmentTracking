@@ -25,7 +25,7 @@ internal static class TestBotRegistryRoutes
 	private sealed record RegistryAppChannel(string Id, string Name, bool Preview = false);
 	private sealed record RegistryIntegrationRemoval(string? GuildId, string? BotId, string? IntegrationId);
 
-	private static async Task<Dictionary<string, RegistryAppChannel[]>?> ReadRegistryAppChannelsAsync(DiscordGuild guild, ulong userId, string[] botIds,
+	private static async Task<Dictionary<string, RegistryAppChannel[]>?> ReadRegistryAppChannelsAsync(DiscordGuild guild, ulong userId, string[] botIds, ActivitySystemHealth health,
 		CancellationToken token)
 	{
 		try
@@ -33,7 +33,7 @@ internal static class TestBotRegistryRoutes
 			if (await guild.TryGetMemberAsync(userId, fetch: true, cancellationToken: token) is not { IsBot: false } member)
 				return null;
 			var visible = new HashSet<string>(botIds, StringComparer.Ordinal);
-			return (await guild.GetChannelsAsync(token))
+			return (await health.ReadGuildChannelsAsync(guild, token))
 				.Where(channel => channel.GuildId == guild.Id && channel.Type == ChannelType.Application && channel.ApplicationId is { } id
 					&& visible.Contains(GuildRoleSettings.Format(id))
 					&& (channel.PermissionsFor(member) & (Permissions.AccessChannels | Permissions.Administrator)) != 0)
@@ -103,7 +103,7 @@ internal static class TestBotRegistryRoutes
 		var guildIds = GetRegistryGuilds(config);
 
 		app.MapGet(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			TestBotRegistryService registry, IMemoryCache cache, GuildAppIntegrations integrations, string? guildId, CancellationToken token) =>
+			TestBotRegistryService registry, IMemoryCache cache, GuildAppIntegrations integrations, ActivitySystemHealth health, string? guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -185,7 +185,7 @@ internal static class TestBotRegistryRoutes
 					appChannels = new(StringComparer.Ordinal);
 				else if (context.Items[typeof(ActivitySession)] is ActivitySession session
 					&& discord.Guilds.TryGetValue(selectedGuildId, out var channelGuild) && !channelGuild.IsUnavailable)
-					appChannels = await ReadRegistryAppChannelsAsync(channelGuild, session.UserId, registeredIds, token);
+					appChannels = await ReadRegistryAppChannelsAsync(channelGuild, session.UserId, registeredIds, health, token);
 			}
 			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints, integrationInstallers, integrationRemovalTargets, appChannels,
 				importAvailable = !designPreview && guildId is not null });

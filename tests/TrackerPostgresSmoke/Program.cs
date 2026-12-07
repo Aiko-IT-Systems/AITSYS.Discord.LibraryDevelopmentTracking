@@ -44,6 +44,7 @@ using var integrationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(
 await GuildAppIntegrationsSmoke.VerifyAsync(integrationTimeout.Token);
 TestBotRetirementSmoke.VerifyPresence();
 TestingAppChannelSmoke.VerifyPermissions();
+await RegistryMemberCacheSmoke.VerifyTestingGuestSearchAsync();
 if (args is ["--guild-integrations"])
 	return;
 

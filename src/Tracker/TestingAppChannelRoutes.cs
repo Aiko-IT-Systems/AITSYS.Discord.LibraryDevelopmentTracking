@@ -55,7 +55,7 @@ internal static partial class TestingAppChannelRoutes
 	{
 		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
 		var routes = app.MapGroup(ApiV1.Activity + "/testing/app-channels/{guildId}");
-		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
+		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			if (designPreview)
@@ -65,7 +65,7 @@ internal static partial class TestingAppChannelRoutes
 				return Error(403, "App channels are not available in this server.");
 			try
 			{
-				var channels = await access.Guild.GetChannelsAsync(token);
+				var channels = await health.ReadGuildChannelsAsync(access.Guild, token);
 				var managed = await ReadManagedAsync(db, guildId, token);
 				// Discord is the source of truth. This also discovers pre-existing channels that have no tracker row.
 				var rows = channels.Where(channel => CanList(access, channel)).Select(channel => Describe(access, channel, channels, managed)).ToList();
@@ -84,7 +84,7 @@ internal static partial class TestingAppChannelRoutes
 			}
 		});
 
-		routes.MapGet("/members", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, string? q, CancellationToken token) =>
+		routes.MapGet("/members", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, string? q, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			var query = q?.Trim().TrimStart('@') ?? "";
@@ -103,10 +103,11 @@ internal static partial class TestingAppChannelRoutes
 				return Results.NotFound();
 			try
 			{
-				IReadOnlyList<DiscordMember> matches = query.Length >= 17 && TryId(query, out var memberId)
-					? await access.Guild.TryGetMemberAsync(memberId, fetch: true, cancellationToken: token) is { } member ? [member] : []
-					: await access.Guild.SearchMembersAsync(query, 20, token);
-				return Results.Json(matches.Where(member => !member.IsBot && member.Id != access.Member.Id).Select(ToGuest));
+				var guild = access.Guild;
+				var matches = await FindGuestMembersAsync(guild.Members, () => health.HasLiveGuildMemberCache(guild), access.Member.Id, query,
+					id => guild.TryGetMemberAsync(id, fetch: true, cancellationToken: token),
+					() => guild.SearchMembersAsync(query, MaxGuests, token));
+				return Results.Json(matches.Select(ToGuest));
 			}
 			catch (Exception ex) when (IsDiscordError(ex))
 			{
@@ -649,6 +650,29 @@ internal static partial class TestingAppChannelRoutes
 			GuestMembers = [.. guests.Select(id => access.Guild.Members.GetValueOrDefault(ulong.Parse(id, CultureInfo.InvariantCulture)))
 				.OfType<DiscordMember>().Where(member => !member.IsBot).Select(ToGuest)]
 		};
+	}
+
+	internal static async Task<DiscordMember[]> FindGuestMembersAsync(IReadOnlyDictionary<ulong, DiscordMember> members,
+		Func<bool> cacheIsReady, ulong requesterId, string query, Func<ulong, Task<DiscordMember?>> fetchMember,
+		Func<Task<IReadOnlyList<DiscordMember>>> searchMembers)
+	{
+		bool Eligible(DiscordMember member) => !member.IsBot && member.Id != requesterId;
+		var exactId = TryId(query, out var memberId) && query.Length >= 17;
+		if (cacheIsReady())
+		{
+			DiscordMember[] matches = exactId
+				? members.GetValueOrDefault(memberId) is { } member && Eligible(member) ? [member] : []
+				: [.. members.Where(pair => Eligible(pair.Value))
+					.Select(pair => pair.Value)
+					.Where(member => member.Username.StartsWith(query, StringComparison.OrdinalIgnoreCase)
+						|| member.DisplayName.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+					.OrderBy(member => member.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(member => member.Id).Take(MaxGuests)];
+			if (cacheIsReady())
+				return matches;
+		}
+		if (exactId)
+			return await fetchMember(memberId) is { } member && Eligible(member) ? [member] : [];
+		return [.. (await searchMembers()).Where(Eligible).Take(MaxGuests)];
 	}
 
 	private static GuestChoice ToGuest(DiscordMember member)

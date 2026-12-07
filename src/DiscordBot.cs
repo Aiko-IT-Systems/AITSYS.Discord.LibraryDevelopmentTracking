@@ -125,23 +125,19 @@ public sealed partial class DiscordBot
 		}
 		this.DiscordClient.Ready += async (client, args) =>
 		{
-			try
-			{
-				_ = await client.Guilds[Configuration.DiscordConfig.DiscordGuild].GetAllMembersAsync();
-			}
-			catch (Exception ex)
-			{
-				this.DiscordClient.Logger.LogWarning(ex, "Failed to fetch members for guild {GuildId}.", Configuration.DiscordConfig.DiscordGuild);
-			}
-			foreach (var guild in Configuration.DiscordConfig.DiscordGuilds)
+			var health = this.WebApplication.Services.GetRequiredService<ActivitySystemHealth>();
+			health.ResetMemberCacheReadiness();
+			foreach (var guildId in Configuration.DiscordConfig.DiscordGuilds.Prepend(Configuration.DiscordConfig.DiscordGuild).Distinct())
 			{
 				try
 				{
-					_ = await client.Guilds[guild].GetAllMembersAsync();
+					var guild = client.Guilds[guildId];
+					_ = await guild.GetAllMembersAsync(Shutdown.Token);
+					health.MarkMemberCacheWarm(guild);
 				}
-				catch (Exception ex)
+				catch (Exception ex) when (!Shutdown.IsCancellationRequested)
 				{
-					this.DiscordClient.Logger.LogWarning(ex, "Failed to fetch members for guild {GuildId}.", guild);
+					client.Logger.LogWarning(ex, "Failed to fetch members for guild {GuildId}.", guildId);
 				}
 			}
 		};
