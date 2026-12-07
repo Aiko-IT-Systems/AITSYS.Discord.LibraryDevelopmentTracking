@@ -64,7 +64,7 @@ export function ActivityNavigation({
 						<Combobox options={trackerOptions} value={selectedId ?? ""}
 							placeholder={loadingTrackers ? "Loading trackers…" : "Select a tracker"}
 							aria-label="Search and select a tracker" className="topbar-tracker-select"
-							disabled={!trackers.length} onChange={(value: string) => void selectTracker(value)} />
+							disabled={!trackers.length} onChange={(value) => { if (typeof value === "string") void selectTracker(value); }} />
 						<ActionTooltipButton aria-label="Refresh tracker list" tooltip="Refresh tracker list"
 							size="md" icon={RefreshIcon} variant="secondary" loading={refreshing}
 							onClick={() => void loadTrackers(true, undefined, false)} />

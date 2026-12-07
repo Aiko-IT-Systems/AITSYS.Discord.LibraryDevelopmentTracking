@@ -9,7 +9,7 @@ export function ViewerAvatar({
 	editing = false,
 }: {
 	viewer: Pick<ViewerIdentity, "id" | "username" | "displayName" | "avatarHash">;
-	onError: (cause: unknown, title?: string) => void;
+	onError: (cause: unknown, title: string) => void;
 	className?: string;
 	editing?: boolean;
 }) {
@@ -25,7 +25,7 @@ export function ViewerAvatar({
 			onClick={(event) => {
 				const bounds = event.currentTarget.getBoundingClientRect();
 				void openActivityUserPopout(
-					viewer.id!,
+					viewer.id,
 					Math.round(bounds.left + bounds.width / 2),
 					Math.round(bounds.bottom),
 				).catch((cause) =>

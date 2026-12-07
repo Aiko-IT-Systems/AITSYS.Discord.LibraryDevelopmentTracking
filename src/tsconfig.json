@@ -9,7 +9,7 @@
 			"DOM",
 			"ES2022"
 		],
-		"strict": false,
+		"strict": true,
 		"noEmit": true,
 		"skipLibCheck": true
 	},

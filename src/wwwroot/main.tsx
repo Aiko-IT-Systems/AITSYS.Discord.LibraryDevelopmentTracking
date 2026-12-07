@@ -281,7 +281,7 @@ function App() {
 									onSuccess={(message) => { clearError(); featureAdmin.setAdminStatus(message); }}
 									refresh={refreshTesting} />
 							) : <TrackerDashboard canManageTrackers={canViewAdmin || canUseTesting} loadingDetails={loadingDetails} hasTrackers={trackers.length > 0}
-								currentTracker={currentTracker} viewer={viewer} shareBusy={shareBusy} shareCurrentActivity={shareCurrentActivity}
+								currentTracker={currentTracker} viewer={session.user} shareBusy={shareBusy} shareCurrentActivity={shareCurrentActivity}
 								shareChartBusy={shareChartBusy} openShareChartDialog={openShareChartDialog} languageChart={languageChart}
 								canEditLibrary={canEditLibrary} libraryEditor={libraryEditor} demoEditors={demoEditors}
 								openLibraryAudit={openLibraryAudit} showError={showError} />
