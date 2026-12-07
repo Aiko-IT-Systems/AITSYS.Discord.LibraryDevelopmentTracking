@@ -33,19 +33,12 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 			.Select(group =>
 			{
 				var libraries = group.Where(HasLibraryStatus).ToList();
-				var statusCounts = CountStatuses(libraries);
-				var languageBreakdown = libraries.GroupBy(row => row.Language!, StringComparer.OrdinalIgnoreCase)
-					.OrderBy(language => language.Key, StringComparer.OrdinalIgnoreCase)
-					.Select(language =>
-					{
-						var counts = CountStatuses(language);
-						return new PublicLanguageCountDto(language.Key, s_statusNames.ToDictionary(status => status, status => counts.GetValueOrDefault(status)));
-					})
-					.ToList();
+				var breakdown = TrackerStatusBreakdown.Count(libraries.Select(row => (row.Language!, row.Status!)));
 				var summary = new PublicFeatureSummaryDto(group.Key.FeatureKey, group.Key.Title, PublicDescriptionText.FromMarkdown(group.Key.Description),
 					group.Key.Category, group.Key.DiscordReleaseDate, libraries.Count);
 				var stats = new PublicFeatureStatsDto(group.Key.FeatureKey,
-					[.. s_statusNames.Select(status => new PublicStatusCountDto(status, statusCounts.GetValueOrDefault(status)))], languageBreakdown);
+					[.. s_statusNames.Select(status => new PublicStatusCountDto(status, breakdown.Total(status)))],
+					[.. breakdown.Languages(s_statusNames).Select(language => new PublicLanguageCountDto(language.Language, language.Counts))]);
 				return (Summary: summary, Stats: stats);
 			})
 			.OrderByDescending(item => item.Summary.DiscordReleaseDate.HasValue)
@@ -145,17 +138,6 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 		{
 			gate.Release();
 		}
-	}
-
-	private static Dictionary<string, int> CountStatuses(IEnumerable<PublicFeatureRow> libraries)
-	{
-		var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-		foreach (var library in libraries)
-		{
-			var status = library.Status!;
-			counts[status] = counts.GetValueOrDefault(status) + 1;
-		}
-		return counts;
 	}
 
 	private static bool HasLibraryStatus(PublicFeatureRow row)

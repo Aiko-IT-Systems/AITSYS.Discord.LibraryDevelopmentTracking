@@ -12,6 +12,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 public sealed partial class TrackerService
 {
+	private static readonly string[] s_statusLabels = [.. Enum.GetValues<ImplementationStatus>().Select(GetStatusLabel)];
 	private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromMinutes(2);
 	private static readonly JsonSerializerOptions s_cacheOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, bool includeDisabled = false, CancellationToken cancellationToken = default)
@@ -87,9 +88,9 @@ public sealed partial class TrackerService
 	{
 		var cacheKey = GetFeatureDetailsCacheKey(key, includeUnpublished);
 		var featureId = Guid.TryParse(key, out var parsedFeatureId) ? parsedFeatureId : Guid.Empty;
-		if (!await this._db.Features.AsNoTracking().AnyAsync(
-			item => item.IsActive && (includeUnpublished || item.IsPublic) && (item.Key == key || item.Id == featureId),
-			cancellationToken))
+		var query = this._db.Features.AsNoTracking()
+			.Where(item => item.IsActive && (includeUnpublished || item.IsPublic) && (item.Key == key || item.Id == featureId));
+		if (!await query.AnyAsync(cancellationToken))
 			return null;
 
 		// Do not return an active cached detail after disablement or deletion.
@@ -97,51 +98,22 @@ public sealed partial class TrackerService
 		var cached = await this._cache.ReadAsync<FeatureDetailsDto>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (cached is not null)
 			return cached;
-		var feature = await this._db.Features.AsNoTracking()
-			.AsSplitQuery()
+		var feature = await query.AsSplitQuery()
 			.Include(item => item.References)
 			.Include(item => item.Media)
 			.Include(item => item.Implementations).ThenInclude(item => item.Library)
 			.Include(item => item.Implementations).ThenInclude(item => item.PullRequest)
 			.Include(item => item.Implementations).ThenInclude(item => item.Releases)
-			.FirstOrDefaultAsync(item => item.IsActive && (includeUnpublished || item.IsPublic) && (item.Key == key || item.Id == featureId), cancellationToken);
+			.FirstOrDefaultAsync(cancellationToken);
 		if (feature is null)
 			return null;
 
 		var roleMappings = await GuildRoleSettings.ReadLibraryRolesAsync(this._db, this._config.DiscordConfig, cancellationToken);
-		var libraries = feature.Implementations
-			.OrderBy(implementation => implementation.Library.Name)
-			.Select(implementation => new ImplementationDto(
-				implementation.Id,
-				implementation.Library.Key,
-				implementation.Library.Name,
-				implementation.Library.Language,
-				implementation.Library.RepositoryUrl,
-				GetStatusLabel(implementation.Status),
-				implementation.Notes,
-				implementation.ManualTracking,
-				implementation.Releases.OrderByDescending(release => release.ReleasedAt).Select(release => release.Version).FirstOrDefault(),
-				implementation.PullRequest?.Url ?? implementation.ReferenceUrl,
-				TryParseGitHubCommitUrl(implementation.ReferenceUrl, out var commitUrl) ? commitUrl : null,
-				[.. implementation.Releases.OrderByDescending(release => release.ReleasedAt).Select(release => new ReleaseDto(release.Version, release.ReleaseUrl, release.ReleasedAt))],
-				implementation.PullRequest is { } pullRequest
-					? new PullRequestDto(pullRequest.Url, pullRequest.Title, pullRequest.State, pullRequest.IsDraft, pullRequest.MergedAt)
-					: null,
-				implementation.Version,
-				implementation.Library.Version,
-				implementation.Library.IsActive,
-				ulong.TryParse(implementation.Library.DiscordRoleId, out var roleId)
-					? (roleMappings.TryGetValue(roleId, out var target) && !Guid.TryParse(target, out _) ? target : null) : null))
-			.ToList();
-
-		var statusCounts = Enum.GetValues<ImplementationStatus>()
-			.Select(status => new StatusCountDto(GetStatusLabel(status), libraries.Count(library => library.Status == GetStatusLabel(status))))
-			.ToList();
-		var languageCounts = libraries.GroupBy(library => library.Language, StringComparer.OrdinalIgnoreCase)
-			.OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
-			.Select(group => new LanguageCountDto(group.Key, Enum.GetValues<ImplementationStatus>()
-				.ToDictionary(GetStatusLabel, status => group.Count(library => library.Status == GetStatusLabel(status)))))
-			.ToList();
+		var libraries = feature.Implementations.OrderBy(implementation => implementation.Library.Name)
+			.Select(implementation => ToImplementationDto(implementation, roleMappings)).ToList();
+		var breakdown = TrackerStatusBreakdown.Count(libraries.Select(library => (library.Language, library.Status)));
+		var statusCounts = s_statusLabels.Select(status => new StatusCountDto(status, breakdown.Total(status))).ToList();
+		var languageCounts = breakdown.Languages(s_statusLabels).Select(language => new LanguageCountDto(language.Language, language.Counts)).ToList();
 
 		var details = new FeatureDetailsDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DocumentationUrl, feature.UpdatedAt, feature.IsPublic ? BuildPublicPageUrl(this._config.DiscordConfig.PublicHost, feature.Key) : null, statusCounts, languageCounts, libraries,
 			[.. feature.References.OrderBy(reference => reference.SortOrder).Select(reference => new FeatureReferenceDto(reference.Kind.ToString(), reference.Url))],
@@ -195,6 +167,33 @@ public sealed partial class TrackerService
 			&& implementation.Feature.IsActive
 			&& implementation.Library.IsActive
 			&& (includeUnpublished || implementation.Feature.IsPublic), cancellationToken);
+	}
+
+	private static ImplementationDto ToImplementationDto(FeatureImplementation implementation, IReadOnlyDictionary<ulong, string> roleMappings)
+	{
+		var releases = implementation.Releases.OrderByDescending(release => release.ReleasedAt)
+			.Select(release => new ReleaseDto(release.Version, release.ReleaseUrl, release.ReleasedAt)).ToArray();
+		return new ImplementationDto(
+			implementation.Id,
+			implementation.Library.Key,
+			implementation.Library.Name,
+			implementation.Library.Language,
+			implementation.Library.RepositoryUrl,
+			GetStatusLabel(implementation.Status),
+			implementation.Notes,
+			implementation.ManualTracking,
+			releases.FirstOrDefault()?.Version,
+			implementation.PullRequest?.Url ?? implementation.ReferenceUrl,
+			TryParseGitHubCommitUrl(implementation.ReferenceUrl, out var commitUrl) ? commitUrl : null,
+			releases,
+			implementation.PullRequest is { } pullRequest
+				? new PullRequestDto(pullRequest.Url, pullRequest.Title, pullRequest.State, pullRequest.IsDraft, pullRequest.MergedAt)
+				: null,
+			implementation.Version,
+			implementation.Library.Version,
+			implementation.Library.IsActive,
+			ulong.TryParse(implementation.Library.DiscordRoleId, out var roleId)
+				? (roleMappings.TryGetValue(roleId, out var target) && !Guid.TryParse(target, out _) ? target : null) : null);
 	}
 
 	private static string GetStatusLabel(ImplementationStatus status)
