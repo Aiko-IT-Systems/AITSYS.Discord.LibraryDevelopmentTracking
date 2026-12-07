@@ -20,10 +20,11 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class ActivityGuildSettingsRoutes
 {
+	private sealed record CategoryChoice(string Id, string Name);
 	private sealed record RoleChoice(string Id, string Name, bool AssignableToBots);
 	private sealed record LibraryChoice(Guid Id, string Name, bool IsActive, string? DiscordRoleId, string? Language);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
-		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled);
+		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled, bool? AllowAppChannelCreation, bool? AllowAppChannelCategories, string? AppChannelCategoryId, string? AppChannelBeforeCategoryId);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
@@ -65,8 +66,35 @@ internal static class ActivityGuildSettingsRoutes
 			{
 				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.LibraryDevelopersCanViewUnpublished,
 				row.BotDeveloperRoleId, row.BotDevelopersCanViewUnpublished, row.UserRoleId,
-				row.LibraryRoleMappingsEnabled, libraryMappings = row.ReadMappings(), roles, libraries
+				row.LibraryRoleMappingsEnabled, row.AllowAppChannelCreation, row.AllowAppChannelCategories,
+				row.AppChannelCategoryId, row.AppChannelBeforeCategoryId, categories = await GetCategoriesAsync(id, designPreview, discord, token), libraryMappings = row.ReadMappings(), roles, libraries
 			});
+		});
+
+		routes.MapPost("/{guildId}/app-channels/sync", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
+		{
+			if (!await authorize(context, auth))
+				return Results.StatusCode(403);
+			if (!TryGuild(guildId, guildIds, out var id))
+				return Results.NotFound();
+			if (designPreview)
+				return Results.Json(new { matched = 2, unmatched = 1 });
+			if (!discord.Guilds.TryGetValue(id, out var guild) || guild.IsUnavailable)
+				return Error(503, "Discord channels are temporarily unavailable.");
+			try
+			{
+				var apps = (await db.Set<TestBotRegistryEntry>().AsNoTracking()
+					.Where(row => row.GuildId == guildId && row.RetiredAt == null).Select(row => row.BotId).ToArrayAsync(token))
+					.ToHashSet(StringComparer.Ordinal);
+				var channels = (await TestingChannelSync.RefreshAsync(db, guild, token)).Where(channel => channel.Type == ChannelType.Application).ToArray();
+				var matched = channels.Count(channel => channel.ApplicationId is { } app && apps.Contains(GuildRoleSettings.Format(app)));
+				// Testing resolves against the same live source, so no old permission snapshot is written back.
+				return Results.Json(new { matched, unmatched = channels.Length - matched });
+			}
+			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
+			{
+				return Error(503, "Discord channels are temporarily unavailable.");
+			}
 		});
 
 		routes.MapPut("/{guildId}/settings", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, UpdateRequest input, CancellationToken token) =>
@@ -130,6 +158,31 @@ internal static class ActivityGuildSettingsRoutes
 			row.BotDeveloperRoleId = input.BotDeveloperRoleId;
 			row.UserRoleId = input.UserRoleId;
 			row.LibraryRolesJson = JsonSerializer.Serialize(mappings);
+			var allowCreation = input.AllowAppChannelCreation ?? row.AllowAppChannelCreation;
+			var allowCategories = allowCreation && (input.AllowAppChannelCategories ?? row.AllowAppChannelCategories);
+			if (input.AllowAppChannelCreation.HasValue || input.AllowAppChannelCategories.HasValue)
+			{
+				var defaultCategory = input.AllowAppChannelCreation.HasValue ? input.AppChannelCategoryId : row.AppChannelCategoryId;
+				var beforeCategory = input.AllowAppChannelCreation.HasValue ? input.AppChannelBeforeCategoryId : row.AppChannelBeforeCategoryId;
+				static bool ValidId(string? value) => value is null || ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var categoryId)
+					&& categoryId is not 0 && value == GuildRoleSettings.Format(categoryId);
+				if (!ValidId(defaultCategory) || !ValidId(beforeCategory))
+					return Error(400, "Choose valid category IDs.");
+
+				// Only active placement rules need to resolve in Discord.
+				if (allowCreation)
+				{
+					var categories = await GetCategoriesAsync(id, designPreview, discord, token);
+					if (!categories.Any(category => category.Id == defaultCategory))
+						return Error(400, "Choose an existing default category in this server.");
+					if (allowCategories && !categories.Any(category => category.Id == beforeCategory))
+						return Error(400, "Choose an existing category to place new categories before.");
+				}
+				row.AppChannelCategoryId = defaultCategory;
+				row.AppChannelBeforeCategoryId = beforeCategory;
+			}
+			row.AllowAppChannelCreation = allowCreation;
+			row.AllowAppChannelCategories = allowCategories;
 			await db.SaveChangesAsync(token);
 			return Results.Json(new { row.Revision });
 		});
@@ -176,6 +229,24 @@ internal static class ActivityGuildSettingsRoutes
 		catch (Exception ex) when (ex is NotFoundException or UnauthorizedException)
 		{
 			return null;
+		}
+	}
+
+	private static async Task<CategoryChoice[]> GetCategoriesAsync(ulong id, bool designPreview, DiscordClient discord, CancellationToken token)
+	{
+		if (designPreview)
+			return [new(GuildRoleSettings.Format(id ^ (1UL << 55)), "App Channels"), new(GuildRoleSettings.Format(id ^ (1UL << 54)), "Internal")];
+		if (!discord.Guilds.TryGetValue(id, out var guild) || guild.IsUnavailable)
+			return [];
+		try
+		{
+			return [.. (await guild.GetChannelsAsync(token)).Where(channel => channel.Type == ChannelType.Category)
+				.OrderBy(channel => channel.Position).ThenBy(channel => channel.Id)
+				.Select(channel => new CategoryChoice(GuildRoleSettings.Format(channel.Id), channel.Name))];
+		}
+		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
+		{
+			return [];
 		}
 	}
 

@@ -96,6 +96,7 @@ internal static class LibraryCreationHttpSmoke
 
 		ActivityGuildSettingsRoutes.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
 		ActivityTestBotSelfService.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
+		TestingAppChannelRoutes.Map(app, discord, config.DiscordConfig, true);
 		await using (var seedScope = app.Services.CreateAsyncScope())
 			await GuildRoleSettings.SeedLegacyAsync(seedScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), config.DiscordConfig, cancellationToken);
 
@@ -103,6 +104,8 @@ internal static class LibraryCreationHttpSmoke
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 		await VerifyServerSettingsAsync(client, cancellationToken);
 		await VerifyReadOnlyAdminRoutesAsync(client, cancellationToken);
+		await using (var appChannelScope = app.Services.CreateAsyncScope())
+			await VerifyAppChannelsAsync(client, appChannelScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), cancellationToken);
 		await using (var botScope = app.Services.CreateAsyncScope())
 			await VerifyAdditionalBotServerAsync(client, botScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), cancellationToken);
 		await VerifyUnpublishedVisibilityAsync(app.Services.GetRequiredService<ActivityAuthService>());
@@ -350,6 +353,150 @@ internal static class LibraryCreationHttpSmoke
 			throw new InvalidOperationException("Admin access should remain independent of developer grants.");
 		Console.WriteLine("Passed: the Activity launch allowlist and legacy developer type no longer grant unpublished access; admin access remains.");
 	}
+
+	private static async Task VerifyAppChannelsAsync(HttpClient client, TrackerDbContext db, CancellationToken token)
+	{
+		const string server = "123456789012345679";
+		const string settings = "/api/v1/admin/servers/" + server + "/settings";
+		const string endpoint = "/api/v1/activity/testing/app-channels/" + server;
+		var snapshot = await client.GetFromJsonAsync<JsonElement>(settings, token);
+		var placement = snapshot.GetProperty("categories").EnumerateArray().Select(category => category.GetProperty("id").GetString()).ToArray();
+		var revision = snapshot.GetProperty("revision").GetUInt32();
+		using var bad = await client.PutAsJsonAsync(settings, new { expectedRevision = revision,
+			allowAppChannelCreation = true, appChannelCategoryId = "1" }, token);
+		if (bad.StatusCode != HttpStatusCode.BadRequest)
+			throw new InvalidOperationException("App channel placement must be confined to its server.");
+		using var set = await client.PutAsJsonAsync(settings, new { expectedRevision = revision,
+			userRoleId = snapshot.GetProperty("userRoleId").GetString(),
+			allowAppChannelCreation = true, allowAppChannelCategories = true,
+			appChannelCategoryId = placement[0], appChannelBeforeCategoryId = placement[1] }, token);
+		set.EnsureSuccessStatusCode();
+		using var unauthenticated = await client.GetAsync(endpoint, token);
+		if (unauthenticated.StatusCode != HttpStatusCode.NotFound)
+			throw new InvalidOperationException("The design fixture must still require a session.");
+
+		async Task<HttpResponseMessage> SendAsync(HttpMethod method, object? body = null, string user = "987654321098765400")
+		{
+			using var request = new HttpRequestMessage(method, endpoint);
+			request.Headers.Add("X-Smoke-User", user);
+			if (body is not null)
+				request.Content = JsonContent.Create(body);
+			return await client.SendAsync(request, token);
+		}
+
+		using var created = await SendAsync(HttpMethod.Post, new { name = "Fixture Apps", category = true, @private = true,
+			appIds = new[] { "900000000000000101", "900000000000000102" }, guestIds = new[] { "987654321098765401" } });
+		created.EnsureSuccessStatusCode();
+		using var found = await SendAsync(HttpMethod.Get);
+		found.EnsureSuccessStatusCode();
+		var channels = (await found.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		var category = channels.Single(channel => channel.GetProperty("isCategory").GetBoolean());
+		var categoryId = category.GetProperty("id").GetString();
+		if (channels.Length is not 3 || channels.Any(channel => !channel.GetProperty("isPrivate").GetBoolean())
+			|| channels.Count(channel => channel.GetProperty("parentId").GetString() == categoryId) is not 2)
+			throw new InvalidOperationException("The preview category must contain two private channels.");
+		using var other = await SendAsync(HttpMethod.Get, user: "987654321098765402");
+		if ((await other.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").GetArrayLength() is not 0)
+			throw new InvalidOperationException("One preview user must not see another user's sample channels.");
+		var add = new { targetCategoryId = categoryId, categoryRevision = category.GetProperty("revision").GetString(),
+			name = "more-testing", appIds = new[] { "900000000000000102" } };
+		using var rejectedAdd = await SendAsync(HttpMethod.Post, add, "987654321098765402");
+		if (rejectedAdd.StatusCode != HttpStatusCode.NotFound)
+			throw new InvalidOperationException("Another preview user cannot add an app channel to the category.");
+		using var added = await SendAsync(HttpMethod.Post, add);
+		added.EnsureSuccessStatusCode();
+		using var staleAdd = await SendAsync(HttpMethod.Post, add);
+		if (staleAdd.StatusCode != HttpStatusCode.Conflict)
+			throw new InvalidOperationException("A stale category add must be rejected.");
+		using var withExtra = await SendAsync(HttpMethod.Get);
+		var expanded = (await withExtra.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		var extra = expanded.Single(channel => channel.GetProperty("name").GetString() == "more-testing");
+		if (extra.GetProperty("parentId").GetString() != categoryId || !extra.GetProperty("isPrivate").GetBoolean()
+			|| extra.GetProperty("guestIds").EnumerateArray().Single().GetString() != "987654321098765401")
+			throw new InvalidOperationException("A new channel must inherit the category's privacy and allowlist.");
+		category = expanded.Single(channel => channel.GetProperty("isCategory").GetBoolean());
+		var edit = new { channelId = categoryId, revision = category.GetProperty("revision").GetString(), @private = false };
+		using var updated = await SendAsync(HttpMethod.Post, edit);
+		updated.EnsureSuccessStatusCode();
+		using var stale = await SendAsync(HttpMethod.Post, edit);
+		if (stale.StatusCode != HttpStatusCode.Conflict)
+			throw new InvalidOperationException("A stale app channel access edit must be rejected.");
+		using var synced = await client.PostAsync("/api/v1/admin/servers/" + server + "/app-channels/sync", null, token);
+		synced.EnsureSuccessStatusCode();
+		using var staleDelete = await SendAsync(HttpMethod.Post, new { delete = true, channelId = categoryId, revision = category.GetProperty("revision").GetString() });
+		if (staleDelete.StatusCode != HttpStatusCode.Conflict)
+			throw new InvalidOperationException("Stale category deletion must be rejected.");
+		using var current = await SendAsync(HttpMethod.Get);
+		var currentItems = (await current.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		var currentCategory = currentItems.Single(channel => channel.GetProperty("isCategory").GetBoolean());
+		var editDelete = new { delete = true, channelId = categoryId, revision = currentCategory.GetProperty("revision").GetString() };
+		using var rejectedDelete = await SendAsync(HttpMethod.Post, editDelete, "987654321098765402");
+		if (rejectedDelete.StatusCode != HttpStatusCode.NotFound)
+			throw new InvalidOperationException("A different preview user cannot delete another user's category.");
+		using var deleted = await SendAsync(HttpMethod.Post, editDelete);
+		deleted.EnsureSuccessStatusCode();
+		if ((await deleted.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("deleted").GetInt32() is not 4)
+			throw new InvalidOperationException("A confirmed category delete must include its three app channels.");
+		using var afterDelete = await SendAsync(HttpMethod.Get);
+		if ((await afterDelete.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").GetArrayLength() is not 0)
+			throw new InvalidOperationException("Deleted app channels must not remain in the preview.");
+		using var emptyCategory = await SendAsync(HttpMethod.Post, new { name = "Empty Apps", category = true, @private = true });
+		emptyCategory.EnsureSuccessStatusCode();
+		using var foundEmpty = await SendAsync(HttpMethod.Get);
+		var empty = (await foundEmpty.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().Single();
+		if (!empty.GetProperty("isCategory").GetBoolean() || !empty.GetProperty("canAddChannel").GetBoolean() || !empty.GetProperty("editable").GetBoolean())
+			throw new InvalidOperationException("An empty category has its own add and access actions.");
+		using var lookup = new HttpRequestMessage(HttpMethod.Get, endpoint + "/members?q=mi");
+		lookup.Headers.Add("X-Smoke-User", "987654321098765400");
+		using var matching = await client.SendAsync(lookup, token);
+		matching.EnsureSuccessStatusCode();
+		if ((await matching.Content.ReadFromJsonAsync<JsonElement>(token)).GetArrayLength() is not 2)
+			throw new InvalidOperationException("Member autocomplete has bounded server-member matches.");
+		using var viewOnlyChannel = await SendAsync(HttpMethod.Post, new { targetCategoryId = empty.GetProperty("id").GetString(),
+			categoryRevision = empty.GetProperty("revision").GetString(), name = "view-only-app", appIds = new[] { "900000000000000101" } });
+		viewOnlyChannel.EnsureSuccessStatusCode();
+		// Simulate configured placements being deleted in Discord while their IDs remain in the database.
+		const string removedAnchor = "987654321098765490";
+		const string removedDefault = "987654321098765491";
+		var savedSettings = await db.Set<GuildRoleSettings>().SingleAsync(row => row.GuildId == server, token);
+		savedSettings.AppChannelBeforeCategoryId = removedAnchor;
+		await db.SaveChangesAsync(token);
+		using var disableCategories = await client.PutAsJsonAsync(settings, new { expectedRevision = savedSettings.Revision,
+			userRoleId = savedSettings.UserRoleId, allowAppChannelCreation = true, allowAppChannelCategories = false,
+			appChannelCategoryId = placement[0], appChannelBeforeCategoryId = removedAnchor }, token);
+		disableCategories.EnsureSuccessStatusCode();
+		await db.Entry(savedSettings).ReloadAsync(token);
+		if (!savedSettings.AllowAppChannelCreation || savedSettings.AllowAppChannelCategories)
+			throw new InvalidOperationException("A missing anchor must not prevent turning categories off.");
+
+		savedSettings.AppChannelCategoryId = removedDefault;
+		await db.SaveChangesAsync(token);
+		using var disable = await client.PutAsJsonAsync(settings, new { expectedRevision = savedSettings.Revision,
+			userRoleId = savedSettings.UserRoleId, allowAppChannelCreation = false, allowAppChannelCategories = false,
+			appChannelCategoryId = removedDefault, appChannelBeforeCategoryId = removedAnchor }, token);
+		disable.EnsureSuccessStatusCode();
+		await db.Entry(savedSettings).ReloadAsync(token);
+		if (savedSettings.AllowAppChannelCreation || savedSettings.AllowAppChannelCategories
+			|| savedSettings.AppChannelCategoryId != removedDefault || savedSettings.AppChannelBeforeCategoryId != removedAnchor)
+			throw new InvalidOperationException("Disabling must not require valid placement or discard saved choices.");
+		using var reenable = await client.PutAsJsonAsync(settings, new { expectedRevision = savedSettings.Revision,
+			userRoleId = savedSettings.UserRoleId, allowAppChannelCreation = true, allowAppChannelCategories = false,
+			appChannelCategoryId = removedDefault, appChannelBeforeCategoryId = removedAnchor }, token);
+		if (reenable.StatusCode != HttpStatusCode.BadRequest)
+			throw new InvalidOperationException("Re-enabling app channel creation still requires a valid default category.");
+		using var viewOnly = await SendAsync(HttpMethod.Get);
+		var viewOnlySnapshot = await viewOnly.Content.ReadFromJsonAsync<JsonElement>(token);
+		var stillVisible = viewOnlySnapshot.GetProperty("channels").EnumerateArray().Single(channel => channel.GetProperty("name").GetString() == "view-only-app");
+		if (viewOnlySnapshot.GetProperty("managementEnabled").GetBoolean() || stillVisible.GetProperty("editable").GetBoolean()
+			|| stillVisible.GetProperty("deletable").GetBoolean())
+			throw new InvalidOperationException("Disabling creation keeps existing channels viewable but disables mutations.");
+		using var denyWrite = await SendAsync(HttpMethod.Post, new { delete = true, channelId = stillVisible.GetProperty("id").GetString(),
+			revision = stillVisible.GetProperty("revision").GetString() });
+		if (denyWrite.StatusCode != HttpStatusCode.Forbidden)
+			throw new InvalidOperationException("Read-only channel views must not authorize deletion.");
+		Console.WriteLine("Passed: app channel settings, empty category, member autocomplete, inherited access, deletion, mapping and read-only routes.");
+	}
+
 
 	private static async Task VerifyServerSettingsAsync(HttpClient client, CancellationToken token)
 	{

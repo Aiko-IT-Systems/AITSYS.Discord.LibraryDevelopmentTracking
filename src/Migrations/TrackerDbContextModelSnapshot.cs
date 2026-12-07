@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206081252_AddBotRemovalRequests";
+    public override string LastMigrationId => "20261207153856_ObserveDiscordTestingChannels";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -84,6 +84,24 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.GuildRoleSettings", b =>
             {
                 b.Property<string>("GuildId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<bool>("AllowAppChannelCategories")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
+                b.Property<bool>("AllowAppChannelCreation")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
+                b.Property<string>("AppChannelBeforeCategoryId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("AppChannelCategoryId")
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)");
 
@@ -215,6 +233,70 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ImplementationId", "OccurredAt");
 
                 b.ToTable("StatusEvents");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ManagedTestingChannel", b =>
+            {
+                b.Property<string>("GuildId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("ChannelId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("ApplicationId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("CreatorId")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.HasKey("GuildId", "ChannelId");
+
+                b.ToTable("ManagedTestingChannels");
+            });
+
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ObservedTestingChannel", b =>
+            {
+                b.Property<string>("GuildId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("ChannelId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("ApplicationId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("OverwritesJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("ParentId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Type")
+                    .HasColumnType("integer");
+
+                b.HasKey("GuildId", "ChannelId");
+
+                b.HasIndex("GuildId", "ApplicationId");
+
+                b.ToTable("ObservedTestingChannels");
             });
 
         modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinEvidence", b =>

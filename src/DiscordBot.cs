@@ -105,6 +105,14 @@ public sealed partial class DiscordBot
 			this.DiscordClient.GuildAvailable += (client, args) => TestBotRegistryRoutes.RecordCachedBotsAsync(args.Guild, TrackerScopeFactory,
 				config.DiscordConfig, client.Logger, Shutdown.Token);
 			var registryGuilds = TestBotRegistryRoutes.GetRegistryGuilds(config.DiscordConfig);
+			this.DiscordClient.GuildAvailable += (client, args) => TestingChannelSync.OnGuildAvailableAsync(TrackerScopeFactory,
+				registryGuilds, args.Guild, client.Logger, Shutdown.Token);
+			this.DiscordClient.ChannelCreated += (client, args) => TestingChannelSync.OnChannelAsync(client, TrackerScopeFactory,
+				registryGuilds, args.Guild, args.Channel, false, Shutdown.Token);
+			this.DiscordClient.ChannelUpdated += (client, args) => TestingChannelSync.OnChannelAsync(client, TrackerScopeFactory,
+				registryGuilds, args.Guild, args.ChannelAfter, false, Shutdown.Token);
+			this.DiscordClient.ChannelDeleted += (client, args) => TestingChannelSync.OnChannelAsync(client, TrackerScopeFactory,
+				registryGuilds, args.Guild, args.Channel, true, Shutdown.Token);
 			this.DiscordClient.GuildIntegrationDeleted += (client, args) => TestBotRetirement.OnRemovalAsync(client, TrackerScopeFactory,
 				registryGuilds, args.Guild.Id, args.ApplicationId, Shutdown.Token, args.IntegrationId);
 			this.DiscordClient.GuildMemberRemoved += (client, args) => args.Member.IsBot

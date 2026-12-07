@@ -25,6 +25,10 @@ internal sealed class GuildRoleSettings
 	public string? BotDeveloperRoleId { get; set; }
 	public bool BotDevelopersCanViewUnpublished { get; set; }
 	public string? UserRoleId { get; set; }
+	public bool AllowAppChannelCreation { get; set; }
+	public bool AllowAppChannelCategories { get; set; }
+	public string? AppChannelCategoryId { get; set; }
+	public string? AppChannelBeforeCategoryId { get; set; }
 	public string LibraryRolesJson { get; set; } = "{}";
 	public uint Revision { get; set; }
 
@@ -82,6 +86,10 @@ internal sealed class GuildRoleSettings
 		settings.Property(row => row.LibraryDeveloperRoleId).HasMaxLength(20);
 		settings.Property(row => row.BotDeveloperRoleId).HasMaxLength(20);
 		settings.Property(row => row.UserRoleId).HasMaxLength(20);
+		settings.Property(row => row.AllowAppChannelCreation).HasDefaultValue(false);
+		settings.Property(row => row.AllowAppChannelCategories).HasDefaultValue(false);
+		settings.Property(row => row.AppChannelCategoryId).HasMaxLength(20);
+		settings.Property(row => row.AppChannelBeforeCategoryId).HasMaxLength(20);
 		settings.Property(row => row.LibraryRolesJson).HasColumnType("jsonb");
 		settings.Property(row => row.Revision).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 	}

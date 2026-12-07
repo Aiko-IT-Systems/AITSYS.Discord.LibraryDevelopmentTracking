@@ -73,6 +73,7 @@ public sealed partial class DiscordBot
 		ActivityGuildSettingsRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
 		ActivityAdminCatalogRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
 		ActivityTestBotSelfService.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview, CanManageTrackersAsync, CanReadTrackerAdminAsync);
+		TestingAppChannelRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig, this._designPreview);
 
 		this.WebApplication.MapGet(ApiV1.Admin + "/system/github-sync", async (
 			HttpContext context,

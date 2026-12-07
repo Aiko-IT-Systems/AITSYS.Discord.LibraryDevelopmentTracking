@@ -8,6 +8,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
+using DisCatSharp.Enums;
 using DisCatSharp.Exceptions;
 
 using Microsoft.AspNetCore.Builder;
@@ -21,7 +22,30 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 internal static class TestBotRegistryRoutes
 {
+	private sealed record RegistryAppChannel(string Id, string Name, bool Preview = false);
 	private sealed record RegistryIntegrationRemoval(string? GuildId, string? BotId, string? IntegrationId);
+
+	private static async Task<Dictionary<string, RegistryAppChannel[]>?> ReadRegistryAppChannelsAsync(DiscordGuild guild, ulong userId, string[] botIds,
+		CancellationToken token)
+	{
+		try
+		{
+			if (await guild.TryGetMemberAsync(userId, fetch: true, cancellationToken: token) is not { IsBot: false } member)
+				return null;
+			var visible = new HashSet<string>(botIds, StringComparer.Ordinal);
+			return (await guild.GetChannelsAsync(token))
+				.Where(channel => channel.GuildId == guild.Id && channel.Type == ChannelType.Application && channel.ApplicationId is { } id
+					&& visible.Contains(GuildRoleSettings.Format(id))
+					&& (channel.PermissionsFor(member) & (Permissions.AccessChannels | Permissions.Administrator)) != 0)
+				.GroupBy(channel => GuildRoleSettings.Format(channel.ApplicationId!.Value), StringComparer.Ordinal)
+				.ToDictionary(group => group.Key, group => group.OrderBy(channel => channel.Name, StringComparer.OrdinalIgnoreCase)
+					.Select(channel => new RegistryAppChannel(GuildRoleSettings.Format(channel.Id), channel.Name)).ToArray(), StringComparer.Ordinal);
+		}
+		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
+		{
+			return null;
+		}
+	}
 
 	private static bool TryRegistryId(string? value, out ulong id)
 		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0
@@ -148,7 +172,22 @@ internal static class TestBotRegistryRoutes
 					&& integration.FindRemovalTarget(botId, self.Id) is ulong integrationId)
 					integrationRemovalTargets[bot.BotId] = TestBotJoinDiscovery.FormatId(integrationId);
 			}
-			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints, integrationInstallers, integrationRemovalTargets,
+			Dictionary<string, RegistryAppChannel[]>? appChannels = null;
+			if (guildId is not null)
+			{
+				if (designPreview)
+				{
+					appChannels = new(StringComparer.Ordinal);
+					if (bots.FirstOrDefault(bot => bot.RetiredAt is null) is { } sample)
+						appChannels[sample.BotId] = [new("900000000000000121", "preview-app-channel", true)];
+				}
+				else if (bots.Count is 0)
+					appChannels = new(StringComparer.Ordinal);
+				else if (context.Items[typeof(ActivitySession)] is ActivitySession session
+					&& discord.Guilds.TryGetValue(selectedGuildId, out var channelGuild) && !channelGuild.IsUnavailable)
+					appChannels = await ReadRegistryAppChannelsAsync(channelGuild, session.UserId, registeredIds, token);
+			}
+			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints, integrationInstallers, integrationRemovalTargets, appChannels,
 				importAvailable = !designPreview && guildId is not null });
 		});
 

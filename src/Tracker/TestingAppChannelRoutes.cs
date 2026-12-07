@@ -1,0 +1,600 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later. See <https://www.gnu.org/licenses/> for details.
+
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+
+using DisCatSharp;
+using DisCatSharp.Entities;
+using DisCatSharp.Enums;
+using DisCatSharp.Exceptions;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+
+internal static partial class TestingAppChannelRoutes
+{
+	private const Permissions View = Permissions.AccessChannels;
+	private const Permissions GuestPermissions = View | Permissions.ReadMessageHistory;
+	private const int MaxAppsPerCategory = 10;
+	private const int MaxGuests = 20;
+	private static readonly ConcurrentDictionary<(ulong User, string Guild), List<ChannelRow>> s_previewChannels = new();
+	private static long s_previewId = 900000000000001000L;
+	private const string AuditReason = "Tracker Testing self-service";
+
+	private sealed record BotChoice(string Id, string Name, string? AvatarHash = null);
+	private sealed record GuestChoice(string Id, string Username, string? DisplayName, string? AvatarHash, bool IsBot = false);
+	private static readonly GuestChoice[] s_previewGuests = [
+		new("900000000000000201", "mika", "Mika", null),
+		new("900000000000000202", "miso", "Miso", null),
+		new("900000000000000203", "nori", "Nori", null)
+	];
+	private sealed record ChannelRow(string Id, string Name, string? AppId, string? ParentId, bool IsPrivate, string[] GuestIds, bool Editable, bool IsCategory)
+	{
+		public string? Revision { get; init; }
+		public bool Deletable { get; init; }
+		public bool CanAddChannel { get; init; }
+		public GuestChoice[] GuestMembers { get; init; } = [];
+	}
+	private sealed record ChannelInput(string? Name, string[]? AppIds, bool Private, string[]? GuestIds, bool Category, string? ChannelId, string? Revision, bool Delete = false, string? TargetCategoryId = null, string? CategoryRevision = null);
+	private sealed record Access(DiscordGuild Guild, DiscordMember Member, GuildRoleSettings Settings, Dictionary<ulong, BotChoice> Apps, ulong TrackerId);
+	private sealed record ChannelSnapshot(BotChoice[] Apps, ChannelRow[] Channels, bool AllowCategories, bool CanCreate, bool ManagementEnabled = true);
+
+	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview)
+	{
+		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
+		var routes = app.MapGroup(ApiV1.Activity + "/testing/app-channels/{guildId}");
+		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (designPreview)
+				return auth.IsDesignModeActive ? await PreviewAsync(context, db, configured, guildId, null, token) : Results.NotFound();
+			var access = await AuthorizeAsync(context, db, discord, configured, guildId, token, requireManagement: false);
+			if (access is null)
+				return Error(403, "App channels are not available in this server.");
+			try
+			{
+				var channels = await access.Guild.GetChannelsAsync(token);
+				var managed = await ReadManagedAsync(db, guildId, token);
+				// Discord is the source of truth. This also discovers pre-existing channels that have no tracker row.
+				var rows = channels.Where(channel => CanList(access, channel)).Select(channel => Describe(access, channel, channels, managed)).ToList();
+				if (access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories)
+					rows.AddRange(channels.Where(channel => channel.Type == ChannelType.Category && (IsOwnedCategory(access, channel, channels) || CanDelete(access, channel, channels, managed)))
+						.Select(channel => Describe(access, channel, channels, managed)));
+				return Results.Json(new ChannelSnapshot([.. access.Apps.Values.OrderBy(bot => bot.Name, StringComparer.OrdinalIgnoreCase)],
+					[.. rows.OrderByDescending(row => row.IsCategory).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase)],
+					access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories,
+					access.Settings.AllowAppChannelCreation && FindCategory(channels, access.Settings.AppChannelCategoryId) is not null,
+					access.Settings.AllowAppChannelCreation));
+			}
+			catch (Exception ex) when (IsDiscordError(ex))
+			{
+				return Error(503, "Discord channels are temporarily unavailable.");
+			}
+		});
+
+		routes.MapGet("/members", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, string guildId, string? q, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			var query = q?.Trim().TrimStart('@') ?? "";
+			if (query.Length is < 2 or > 40 || query.Any(char.IsControl))
+				return Results.Json(Array.Empty<GuestChoice>());
+			if (designPreview)
+			{
+				if (!auth.IsDesignModeActive || context.Items[typeof(ActivitySession)] is not ActivitySession
+					|| !TryId(guildId, out var previewId) || !configured.Contains(previewId)
+					|| await GuildRoleSettings.FindAsync(db, previewId, token) is not { AllowAppChannelCreation: true })
+					return Results.NotFound();
+				return Results.Json(s_previewGuests.Where(person => person.Username.Contains(query, StringComparison.OrdinalIgnoreCase) || person.Id == query));
+			}
+			var access = await AuthorizeAsync(context, db, discord, configured, guildId, token);
+			if (access is null)
+				return Results.NotFound();
+			try
+			{
+				IReadOnlyList<DiscordMember> matches = query.Length >= 17 && TryId(query, out var memberId)
+					? await access.Guild.TryGetMemberAsync(memberId, fetch: true, cancellationToken: token) is { } member ? [member] : []
+					: await access.Guild.SearchMembersAsync(query, 20, token);
+				return Results.Json(matches.Where(member => !member.IsBot && member.Id != access.Member.Id).Select(ToGuest));
+			}
+			catch (Exception ex) when (IsDiscordError(ex))
+			{
+				return Error(503, "Discord member search is temporarily unavailable.");
+			}
+		});
+
+		routes.MapPost("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
+			ILogger<DiscordBot> logger, string guildId, ChannelInput input, CancellationToken token) =>
+		{
+			if (designPreview)
+				return auth.IsDesignModeActive ? await PreviewAsync(context, db, configured, guildId, input, token) : Results.NotFound();
+			if (!TryId(guildId, out var id) || !configured.Contains(id))
+				return Results.NotFound();
+			var gate = TestingChannelSync.Gate(id);
+			if (!await gate.WaitAsync(0, token))
+				return Error(409, "Another channel change is in progress. Try again in a moment.");
+			var created = new List<string>();
+			var updated = 0;
+			try
+			{
+				var access = await AuthorizeAsync(context, db, discord, configured, guildId, token);
+				if (access is null)
+					return Error(403, "App channel management is not available in this server.");
+				if (!TryIds(input.GuestIds ?? [], MaxGuests, out var guests))
+					return Error(400, $"Choose at most {MaxGuests} distinct server member IDs.");
+				if (!input.Private && guests.Length > 0)
+					return Error(400, "A public channel does not need a member allowlist.");
+				foreach (var guest in guests)
+					if (await access.Guild.TryGetMemberAsync(guest, fetch: true, cancellationToken: token) is not { IsBot: false })
+						return Error(400, "Every allowlisted ID must be a person in this server.");
+
+				var channels = await access.Guild.GetChannelsAsync(token);
+				var reason = $"{AuditReason} (requested by {access.Member.Id})";
+				var people = input.Private ? guests.Append(access.Member.Id).Distinct().ToArray() : [];
+				if (input.Delete && input.ChannelId is null)
+					return Error(400, "Choose a channel to delete.");
+				if (input.ChannelId is not null)
+				{
+					if (!TryId(input.ChannelId, out var channelId) || channels.FirstOrDefault(x => x.Id == channelId) is not { } target)
+						return Results.NotFound();
+					var managed = input.Delete || target.Type == ChannelType.Category ? await ReadManagedAsync(db, guildId, token) : null;
+					if (input.Delete ? !CanDelete(access, target, channels, managed!) : !CanEdit(access, target, channels, managed))
+						return Results.NotFound();
+					if (string.IsNullOrEmpty(input.Revision) || input.Revision != Revision(target, channels))
+						return Error(409, "The channel or its permissions changed. Refresh before continuing.");
+					if (input.Delete)
+						return await DeleteAsync(db, discord, access, target, channels, managed!, reason, token);
+					var children = target.Type == ChannelType.Category
+						? channels.Where(channel => channel.ParentId == target.Id).ToArray() : [];
+					// Tighten child permissions before their category, so a private update cannot leave a public child behind.
+					foreach (var channel in children.Append(target))
+					{
+						var overwrites = BuildOverwrites(id, input.Private, people, StructuralOverwrites(access, channel));
+						await VerifyUpdateAsync(discord, channel, overwrites, reason, token);
+						updated++;
+					}
+					return Results.Json(new { updated });
+				}
+
+				if (!TryIds(input.AppIds ?? [], input.Category ? MaxAppsPerCategory : 1, out var apps)
+					|| (!input.Category && apps.Length is 0) || !apps.All(access.Apps.ContainsKey))
+					return Error(403, "Only active bots you maintain in this server can get app channels.");
+				var name = input.Name?.Trim();
+				if (name is null || name.Length is < 2 or > 80 || (!input.Category && !ChannelName().IsMatch(name)) || name.Any(char.IsControl))
+					return Error(400, "Enter a valid name. App channel names use lowercase letters, digits and hyphens.");
+				if (input.Category && !access.Settings.AllowAppChannelCategories)
+					return Error(403, "Creating app categories is turned off in this server.");
+				DiscordChannel? existingCategory = null;
+				if (input.TargetCategoryId is not null)
+				{
+					if (input.Category || input.Private || guests.Length is not 0)
+						return Error(400, "A new channel in an existing category inherits its access.");
+					existingCategory = FindCategory(channels, input.TargetCategoryId);
+					var managed = await ReadManagedAsync(db, guildId, token);
+					if (existingCategory is null || !CanAdd(access, existingCategory, channels, managed))
+						return Results.NotFound();
+					if (input.CategoryRevision != Revision(existingCategory, channels))
+						return Error(409, "This category changed. Refresh before adding a channel.");
+				}
+				var anchor = existingCategory ?? FindCategory(channels, input.Category ? access.Settings.AppChannelBeforeCategoryId : access.Settings.AppChannelCategoryId);
+				if (anchor is null)
+					return Error(409, "An admin needs to choose a valid placement category in Server Settings.");
+				if (channels.Any(channel => string.Equals(channel.Name, name, StringComparison.OrdinalIgnoreCase)
+					&& (input.Category ? channel.Type == ChannelType.Category : channel.ParentId == anchor.Id)))
+					return Error(409, "That name is already in use at this location.");
+				foreach (var appId in apps)
+					if (await access.Guild.TryGetMemberAsync(appId, fetch: true, cancellationToken: token) is not { IsBot: true })
+						return Error(409, "Every selected bot must still be installed in this server.");
+
+				var parent = anchor;
+				if (input.Category)
+				{
+					parent = await access.Guild.CreateChannelCategoryAsync(name, BuildOverwrites(id, input.Private, people, []), reason, token);
+					created.Add(Format(parent.Id));
+					await RecordAsync(db, access, parent, token);
+					// Position is a guild-level channel ordering operation. Do not copy the Internal category's permissions.
+					await parent.ModifyAsync(edit =>
+					{
+						edit.Position = anchor.Position;
+						edit.AuditLogReason = reason;
+					}, cancellationToken: token);
+					var reordered = await access.Guild.GetChannelsAsync(token);
+					if (reordered.FirstOrDefault(channel => channel.Id == parent.Id) is not { } category
+						|| reordered.FirstOrDefault(channel => channel.Id == anchor.Id) is not { } before
+						|| (category.Position, category.Id).CompareTo((before.Position, before.Id)) >= 0)
+						return Partial(created, updated, "Discord did not place the category before the configured anchor. No app channels were added.");
+					parent = category;
+				}
+
+				foreach (var appId in apps)
+				{
+					var childName = input.Category ? BotChannelName(access.Apps[appId].Name, appId) : name;
+					var channel = await access.Guild.CreateApplicationChannelAsync(childName, appId, parent,
+						overwrites: existingCategory is null ? BuildOverwrites(id, input.Private, people, [])
+							: existingCategory.PermissionOverwrites.Select(overwrite => new DiscordOverwriteBuilder(overwrite)),
+						reason: reason, cancellationToken: token);
+					created.Add(Format(channel.Id));
+					var read = await discord.GetChannelAsync(channel.Id, fetch: true, cancellationToken: token);
+					var expectedPrivate = existingCategory is null ? input.Private : IsPrivate(existingCategory, id);
+					IEnumerable<string> expectedGuests = existingCategory is null ? people.Select(Format).Order(StringComparer.Ordinal) : GuestIds(access, existingCategory);
+					if (!HasSimpleOverwrites(access, read) || !GuestIds(access, read).SequenceEqual(expectedGuests)
+						|| read.Type != ChannelType.Application || read.ApplicationId != appId || read.GuildId != id || read.ParentId != parent.Id
+						|| IsPrivate(read, id) != expectedPrivate)
+						return Partial(created, updated, "Discord returned different channel details. Check the created channels before retrying.");
+					await RecordAsync(db, access, read, token);
+				}
+				return Results.Json(new { created });
+			}
+			catch (Exception ex) when (IsDiscordError(ex) || ex is DbUpdateException)
+			{
+				logger.LogWarning(ex, "A Testing channel operation did not finish in guild {GuildId}.", id);
+				return Partial(created, updated, "Discord could not finish the channel change. Refresh before retrying.");
+			}
+			finally
+			{
+				gate.Release();
+			}
+		});
+	}
+
+	private static async Task<IResult> DeleteAsync(TrackerDbContext db, DiscordClient discord, Access access, DiscordChannel target,
+		IReadOnlyList<DiscordChannel> channels, IReadOnlyDictionary<ulong, ManagedTestingChannel> managed, string reason, CancellationToken token)
+	{
+		var children = target.Type == ChannelType.Category
+			? channels.Where(channel => channel.ParentId == target.Id).ToArray() : [];
+		List<string> deleted = [];
+		try
+		{
+			foreach (var expected in children.Append(target))
+			{
+				var current = await discord.GetChannelAsync(expected.Id, fetch: true, cancellationToken: token);
+				if (!IsManaged(access, current, managed) || Revision(current, []) != Revision(expected, []))
+					return DeleteResult(deleted, "A channel changed during deletion. No further channels were removed.");
+				if (current.Type == ChannelType.Category && (await access.Guild.GetChannelsAsync(token)).Any(channel => channel.ParentId == current.Id))
+					return DeleteResult(deleted, "The category is no longer empty. The category was kept.");
+				await current.DeleteAsync(reason, token);
+				deleted.Add(Format(current.Id));
+			}
+			return Results.Json(new { deleted = deleted.Count });
+		}
+		catch (Exception ex) when (IsDiscordError(ex))
+		{
+			return DeleteResult(deleted, "Discord could not finish deleting. Refresh to see what remains.");
+		}
+		finally
+		{
+			if (deleted.Count > 0)
+			{
+				var guild = Format(access.Guild.Id);
+				await db.Set<ManagedTestingChannel>().Where(row => row.GuildId == guild && deleted.Contains(row.ChannelId)).ExecuteDeleteAsync(token);
+			}
+		}
+	}
+
+	private static IResult DeleteResult(List<string> deleted, string message)
+		=> Results.Json(new { message, deleted = deleted.Count }, statusCode: 409);
+
+	private static bool IsManaged(Access access, DiscordChannel channel, IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
+		=> channel.GuildId == access.Guild.Id && managed.TryGetValue(channel.Id, out var saved)
+			&& (channel.Type == ChannelType.Category ? saved.ApplicationId is null
+				: channel.Type == ChannelType.Application && channel.ApplicationId is { } app && saved.ApplicationId == Format(app));
+
+	private static bool CanAdd(Access access, DiscordChannel category, IReadOnlyList<DiscordChannel> channels,
+		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
+		=> category.Type == ChannelType.Category && CanDelete(access, category, channels, managed)
+			&& channels.Count(channel => channel.ParentId == category.Id) < MaxAppsPerCategory;
+
+	private static bool CanDelete(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
+		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
+	{
+		if (!IsManaged(access, channel, managed))
+			return false;
+		if (channel.Type == ChannelType.Application)
+			return CanList(access, channel) && HasSimpleOverwrites(access, channel)
+				&& (CanEdit(access, channel, channels) || channels.Any(parent => parent.Id == channel.ParentId && IsOwnedCategory(access, parent, channels)));
+		if (!access.Settings.AllowAppChannelCategories || !CanSee(access, channel) || !HasSimpleOverwrites(access, channel)
+			|| Format(channel.Id) == access.Settings.AppChannelCategoryId || Format(channel.Id) == access.Settings.AppChannelBeforeCategoryId)
+			return false;
+		var children = channels.Where(child => child.ParentId == channel.Id).ToArray();
+		return children.Length is 0
+			? managed[channel.Id].CreatorId == Format(access.Member.Id)
+			: IsOwnedCategory(access, channel, channels) && children.All(child => IsManaged(access, child, managed));
+	}
+
+	private static async Task<Dictionary<ulong, ManagedTestingChannel>> ReadManagedAsync(TrackerDbContext db, string guildId, CancellationToken token)
+		=> await db.Set<ManagedTestingChannel>().AsNoTracking().Where(row => row.GuildId == guildId)
+			.ToDictionaryAsync(row => ulong.Parse(row.ChannelId, CultureInfo.InvariantCulture), token);
+
+	private static async Task RecordAsync(TrackerDbContext db, Access access, DiscordChannel channel, CancellationToken token)
+	{
+		db.Add(new ManagedTestingChannel
+		{
+			GuildId = Format(access.Guild.Id), ChannelId = Format(channel.Id), CreatorId = Format(access.Member.Id),
+			ApplicationId = channel.ApplicationId is { } app ? Format(app) : null
+		});
+		await db.SaveChangesAsync(token);
+	}
+
+
+	private static async Task<IResult> PreviewAsync(HttpContext context, TrackerDbContext db, IReadOnlySet<ulong> configured,
+		string guildId, ChannelInput? input, CancellationToken token)
+	{
+		if (!TryId(guildId, out var id) || !configured.Contains(id)
+			|| context.Items[typeof(ActivitySession)] is not ActivitySession session
+			|| await GuildRoleSettings.FindAsync(db, id, token) is not { TestBotsEnabled: true } settings)
+			return Results.NotFound();
+		BotChoice[] apps = [new("900000000000000101", "Preview Bot"), new("900000000000000102", "Preview Helper")];
+		var rows = s_previewChannels.GetOrAdd((session.UserId, guildId), _ => []);
+		var canCreate = settings.AllowAppChannelCreation && settings.AppChannelCategoryId is not null;
+		lock (rows)
+		{
+			if (input is null)
+				return Results.Json(new ChannelSnapshot(apps, [.. rows.Select(row => row with
+				{
+					Editable = settings.AllowAppChannelCreation && row.Editable,
+					Deletable = settings.AllowAppChannelCreation && row.Deletable,
+					CanAddChannel = settings.AllowAppChannelCreation && row.IsCategory && settings.AllowAppChannelCategories && rows.Count(child => child.ParentId == row.Id) < MaxAppsPerCategory,
+					GuestMembers = [.. s_previewGuests.Where(guest => row.GuestIds.Contains(guest.Id))]
+				})], settings.AllowAppChannelCreation && settings.AllowAppChannelCategories, canCreate, settings.AllowAppChannelCreation));
+			if (!settings.AllowAppChannelCreation)
+				return Error(403, "App channel management is turned off in this server.");
+			if (!TryIds(input.GuestIds ?? [], MaxGuests, out var guests))
+				return Error(400, "Choose valid Discord user IDs.");
+			var guestIds = input.Private ? guests.Select(Format).ToArray() : [];
+			if (input.Delete && input.ChannelId is null)
+				return Error(400, "Choose a channel to delete.");
+			if (input.ChannelId is not null)
+			{
+				var current = rows.FindIndex(channel => channel.Id == input.ChannelId);
+				if (current < 0 || (input.Delete ? !rows[current].Deletable : !rows[current].Editable) || rows[current].IsCategory && !settings.AllowAppChannelCategories)
+					return Results.NotFound();
+				var row = rows[current];
+				if (row.Revision != input.Revision)
+					return Error(409, "The channel or its permissions changed. Refresh before continuing.");
+				if (input.Delete)
+				{
+					var deleted = rows.RemoveAll(channel => channel.Id == row.Id || row.IsCategory && channel.ParentId == row.Id);
+					var parentIndex = rows.FindIndex(channel => channel.Id == row.ParentId);
+					if (parentIndex >= 0)
+						rows[parentIndex] = rows[parentIndex] with { Revision = Guid.NewGuid().ToString("N") };
+					return Results.Json(new { deleted });
+				}
+				var updated = 0;
+				for (var i = 0; i < rows.Count; i++)
+				{
+					if (i != current && (!row.IsCategory || rows[i].ParentId != row.Id))
+						continue;
+					rows[i] = rows[i] with { IsPrivate = input.Private, GuestIds = guestIds, Revision = Guid.NewGuid().ToString("N") };
+					updated++;
+				}
+				return Results.Json(new { updated });
+			}
+
+			var name = input.Name?.Trim();
+			if (name is null || name.Length is < 2 or > 80 || (!input.Category && !ChannelName().IsMatch(name)))
+				return Error(400, "Enter a valid name.");
+			if (input.Category ? !settings.AllowAppChannelCategories || settings.AppChannelBeforeCategoryId is null : !canCreate && input.TargetCategoryId is null)
+				return Error(409, "Choose a placement category in Server Settings.");
+			if (!TryIds(input.AppIds ?? [], input.Category ? MaxAppsPerCategory : 1, out var selected) || !input.Category && selected.Length is 0
+				|| selected.Any(app => !apps.Any(bot => bot.Id == Format(app))))
+				return Error(400, "Choose a preview bot.");
+			var parent = settings.AppChannelCategoryId;
+			var existingCategoryIndex = -1;
+			if (input.TargetCategoryId is not null)
+			{
+				if (!settings.AllowAppChannelCategories || input.Category || input.Private || guests.Length is not 0)
+					return Error(400, "A new channel in an existing category inherits its access.");
+				existingCategoryIndex = rows.FindIndex(channel => channel.Id == input.TargetCategoryId && channel.CanAddChannel);
+				if (existingCategoryIndex < 0)
+					return Results.NotFound();
+				var category = rows[existingCategoryIndex];
+				if (input.CategoryRevision != category.Revision)
+					return Error(409, "This category changed. Refresh before adding a channel.");
+				parent = category.Id;
+				if (rows.Count(channel => channel.ParentId == parent) >= MaxAppsPerCategory)
+					return Error(409, "This app category is full.");
+				guestIds = category.GuestIds;
+			}
+			if (rows.Any(channel => string.Equals(channel.Name, name, StringComparison.OrdinalIgnoreCase)
+				&& (input.Category ? channel.IsCategory : channel.ParentId == parent)))
+				return Error(409, "That name is already in use at this location.");
+			var isPrivate = existingCategoryIndex >= 0 ? rows[existingCategoryIndex].IsPrivate : input.Private;
+			List<string> created = [];
+			void AddRow(string rowName, string? appId, bool category)
+			{
+				var rowId = Interlocked.Increment(ref s_previewId).ToString(CultureInfo.InvariantCulture);
+				rows.Add(new(rowId, rowName, appId, category ? null : parent, isPrivate, guestIds, category || !input.Category && existingCategoryIndex < 0, category)
+				{
+					Revision = Guid.NewGuid().ToString("N"), Deletable = true, CanAddChannel = category
+				});
+				created.Add(rowId);
+			}
+			if (input.Category)
+			{
+				AddRow(name, null, true);
+				parent = created[0];
+			}
+			foreach (var app in selected)
+				AddRow(input.Category ? BotChannelName(apps.Single(bot => bot.Id == Format(app)).Name, app) : name, Format(app), false);
+			if (existingCategoryIndex >= 0)
+				rows[existingCategoryIndex] = rows[existingCategoryIndex] with { Revision = Guid.NewGuid().ToString("N") };
+			return Results.Json(new { created });
+		}
+	}
+
+	private static async Task<Access?> AuthorizeAsync(HttpContext context, TrackerDbContext db, DiscordClient discord,
+		IReadOnlySet<ulong> configured, string guildId, CancellationToken token, bool requireManagement = true)
+	{
+		if (!TryId(guildId, out var id) || !configured.Contains(id)
+			|| context.Items[typeof(ActivitySession)] is not ActivitySession session || !session.GuildIds.Contains(id)
+			|| discord.CurrentUser is not { } tracker || !discord.Guilds.TryGetValue(id, out var guild) || guild.IsUnavailable)
+			return null;
+		var settings = await GuildRoleSettings.FindAsync(db, id, token);
+		if (settings is not { TestBotsEnabled: true } || requireManagement && !settings.AllowAppChannelCreation)
+			return null;
+		DiscordMember? member;
+		try
+		{
+			member = await guild.TryGetMemberAsync(session.UserId, fetch: true, cancellationToken: token);
+		}
+		catch (Exception ex) when (IsDiscordError(ex))
+		{
+			return null;
+		}
+		if (member is not { IsBot: false } || !settings.AllowsTestBots(member.RoleIds))
+			return null;
+
+		var registered = await ActivityTestBotSelfService.ListRegisteredAsync(db, Format(session.UserId), [guildId], token);
+		var apps = registered.Where(row => TryId(row.BotId, out _)).ToDictionary(row => ulong.Parse(row.BotId, CultureInfo.InvariantCulture), row =>
+		{
+			var bot = guild.Members.GetValueOrDefault(ulong.Parse(row.BotId, CultureInfo.InvariantCulture));
+			return new BotChoice(row.BotId, bot?.DisplayName ?? row.BotId, bot?.AvatarHash);
+		});
+		return new(guild, member, settings, apps, tracker.Id);
+	}
+
+	private static bool CanList(Access access, DiscordChannel channel)
+		=> channel.GuildId == access.Guild.Id && channel.Type == ChannelType.Application
+			&& channel.ApplicationId is { } app && access.Apps.ContainsKey(app) && CanSee(access, channel);
+
+	private static bool CanSee(Access access, DiscordChannel channel)
+		=> (channel.PermissionsFor(access.Member) & (View | Permissions.Administrator)) != 0;
+
+	private static bool CanEdit(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
+		IReadOnlyDictionary<ulong, ManagedTestingChannel>? managed = null)
+		=> channel.Type == ChannelType.Category ? IsOwnedCategory(access, channel, channels)
+			|| managed is not null && CanDelete(access, channel, channels, managed) && !channels.Any(child => child.ParentId == channel.Id)
+			: CanList(access, channel) && HasSimpleOverwrites(access, channel)
+				&& channel.ParentId is { } parent && Format(parent) == access.Settings.AppChannelCategoryId;
+
+	private static bool IsOwnedCategory(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels)
+	{
+		if (!access.Settings.AllowAppChannelCategories || channel.GuildId != access.Guild.Id || channel.Type != ChannelType.Category
+			|| Format(channel.Id) == access.Settings.AppChannelCategoryId || Format(channel.Id) == access.Settings.AppChannelBeforeCategoryId
+			|| !CanSee(access, channel) || !HasSimpleOverwrites(access, channel))
+			return false;
+		var children = channels.Where(child => child.ParentId == channel.Id).ToArray();
+		return children.Length > 0 && children.All(child => CanList(access, child) && HasSimpleOverwrites(access, child)
+			&& IsPrivate(child, access.Guild.Id) == IsPrivate(channel, access.Guild.Id)
+			&& GuestIds(access, child).SequenceEqual(GuestIds(access, channel)));
+	}
+
+	private static bool IsStructural(Access access, DiscordChannel channel, DiscordOverwrite overwrite)
+		=> overwrite.Type == OverwriteType.Member && (overwrite.Id == channel.ApplicationId || overwrite.Id == access.TrackerId);
+
+	private static IEnumerable<DiscordOverwriteBuilder> StructuralOverwrites(Access access, DiscordChannel channel)
+		=> channel.PermissionOverwrites.Where(overwrite => IsStructural(access, channel, overwrite)).Select(overwrite => new DiscordOverwriteBuilder(overwrite));
+
+	private static bool HasSimpleOverwrites(Access access, DiscordChannel channel)
+		=> channel.PermissionOverwrites.All(overwrite => IsStructural(access, channel, overwrite)
+			|| (overwrite.Type == OverwriteType.Role && overwrite.Id == access.Guild.Id && overwrite.Allowed == 0 && (overwrite.Denied & ~View) == 0)
+			|| (overwrite.Type == OverwriteType.Member && overwrite.Denied == 0 && (overwrite.Allowed & View) != 0
+				&& (overwrite.Allowed & ~GuestPermissions) == 0));
+
+	private static bool IsPrivate(DiscordChannel channel, ulong guild)
+		=> channel.PermissionOverwrites.Any(overwrite => overwrite.Type == OverwriteType.Role && overwrite.Id == guild && (overwrite.Denied & View) != 0);
+
+	private static string[] GuestIds(Access access, DiscordChannel channel)
+		=> [.. channel.PermissionOverwrites.Where(overwrite => overwrite.Type == OverwriteType.Member
+				&& !IsStructural(access, channel, overwrite) && (overwrite.Allowed & View) != 0)
+			.Select(overwrite => Format(overwrite.Id)).Order(StringComparer.Ordinal)];
+
+	private static ChannelRow Describe(Access access, DiscordChannel channel, IReadOnlyList<DiscordChannel> channels,
+		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
+	{
+		var editable = access.Settings.AllowAppChannelCreation && CanEdit(access, channel, channels, managed);
+		var deletable = access.Settings.AllowAppChannelCreation && CanDelete(access, channel, channels, managed);
+		var guests = editable ? GuestIds(access, channel).Where(id => id != Format(access.Member.Id)).ToArray() : [];
+		return new(Format(channel.Id), channel.Name, channel.ApplicationId is { } app ? Format(app) : null,
+			channel.ParentId is { } parent ? Format(parent) : null, IsPrivate(channel, access.Guild.Id),
+			guests,
+			editable, channel.Type == ChannelType.Category) { Revision = editable || deletable ? Revision(channel, channels) : null, Deletable = deletable, CanAddChannel = access.Settings.AllowAppChannelCreation && CanAdd(access, channel, channels, managed),
+			GuestMembers = [.. guests.Select(id => access.Guild.Members.GetValueOrDefault(ulong.Parse(id, CultureInfo.InvariantCulture)))
+				.OfType<DiscordMember>().Where(member => !member.IsBot).Select(ToGuest)]
+		};
+	}
+
+	private static GuestChoice ToGuest(DiscordMember member)
+		=> new(Format(member.Id), member.Username, member.DisplayName, member.AvatarHash);
+
+	private static string Revision(DiscordChannel channel, IReadOnlyList<DiscordChannel> channels)
+	{
+		var related = channel.Type == ChannelType.Category
+			? channels.Where(child => child.ParentId == channel.Id).Append(channel) : [channel];
+		var key = string.Join(";", related.OrderBy(child => child.Id)
+			.Select(child => $"{child.Id}:{child.ParentId}:{child.ApplicationId}:{child.Type}:" + string.Join(",", child.PermissionOverwrites
+				.OrderBy(x => x.Id).ThenBy(x => x.Type).Select(x => $"{x.Id}:{x.Type}:{(ulong)x.Allowed}:{(ulong)x.Denied}"))));
+		return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
+	}
+
+	internal static DiscordOverwriteBuilder[] BuildOverwrites(ulong guild, bool privateChannel, ulong[] guests, IEnumerable<DiscordOverwriteBuilder> structural)
+	{
+		var result = structural.ToList();
+		if (privateChannel)
+		{
+			result.Add(new DiscordOverwriteBuilder(guild, OverwriteType.Role).Deny(View));
+			result.AddRange(guests.Distinct().Where(id => id != guild && result.All(existing => existing.Target != id)).ToArray()
+				.Select(id => new DiscordOverwriteBuilder(id).Allow(GuestPermissions)));
+		}
+		return [.. result];
+	}
+
+	private static async Task VerifyUpdateAsync(DiscordClient discord, DiscordChannel channel, DiscordOverwriteBuilder[] plan, string reason, CancellationToken token)
+	{
+		await channel.ModifyAsync(edit =>
+		{
+			edit.PermissionOverwrites = plan;
+			edit.AuditLogReason = reason;
+		}, cancellationToken: token);
+		var current = await discord.GetChannelAsync(channel.Id, fetch: true, cancellationToken: token);
+		if (!plan.All(expected => current.PermissionOverwrites.Any(actual => actual.Id == expected.Target && actual.Type == expected.Type
+			&& actual.Allowed == expected.Allowed && actual.Denied == expected.Denied))
+			|| current.PermissionOverwrites.Count != plan.Length)
+			throw new HttpRequestException("Discord did not retain the requested permission overwrites.");
+	}
+
+	private static DiscordChannel? FindCategory(IReadOnlyList<DiscordChannel> channels, string? id)
+		=> TryId(id, out var value) ? channels.FirstOrDefault(channel => channel.Id == value && channel.Type == ChannelType.Category) : null;
+
+	private static string BotChannelName(string name, ulong id)
+	{
+		var normalized = InvalidNameCharacter().Replace(name.ToLowerInvariant(), "-").Trim('-');
+		return normalized.Length > 0 ? normalized[..Math.Min(normalized.Length, 60)] : $"app-{id}";
+	}
+
+	[GeneratedRegex("^[a-z0-9][a-z0-9-]*$")]
+	private static partial Regex ChannelName();
+
+	[GeneratedRegex("[^a-z0-9]+")]
+	private static partial Regex InvalidNameCharacter();
+
+	private static bool TryIds(string[] values, int max, out ulong[] ids)
+	{
+		ids = [];
+		if (values.Length > max)
+			return false;
+		var result = new HashSet<ulong>();
+		foreach (var value in values)
+			if (!TryId(value, out var id) || !result.Add(id))
+				return false;
+		ids = [.. result];
+		return true;
+	}
+
+	private static bool TryId(string? value, out ulong id)
+		=> ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id is not 0 && value == Format(id);
+
+	private static string Format(ulong id) => GuildRoleSettings.Format(id);
+	private static bool IsDiscordError(Exception ex) => ex is DisCatSharpException or HttpRequestException;
+
+	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);
+	private static IResult Partial(List<string> created, int updated, string message)
+		=> Results.Json(new { message, created, updated }, statusCode: created.Count is 0 && updated is 0 ? 502 : 409);
+}

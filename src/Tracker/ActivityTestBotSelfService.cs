@@ -55,10 +55,10 @@ internal static class ActivityTestBotSelfService
 			var guilds = localPreview
 				? configured.Where(id => settings.ContainsKey(Format(id))).Order()
 					.Select(id => new TestingServer(Format(id), PreviewServerName(id, config.DiscordGuild),
-						GuildAppIntegrations.SlotLimit, id == config.DiscordGuild ? 1 : 0)).ToArray()
+						GuildAppIntegrations.SlotLimit, id == config.DiscordGuild ? 1 : 0, settings[Format(id)].AllowAppChannelCreation)).ToArray()
 				: memberServers.Where(item => byGuild.ContainsKey(item.guild.Id))
 					.Select(item => new TestingServer(Format(item.guild.Id), item.guild.Name,
-						GuildAppIntegrations.SlotLimit, byGuild[item.guild.Id]?.Free)).ToArray();
+						GuildAppIntegrations.SlotLimit, byGuild[item.guild.Id]?.Free, settings[Format(item.guild.Id)].AllowAppChannelCreation)).ToArray();
 			var eligible = guilds.Select(guild => guild.Id).ToArray();
 			var primary = Format(config.DiscordGuild);
 			var user = userId;
@@ -618,7 +618,7 @@ internal static class ActivityTestBotSelfService
 
 	private static IResult Error(int status, string message) => Results.Json(new { message }, statusCode: status);
 
-	private sealed record TestingServer(string Id, string Name, int AppSlotLimit, int? FreeAppSlots);
+	private sealed record TestingServer(string Id, string Name, int AppSlotLimit, int? FreeAppSlots, bool AllowAppChannelCreation);
 	private sealed record BotSubmission(string? Action, string? GuildId, string? BotId, string? Purpose, uint? ExpectedRevision, string[]? GuildIds = null);
 	private sealed record BotReview(string? Decision);
 }

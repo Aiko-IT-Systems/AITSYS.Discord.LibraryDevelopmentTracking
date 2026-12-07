@@ -43,6 +43,7 @@ Console.WriteLine("Passed: Discord Markdown plain text and fenced code preservat
 using var integrationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await GuildAppIntegrationsSmoke.VerifyAsync(integrationTimeout.Token);
 TestBotRetirementSmoke.VerifyPresence();
+TestingAppChannelSmoke.VerifyPermissions();
 if (args is ["--guild-integrations"])
 	return;
 
@@ -83,6 +84,9 @@ try
 	Expect(await GuildRoleSettings.FindAsync(setup, 995010, cancellationToken) is { AutoAssignApplicationRole: true, LibraryRoleMappingsEnabled: true }
 		&& await GuildRoleSettings.FindAsync(setup, 995020, cancellationToken) is { AutoAssignApplicationRole: false, LibraryRoleMappingsEnabled: false },
 		"the role settings upgrades preserve existing automatic application assignments and library mappings");
+	Expect(await GuildRoleSettings.FindAsync(setup, 995010, cancellationToken) is
+		{ AllowAppChannelCreation: false, AllowAppChannelCategories: false, AppChannelCategoryId: null, AppChannelBeforeCategoryId: null },
+		"App-channel creation and categories stay off after migration.");
 	var migratedBot = await setup.Set<TestBotRegistryEntry>().AsNoTracking()
 		.SingleAsync(row => row.GuildId == "401" && row.BotId == "402", cancellationToken);
 	Expect(migratedBot.MaintainerIds.SequenceEqual(["403"]) && migratedBot.Purpose == "Keep registry metadata" && migratedBot.RetiredAt is not null,
@@ -96,6 +100,7 @@ try
 	await TestBotRetirementSmoke.VerifyAsync(setup, cancellationToken);
 	await VerifyTestBotSelfServiceQueriesAsync(setup, cancellationToken);
 	await VerifyGuildRoleSettingsAsync(setup, options, cancellationToken);
+	await TestingAppChannelSmoke.VerifySyncStorageAsync(setup, cancellationToken);
 	var applied = await setup.Database.GetAppliedMigrationsAsync(cancellationToken);
 	Expect(applied.SequenceEqual(setup.Database.GetMigrations()), "the empty database migrates through the current model");
 	var storage = await ActivitySystemHealth.ReadPostgresMetricsAsync(setup, cancellationToken);
