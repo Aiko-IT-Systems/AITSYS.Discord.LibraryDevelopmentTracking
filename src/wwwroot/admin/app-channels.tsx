@@ -122,7 +122,7 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 				<Text variant="heading-lg/semibold" tag="h2">App Channels</Text>
 				<div className="admin-app-channel-tools">
 					<Select<string> label="Server" options={guilds.map(({ id, name }) => ({ value: id, label: name }))}
-						value={guild.id} onChange={onGuildChange} disabled={busy || !!deleting} />
+						value={guild.id} onChange={onGuildChange} disabled={busy || !!deleting} fullWidth />
 					<ActionTooltipButton aria-label="Refresh app channels" tooltip="Refresh app channels" icon={RefreshIcon}
 						onClick={refresh} disabled={loading || !!deleting} size="md" variant="secondary" />
 				</div>
@@ -159,7 +159,7 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 										void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open app channel"));
 									}}>#{channel.name}</a>}
 								</Text>
-								{!channel.registered && <Chip text={channel.applicationId ? "Not registered here" : "No app ID"} />}
+								{!channel.applicationId && <Chip text="No app ID" />}
 								{channel.everyoneDenied && <Chip text="Restricted" />}
 								{channel.protected && <Chip text="Protected" />}
 							</div>

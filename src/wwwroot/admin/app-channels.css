@@ -6,7 +6,6 @@
 }
 
 .admin-app-channel-heading,
-.admin-app-channel-tools,
 .admin-app-channel-title,
 .admin-app-channel-people,
 .admin-app-channel-person {
@@ -20,7 +19,15 @@
 	justify-content: space-between;
 }
 
-.admin-app-channel-tools,
+.admin-app-channel-tools {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	width: min(100%, 16rem);
+}
+
 .admin-app-channel-title,
 .admin-app-channel-people {
 	flex-wrap: wrap;
