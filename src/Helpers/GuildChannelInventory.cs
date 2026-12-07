@@ -27,8 +27,8 @@ internal sealed class GuildChannelInventory
 
 	internal IReadOnlyList<DiscordChannel> All { get; }
 
-	internal DiscordChannel? Find(ulong id) => this._byId.GetValueOrDefault(id);
+	internal DiscordChannel? FindById(ulong id) => this._byId.GetValueOrDefault(id);
 
-	internal IReadOnlyList<DiscordChannel> Children(ulong parentId)
+	internal IReadOnlyList<DiscordChannel> GetChildren(ulong parentId)
 		=> this._byParent.TryGetValue(parentId, out var children) ? children : [];
 }

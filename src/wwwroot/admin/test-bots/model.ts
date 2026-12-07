@@ -36,7 +36,7 @@ export type RegistrySnapshot = {
 	botGuilds?: Record<string, string[]>;
 };
 
-export type Draft = {
+export type RegistryDraft = {
 	botId: string;
 	maintainers: string[];
 	purpose: string;
@@ -44,17 +44,17 @@ export type Draft = {
 	revision: number | null;
 };
 
-export type Confirmation = { draft: Draft; action: "save" | "retire" | "restore" };
+export type RegistryConfirmation = { draft: RegistryDraft; action: "save" | "retire" | "restore" };
 
-export const endpoint = "/api/v1/admin/bots";
+export const registryEndpoint = "/api/v1/admin/bots";
 
-export const emptyDraft: Draft = { botId: "", maintainers: [], purpose: "", libraryId: "", revision: null };
+export const emptyRegistryDraft: RegistryDraft = { botId: "", maintainers: [], purpose: "", libraryId: "", revision: null };
 
 export const emptyPeople: RegistryMember[] = [];
 
 export const emptyIds: string[] = [];
 
-export const toDraft = (bot: RegistryBot): Draft => ({
+export const toRegistryDraft = (bot: RegistryBot): RegistryDraft => ({
 	botId: bot.botId,
 	maintainers: bot.maintainerIds,
 	purpose: bot.purpose ?? "",
@@ -64,6 +64,6 @@ export const toDraft = (bot: RegistryBot): Draft => ({
 
 export const memberName = (member: RegistryMember) => member.displayName?.trim() || member.username;
 
-export const parseIds = (input: string) => [...new Set(input.trim().split(/[\s,]+/).filter(Boolean))];
+export const splitIdList = (input: string) => [...new Set(input.trim().split(/[\s,]+/).filter(Boolean))];
 
-export const validId = (id: string) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
+export const isDiscordSnowflake = (id: string) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;

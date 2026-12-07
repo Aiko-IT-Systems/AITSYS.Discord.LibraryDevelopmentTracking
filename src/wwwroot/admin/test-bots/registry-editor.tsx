@@ -3,7 +3,19 @@ import { Button, Checkbox, Combobox, Modal, ModalActionBar, ModalBody, ModalHead
 import type { ActivityJsonFetcher } from "../../activity/request-types";
 import { describeActivityError } from "../../activity/http";
 import { MemberPicker, LibraryPicker } from "./pickers";
-import { emptyPeople, endpoint, parseIds, toDraft, validId, type Confirmation, type Draft, type MemberDirectory, type RegistryBot, type RegistryMember, type RegistrySnapshot } from "./model";
+import {
+	emptyPeople,
+	isDiscordSnowflake,
+	registryEndpoint,
+	splitIdList,
+	toRegistryDraft,
+	type MemberDirectory,
+	type RegistryBot,
+	type RegistryConfirmation,
+	type RegistryDraft,
+	type RegistryMember,
+	type RegistrySnapshot,
+} from "./model";
 import type { RegistryRequestGate } from "./use-registry-roster";
 
 export function useRegistryEditor({ guildId, snapshot, setSnapshot, fetchActivityJson, requestGate, onSuccess }: {
@@ -14,8 +26,8 @@ export function useRegistryEditor({ guildId, snapshot, setSnapshot, fetchActivit
 	requestGate: RegistryRequestGate;
 	onSuccess?: (message: string) => void;
 }) {
-	const [draft, setDraft] = useState<Draft | null>(null);
-	const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+	const [draft, setDraft] = useState<RegistryDraft | null>(null);
+	const [confirmation, setConfirmation] = useState<RegistryConfirmation | null>(null);
 	const [directory, setDirectory] = useState<MemberDirectory | null>(null);
 	const [manualIds, setManualIds] = useState(false);
 	const [manualMaintainers, setManualMaintainers] = useState("");
@@ -23,7 +35,7 @@ export function useRegistryEditor({ guildId, snapshot, setSnapshot, fetchActivit
 
 	const editing = draft !== null;
 	const fetchDirectory = useEffectEvent((server: string, signal: AbortSignal) =>
-		fetchActivityJson<MemberDirectory>(endpoint + "/members?" + new URLSearchParams({ guildId: server }), { signal }));
+		fetchActivityJson<MemberDirectory>(registryEndpoint + "/members?" + new URLSearchParams({ guildId: server }), { signal }));
 	useEffect(() => {
 		if (!editing || !guildId) return;
 		const controller = new AbortController();
@@ -38,7 +50,7 @@ export function useRegistryEditor({ guildId, snapshot, setSnapshot, fetchActivit
 
 	const candidates = directory?.members ?? emptyPeople;
 	const botCandidates = useMemo(() => candidates.filter((person) => person.isBot), [candidates]);
-	const humanCandidates = useMemo(() => {
+	const maintainerCandidates = useMemo(() => {
 		const members = new Map((snapshot?.people ?? emptyPeople).filter((person) => !person.isBot)
 			.filter((person) => draft?.maintainers.includes(person.id)).map((person) => [person.id, person]));
 		for (const person of candidates) if (!person.isBot) members.set(person.id, person);
@@ -47,7 +59,7 @@ export function useRegistryEditor({ guildId, snapshot, setSnapshot, fetchActivit
 	const profiles = useMemo(() => new Map([...(snapshot?.people ?? emptyPeople), ...candidates]
 		.map((person) => [person.id, person])), [snapshot?.people, candidates]);
 
-	function openEditor(next: Draft) {
+	function openEditor(next: RegistryDraft) {
 		setDirectory(null);
 		setManualIds(false);
 		setManualMaintainers(next.maintainers.join(", "));
@@ -69,13 +81,13 @@ export function useRegistryEditor({ guildId, snapshot, setSnapshot, fetchActivit
 		...(botCandidates.some((candidate) => candidate.id === id) ? [guildId] : []),
 	])];
 
-	async function apply() {
+	async function saveConfirmedChange() {
 		if (!confirmation || !guildId) return;
 		const { draft: pending, action } = confirmation;
-		await requestGate.run(async () => {
+		await requestGate.tryRun(async () => {
 			setDialogError("");
 			try {
-				const { botProfile, ...updated } = await fetchActivityJson<RegistryBot & { botProfile?: RegistryMember | null }>(endpoint, {
+				const { botProfile, ...updated } = await fetchActivityJson<RegistryBot & { botProfile?: RegistryMember | null }>(registryEndpoint, {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
@@ -118,13 +130,13 @@ export function useRegistryEditor({ guildId, snapshot, setSnapshot, fetchActivit
 
 	function confirmStatusChange(bot: RegistryBot) {
 		setDialogError("");
-		setConfirmation({ draft: toDraft(bot), action: bot.retiredAt ? "restore" : "retire" });
+		setConfirmation({ draft: toRegistryDraft(bot), action: bot.retiredAt ? "restore" : "retire" });
 	}
 
 	return {
 		draft, setDraft, confirmation, setConfirmation, directory, manualIds, setManualIds,
 		manualMaintainers, setManualMaintainers, dialogError, profiles,
-		botCandidates, humanCandidates, cachedGuildIds, openEditor, closeEditor, closeConfirmation, confirmStatusChange, apply,
+		botCandidates, maintainerCandidates, cachedGuildIds, openEditor, closeEditor, closeConfirmation, confirmStatusChange, saveConfirmedChange,
 		clearDirectory: () => setDirectory(null),
 	};
 }
@@ -147,10 +159,10 @@ export function RegistryEditorDialog({ editor, libraries, installerId, guildName
 	const { avatar, botDisplayName, libraryName, personLabel, renderLocations, renderMaintainers } = presentation;
 	const maintainerLabelId = useId();
 	const { draft, setDraft, confirmation, setConfirmation, directory, manualIds, setManualIds,
-		manualMaintainers, setManualMaintainers, dialogError, profiles, botCandidates, humanCandidates,
-		closeEditor, closeConfirmation, apply } = editor;
-	const canReview = draft && validId(draft.botId.trim())
-		&& draft.maintainers.length <= 10 && draft.maintainers.every(validId);
+		manualMaintainers, setManualMaintainers, dialogError, profiles, botCandidates, maintainerCandidates,
+		closeEditor, closeConfirmation, saveConfirmedChange } = editor;
+	const canReview = draft && isDiscordSnowflake(draft.botId.trim())
+		&& draft.maintainers.length <= 10 && draft.maintainers.every(isDiscordSnowflake);
 	const modalTitle = confirmation
 		? confirmation.action === "retire" ? "Retire bot?" : confirmation.action === "restore" ? "Restore bot?" : "Confirm bot details"
 		: draft?.revision === null ? "Register a bot" : "Edit bot";
@@ -203,7 +215,7 @@ export function RegistryEditorDialog({ editor, libraries, installerId, guildName
 								<Text variant="text-sm/normal" color="text-secondary">
 									Discord shows {personLabel(installerId)} added this bot. Check who maintains it before saving.
 								</Text>
-								{validId(installerId) && draft.maintainers.length < 10
+								{isDiscordSnowflake(installerId) && draft.maintainers.length < 10
 									&& !draft.maintainers.includes(installerId) && (
 										<Button text="Use installer" size="sm" variant="secondary" onClick={() => {
 											const maintainers = [...draft.maintainers, installerId];
@@ -217,7 +229,7 @@ export function RegistryEditorDialog({ editor, libraries, installerId, guildName
 							<TextInput label="Maintainer user IDs (optional)" value={manualMaintainers} placeholder="Separate IDs with commas or spaces"
 								onChange={(value) => {
 									setManualMaintainers(value);
-									setDraft({ ...draft, maintainers: parseIds(value) });
+									setDraft({ ...draft, maintainers: splitIdList(value) });
 								}} />
 						) : (
 							<div className="test-bot-picker test-bot-maintainer-field" onKeyDown={(event) => {
@@ -227,7 +239,7 @@ export function RegistryEditorDialog({ editor, libraries, installerId, guildName
 								<Text id={maintainerLabelId} variant="text-sm/medium" tag="span">Maintainers (optional)</Text>
 								<Combobox className="test-bot-maintainer-combobox" multiple aria-labelledby={maintainerLabelId}
 									placeholder="Search by name or username" value={draft.maintainers}
-									options={[...new Set([...draft.maintainers, ...humanCandidates.map((person) => person.id)])].map((id) => {
+									options={[...new Set([...draft.maintainers, ...maintainerCandidates.map((person) => person.id)])].map((id) => {
 										const person = profiles.get(id);
 										const name = personLabel(id);
 										return { value: id, label: person && name !== person.username ? name + " (@" + person.username + ")" : name,
@@ -255,7 +267,7 @@ export function RegistryEditorDialog({ editor, libraries, installerId, guildName
 			<ModalActionBar actions={confirmation ? [
 				{ text: confirmation.action === "save" ? "Back" : "Cancel", variant: "secondary", disabled: busy, onClick: closeConfirmation },
 				{ text: confirmation.action === "retire" ? "Retire bot" : confirmation.action === "restore" ? "Restore bot" : "Save bot",
-					variant: confirmation.action === "retire" ? "critical-primary" : "primary", disabled: busy, loading: busy, onClick: () => void apply() },
+					variant: confirmation.action === "retire" ? "critical-primary" : "primary", disabled: busy, loading: busy, onClick: () => void saveConfirmedChange() },
 			] : [
 				{ text: "Cancel", variant: "secondary", onClick: closeEditor },
 				{ text: "Review changes", variant: "primary", disabled: !canReview,

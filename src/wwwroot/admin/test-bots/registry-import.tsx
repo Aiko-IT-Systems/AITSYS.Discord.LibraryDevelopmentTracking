@@ -4,7 +4,7 @@ import { describeActivityError } from "../../activity/http";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
 import type { RegistryRequestGate } from "./use-registry-roster";
 import { ViewerAvatar } from "../../activity/viewer-avatar";
-import { endpoint, memberName, type RosterImport, type RosterPreview } from "./model";
+import { registryEndpoint, memberName, type RosterImport, type RosterPreview } from "./model";
 
 export function useRegistryImport({ guildId, fetchActivityJson, requestGate, onError, onImported }: {
 	guildId: string;
@@ -19,11 +19,11 @@ export function useRegistryImport({ guildId, fetchActivityJson, requestGate, onE
 
 	async function previewImport() {
 		if (!guildId) return;
-		await requestGate.run(async () => {
+		await requestGate.tryRun(async () => {
 			setReadingRoster(true);
 			setError("");
 			try {
-				const result = await fetchActivityJson<RosterPreview>(endpoint + "/import?" + new URLSearchParams({ guildId }));
+				const result = await fetchActivityJson<RosterPreview>(registryEndpoint + "/import?" + new URLSearchParams({ guildId }));
 				if (result.guildId === guildId) setPreview(result);
 			} catch (cause) {
 				onError(cause, "Couldn't load the server's bot roster");
@@ -36,10 +36,10 @@ export function useRegistryImport({ guildId, fetchActivityJson, requestGate, onE
 	async function applyImport() {
 		if (!preview?.bots.length) return;
 		let result: RosterImport | undefined;
-		await requestGate.run(async () => {
+		await requestGate.tryRun(async () => {
 			setError("");
 			try {
-				result = await fetchActivityJson<RosterImport>(endpoint + "/import", {
+				result = await fetchActivityJson<RosterImport>(registryEndpoint + "/import", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ guildId: preview.guildId, botIds: preview.bots.map((bot) => bot.id) }),

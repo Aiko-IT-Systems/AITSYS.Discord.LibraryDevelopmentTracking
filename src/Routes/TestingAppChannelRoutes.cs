@@ -70,7 +70,7 @@ internal static partial class TestingAppChannelRoutes
 				// Discord is the source of truth. This also discovers pre-existing channels that have no tracker row.
 				var rows = channels.All.Where(channel => CanList(access, channel)).Select(channel => Describe(access, channel, channels, managed)).ToList();
 				if (access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories)
-					rows.AddRange(channels.All.Where(channel => channel.Type == ChannelType.Category && (IsOwnedCategory(access, channel, channels) || CanDelete(access, channel, channels, managed)))
+					rows.AddRange(channels.All.Where(channel => channel.Type == ChannelType.Category && (CanManageCategoryAccess(access, channel, channels) || CanDelete(access, channel, channels, managed)))
 						.Select(channel => Describe(access, channel, channels, managed, capacity)));
 				return Results.Json(new ChannelSnapshot([.. access.Apps.Values.OrderBy(bot => bot.Name, StringComparer.OrdinalIgnoreCase)],
 					[.. rows.OrderByDescending(row => row.IsCategory).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase)],
@@ -166,15 +166,15 @@ internal static partial class TestingAppChannelRoutes
 					return Error(400, "Choose a channel to delete.");
 				if (input.ChannelId is not null)
 				{
-					if (!DiscordSnowflake.TryParseCanonical(input.ChannelId, out var channelId) || channels.Find(channelId) is not { } target)
+					if (!DiscordSnowflake.TryParseCanonical(input.ChannelId, out var channelId) || channels.FindById(channelId) is not { } target)
 						return Results.NotFound();
 					if (IsProtectedTarget(access, target, channels))
-						return (target.Type == ChannelType.Category ? IsOwnedCategory(access, target, channels) : CanList(access, target))
+						return (target.Type == ChannelType.Category ? CanManageCategoryAccess(access, target, channels) : CanList(access, target))
 							? Error(403, TrackerAppChannelProtection.Message) : Results.NotFound();
 					var managed = input.Delete || target.Type == ChannelType.Category ? await ReadManagedAsync(db, guildId, token) : null;
 					if (input.Delete ? !CanDelete(access, target, channels, managed!) : !CanEdit(access, target, channels, managed))
 						return Results.NotFound();
-					if (string.IsNullOrEmpty(input.Revision) || input.Revision != Revision(target, channels.Children(target.Id)))
+					if (string.IsNullOrEmpty(input.Revision) || input.Revision != Revision(target, channels.GetChildren(target.Id)))
 						return Error(409, "The channel or its permissions changed. Refresh before continuing.");
 					if (input.Delete)
 						return await DeleteAsync(db, discord, access, target, channels, managed!, reason, token);
@@ -190,7 +190,7 @@ internal static partial class TestingAppChannelRoutes
 					if (input.RenameOnly && newName is null)
 						return Results.Json(new { updated = 0 });
 					var children = target.Type == ChannelType.Category
-						? channels.Children(target.Id) : [];
+						? channels.GetChildren(target.Id) : [];
 					// Tighten child permissions before their category, so a private update cannot leave a public child behind.
 					foreach (var expected in children.Append(target))
 					{
@@ -239,9 +239,9 @@ internal static partial class TestingAppChannelRoutes
 						return Error(400, "A new channel in an existing category inherits its access.");
 					existingCategory = FindCategory(channels, input.TargetCategoryId);
 					var managed = await ReadManagedAsync(db, guildId, token);
-					if (existingCategory is null || !CanAdd(access, existingCategory, channels, managed))
+					if (existingCategory is null || !CanAddAppChannel(access, existingCategory, channels, managed))
 						return Results.NotFound();
-					if (input.CategoryRevision != Revision(existingCategory, channels.Children(existingCategory.Id)))
+					if (input.CategoryRevision != Revision(existingCategory, channels.GetChildren(existingCategory.Id)))
 						return Error(409, "This category changed. Refresh before adding a channel.");
 				}
 				var anchor = existingCategory ?? FindCategory(channels, input.Category ? access.Settings.AppChannelBeforeCategoryId : access.Settings.AppChannelCategoryId);
@@ -350,7 +350,7 @@ internal static partial class TestingAppChannelRoutes
 		GuildChannelInventory channels, IReadOnlyDictionary<ulong, ManagedTestingChannel> managed, string reason, CancellationToken token)
 	{
 		var children = target.Type == ChannelType.Category
-			? channels.Children(target.Id) : [];
+			? channels.GetChildren(target.Id) : [];
 		List<string> deleted = [];
 		try
 		{
@@ -359,7 +359,7 @@ internal static partial class TestingAppChannelRoutes
 				var current = await discord.GetChannelAsync(expected.Id, fetch: true, cancellationToken: token);
 				if (TrackerAppChannelProtection.IsProtected(current, access.TrackerId))
 					return DeleteResult(deleted, TrackerAppChannelProtection.Message);
-				if (!MatchesDeletionCustody(access.Guild.Id, current, managed, requireActivityManagement: target.Type == ChannelType.Category)
+				if (!IsDeletionTargetInScope(access.Guild.Id, current, managed, requireActivityManagement: target.Type == ChannelType.Category)
 					|| Revision(current, []) != Revision(expected, []))
 					return DeleteResult(deleted, "A channel changed during deletion. No further channels were removed.");
 				if (current.Type == ChannelType.Category && (await access.Guild.GetChannelsAsync(token)).Any(channel => channel.ParentId == current.Id))
@@ -386,7 +386,7 @@ internal static partial class TestingAppChannelRoutes
 	private static IResult DeleteResult(List<string> deleted, string message)
 		=> Results.Json(new { message, deleted = deleted.Count }, statusCode: 409);
 
-	internal static bool MatchesDeletionCustody(ulong guildId, DiscordChannel channel,
+	internal static bool IsDeletionTargetInScope(ulong guildId, DiscordChannel channel,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed, bool requireActivityManagement)
 	{
 		if (channel.GuildId != guildId)
@@ -498,7 +498,7 @@ internal static partial class TestingAppChannelRoutes
 			guests,
 			editable, channel.Type == ChannelType.Category)
 		{
-			Revision = editable || deletable ? Revision(channel, channels.Children(channel.Id)) : null,
+			Revision = editable || deletable ? Revision(channel, channels.GetChildren(channel.Id)) : null,
 			Deletable = deletable,
 			CanAddChannel = canAdd,
 			ChildSlots = canAdd ? capacity?.ChildSlots(channel.Id, selfService: true) : null,
@@ -596,7 +596,7 @@ internal static partial class TestingAppChannelRoutes
 	}
 
 	private static DiscordChannel? FindCategory(GuildChannelInventory channels, string? id)
-		=> DiscordSnowflake.TryParseCanonical(id, out var value) && channels.Find(value) is { Type: ChannelType.Category } category ? category : null;
+		=> DiscordSnowflake.TryParseCanonical(id, out var value) && channels.FindById(value) is { Type: ChannelType.Category } category ? category : null;
 
 	private static string BotChannelName(string name, ulong id)
 	{

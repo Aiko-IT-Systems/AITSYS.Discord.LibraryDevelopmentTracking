@@ -9,27 +9,27 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static partial class TestingAppChannelRoutes
 {
 	private static bool IsProtectedTarget(Access access, DiscordChannel channel, GuildChannelInventory channels)
-		=> TrackerAppChannelProtection.IsProtectedTarget(channel, channels.Children(channel.Id), access.TrackerId);
+		=> TrackerAppChannelProtection.IsProtectedTarget(channel, channels.GetChildren(channel.Id), access.TrackerId);
 
-	private static bool CanAdd(Access access, DiscordChannel category, GuildChannelInventory channels,
+	private static bool CanAddAppChannel(Access access, DiscordChannel category, GuildChannelInventory channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
 		=> category.Type == ChannelType.Category && CanDelete(access, category, channels, managed);
 
 	private static bool CanDelete(Access access, DiscordChannel channel, GuildChannelInventory channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel> managed)
 	{
-		if (IsProtectedTarget(access, channel, channels) || !MatchesDeletionCustody(access.Guild.Id, channel, managed, requireActivityManagement: false))
+		if (IsProtectedTarget(access, channel, channels) || !IsDeletionTargetInScope(access.Guild.Id, channel, managed, requireActivityManagement: false))
 			return false;
 		if (channel.Type == ChannelType.Application)
 			return CanList(access, channel) && HasSimpleOverwrites(access, channel)
-				&& (CanEdit(access, channel, channels) || channel.ParentId is { } parent && channels.Find(parent) is { } category && IsOwnedCategory(access, category, channels));
+				&& (CanEdit(access, channel, channels) || channel.ParentId is { } parent && channels.FindById(parent) is { } category && CanManageCategoryAccess(access, category, channels));
 		if (!access.Settings.AllowAppChannelCategories || !CanSee(access, channel) || !HasSimpleOverwrites(access, channel)
 			|| DiscordSnowflake.Format(channel.Id) == access.Settings.AppChannelCategoryId || DiscordSnowflake.Format(channel.Id) == access.Settings.AppChannelBeforeCategoryId)
 			return false;
-		var children = channels.Children(channel.Id);
+		var children = channels.GetChildren(channel.Id);
 		return children.Count is 0
 			? managed[channel.Id].CreatorId == DiscordSnowflake.Format(access.Member.Id)
-			: IsOwnedCategory(access, channel, channels) && children.All(child => MatchesDeletionCustody(access.Guild.Id, child, managed, requireActivityManagement: true));
+			: CanManageCategoryAccess(access, channel, channels) && children.All(child => IsDeletionTargetInScope(access.Guild.Id, child, managed, requireActivityManagement: true));
 	}
 
 	private static bool CanList(Access access, DiscordChannel channel)
@@ -43,19 +43,19 @@ internal static partial class TestingAppChannelRoutes
 	private static bool CanEdit(Access access, DiscordChannel channel, GuildChannelInventory channels,
 		IReadOnlyDictionary<ulong, ManagedTestingChannel>? managed = null)
 		=> !IsProtectedTarget(access, channel, channels)
-			&& (channel.Type == ChannelType.Category ? IsOwnedCategory(access, channel, channels)
-				|| managed is not null && CanDelete(access, channel, channels, managed) && channels.Children(channel.Id).Count is 0
+			&& (channel.Type == ChannelType.Category ? CanManageCategoryAccess(access, channel, channels)
+				|| managed is not null && CanDelete(access, channel, channels, managed) && channels.GetChildren(channel.Id).Count is 0
 				: CanList(access, channel)
 					&& channel.ParentId is { } parent && DiscordSnowflake.Format(parent) == access.Settings.AppChannelCategoryId
 					&& (IsPrivate(channel, access.Guild.Id) || !LocksVisibility(access, channel)));
 
-	private static bool IsOwnedCategory(Access access, DiscordChannel channel, GuildChannelInventory channels)
+	private static bool CanManageCategoryAccess(Access access, DiscordChannel channel, GuildChannelInventory channels)
 	{
 		if (!access.Settings.AllowAppChannelCategories || channel.GuildId != access.Guild.Id || channel.Type != ChannelType.Category
 			|| DiscordSnowflake.Format(channel.Id) == access.Settings.AppChannelCategoryId || DiscordSnowflake.Format(channel.Id) == access.Settings.AppChannelBeforeCategoryId
 			|| !CanSee(access, channel) || !HasSimpleOverwrites(access, channel))
 			return false;
-		var children = channels.Children(channel.Id);
+		var children = channels.GetChildren(channel.Id);
 		if (children.Count is 0)
 			return false;
 

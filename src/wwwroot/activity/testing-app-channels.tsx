@@ -19,7 +19,7 @@ type Channel = {
 };
 type Snapshot = { apps: Bot[]; channels: Channel[]; allowCategories: boolean; canCreate: boolean; managementEnabled?: boolean;
 	serverChannels?: SlotCapacity | null; serverCategories?: SlotCapacity | null; defaultCategory?: SlotCapacity | null };
-type Draft = { category: boolean; name: string; appIds: string[]; private: boolean; guests: string[]; target?: Channel; parent?: Channel };
+type AppChannelDraft = { category: boolean; name: string; appIds: string[]; private: boolean; guests: string[]; target?: Channel; parent?: Channel };
 
 function organizeChannels(snapshot: Snapshot | null) {
 	const channels = snapshot?.channels ?? [];
@@ -69,7 +69,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 	const endpoint = "/api/v1/activity/testing/app-channels/" + encodeURIComponent(server.id);
 	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 	const { categories, standaloneChannels, childrenByParent, botsById } = useMemo(() => organizeChannels(snapshot), [snapshot]);
-	const [draft, setDraft] = useState<Draft | null>(null);
+	const [draft, setDraft] = useState<AppChannelDraft | null>(null);
 	const [deleting, setDeleting] = useState<Channel | null>(null);
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
 	const [busy, setBusy] = useState(false);

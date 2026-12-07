@@ -3,7 +3,7 @@ import { Modal, ModalActionBar, ModalBody, ModalHeader, Text } from "@discord/ma
 import { describeActivityError } from "../../activity/http";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
 import type { RegistryRequestGate } from "./use-registry-roster";
-import { endpoint } from "./model";
+import { registryEndpoint } from "./model";
 
 type RemovalTarget = { guildId: string; guildName: string; botId: string; botName: string; integrationId: string };
 
@@ -21,11 +21,11 @@ export function useRegistryRemoval({ guildId, readOnly, fetchActivityJson, reque
 	async function removeIntegration() {
 		if (!removal || removal.guildId !== guildId || readOnly) return;
 		let refreshGuild = "";
-		await requestGate.run(async () => {
+		await requestGate.tryRun(async () => {
 			setRemovalError("");
 			try {
 				const { guildId: selected, botId, integrationId, guildName: server } = removal;
-				const result = await fetchActivityJson<{ simulated: boolean; retired: boolean; channelCleanupIncomplete?: boolean }>(endpoint + "/remove-integration", {
+				const result = await fetchActivityJson<{ simulated: boolean; retired: boolean; channelCleanupIncomplete?: boolean }>(registryEndpoint + "/remove-integration", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ guildId: selected, botId, integrationId }),

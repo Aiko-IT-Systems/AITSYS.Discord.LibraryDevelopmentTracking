@@ -1,5 +1,5 @@
 import { useState, useId, useEffectEvent, useEffect, useMemo } from "react";
-import { emptyDraft, memberName, toDraft } from "./model";
+import { emptyRegistryDraft, memberName, toRegistryDraft } from "./model";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
 import { openActivityLink } from "../../activity/discord-actions";
 import { ViewerAvatar } from "../../activity/viewer-avatar";
@@ -114,7 +114,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 								loading={importer.readingRoster} disabled={readOnly || !snapshot.importAvailable || busy || !!draft || !!confirmation || !!importer.preview}
 								onClick={() => void importer.previewImport()} />
 							<Button text="Register bot" size="md" variant={draft || confirmation || importer.preview ? "secondary" : "primary"}
-								disabled={readOnly || busy || !guildId || !!draft || !!confirmation || !!importer.preview} onClick={() => openEditor(emptyDraft)} />
+								disabled={readOnly || busy || !guildId || !!draft || !!confirmation || !!importer.preview} onClick={() => openEditor(emptyRegistryDraft)} />
 						</div>
 						{!readOnly && snapshot.importAvailable === false && <Text variant="text-sm/normal" color="text-secondary">Roster import needs a live Discord connection and is unavailable in design preview.</Text>}
 						{!showRetired && suggestions.length > 0 && (
@@ -135,7 +135,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 												</div>
 											</div>
 											<Button text="Review bot" size="sm" variant="secondary" disabled={readOnly || busy || !!draft || !!confirmation}
-												onClick={() => openEditor({ ...emptyDraft, botId: hint.botId })} />
+												onClick={() => openEditor({ ...emptyRegistryDraft, botId: hint.botId })} />
 										</Card>;
 									})}
 								</div>
@@ -242,7 +242,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 														}} />
 												) : (<>
 													{!bot.retiredAt && <ActionTooltipButton aria-label={"Edit " + name} tooltip="Edit bot" icon={PencilIcon}
-														variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation} onClick={() => openEditor(toDraft(bot))} />}
+														variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation} onClick={() => openEditor(toRegistryDraft(bot))} />}
 													<Button text={bot.retiredAt ? "Restore" : "Retire"} variant="secondary" size="sm" disabled={readOnly || busy || !!draft || !!confirmation}
 														onClick={() => confirmStatusChange(bot)} />
 												</>)}

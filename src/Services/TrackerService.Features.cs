@@ -22,7 +22,7 @@ public sealed partial class TrackerService
 		var normalizedReferences = NormalizeFeatureReferences(references);
 		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var id = Guid.NewGuid();
-		var keyBase = CleanTitleREgex().Replace(cleanTitle.ToLowerInvariant(), "-").Trim('-');
+		var keyBase = CleanTitleRegex().Replace(cleanTitle.ToLowerInvariant(), "-").Trim('-');
 		if (string.IsNullOrWhiteSpace(keyBase))
 			keyBase = id.ToString("N");
 		keyBase = keyBase.Length > 110 ? keyBase[..110].TrimEnd('-') : keyBase;
@@ -183,7 +183,7 @@ public sealed partial class TrackerService
 	}
 
 	[GeneratedRegex("[^a-z0-9.+-]+")]
-	private static partial Regex CleanTitleREgex();
+	private static partial Regex CleanTitleRegex();
 
 	private static (FeatureReferenceKind Kind, string Url)[] NormalizeFeatureReferences(IReadOnlyList<FeatureReferenceInput>? references)
 	{

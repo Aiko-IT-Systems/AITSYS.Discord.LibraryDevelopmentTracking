@@ -41,11 +41,11 @@ internal static class TestingAppChannelSmoke
 		var unrelated = Decode("""{"id":"103","type":21,"name":"other","parent_id":"102"}""");
 		var inventory = new GuildChannelInventory([category, regularChild, unrelated, protectedChild]);
 
-		Expect(ReferenceEquals(inventory.Find(category.Id), category) && inventory.Find(999) is null && inventory.Children(999).Count is 0,
+		Expect(ReferenceEquals(inventory.FindById(category.Id), category) && inventory.FindById(999) is null && inventory.GetChildren(999).Count is 0,
 			"The indexed snapshot finds channels by ID and handles missing categories.");
-		Expect(inventory.Children(category.Id).SequenceEqual([regularChild, protectedChild]) && inventory.Children(102).SequenceEqual([unrelated]),
+		Expect(inventory.GetChildren(category.Id).SequenceEqual([regularChild, protectedChild]) && inventory.GetChildren(102).SequenceEqual([unrelated]),
 			"Children stay in Discord order and are isolated by parent.");
-		Expect(TrackerAppChannelProtection.IsProtectedTarget(category, inventory.Children(category.Id), 999),
+		Expect(TrackerAppChannelProtection.IsProtectedTarget(category, inventory.GetChildren(category.Id), 999),
 			"The indexed children keep a protected channel visible to the cascade guard even when its app ID is missing.");
 	}
 
@@ -98,7 +98,7 @@ internal static class TestingAppChannelSmoke
 		var category = Decode(4, "null");
 		var managed = new Dictionary<ulong, ManagedTestingChannel>();
 		bool Check(DiscordChannel channel, bool cascade = false, ulong guild = guildId)
-			=> TestingAppChannelRoutes.MatchesDeletionCustody(guild, channel, managed, requireActivityManagement: cascade);
+			=> TestingAppChannelRoutes.IsDeletionTargetInScope(guild, channel, managed, requireActivityManagement: cascade);
 		Expect(Check(appChannel), "A manually created, app-linked channel does not require an Activity record for standalone deletion.");
 		Expect(!Check(appChannel, cascade: true) && !Check(category), "Category deletion still requires records for both the category and its children.");
 		Expect(!Check(unlinked) && !Check(appChannel, guild: guildId + 1), "Unlinked and wrong-guild targets are ineligible.");

@@ -24,7 +24,7 @@ import { ViewerAvatar } from "./viewer-avatar";
 import { openActivityLink } from "./discord-actions";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { describeActivityError } from "../activity/http";
-import { validId } from "../admin/test-bots/model";
+import { isDiscordSnowflake } from "../admin/test-bots/model";
 
 export const testingSelfServiceEndpoint = "/api/v1/activity/testing/bots";
 const adminRequests = "/api/v1/admin/bot-registration-requests";
@@ -140,7 +140,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	const selectedGuild = snapshot?.guilds.some((entry) => entry.id === guild) ? guild : snapshot?.guilds[0]?.id ?? "";
 	const requestAppId = registrationOpen ? botId.trim() : addingServer?.bot.botId ?? "";
 	const requestGuild = registrationOpen ? selectedGuild : addingServer?.guildId ?? "";
-	const visibilityPath = requestGuild && validId(requestAppId)
+	const visibilityPath = requestGuild && isDiscordSnowflake(requestAppId)
 		? testingSelfServiceEndpoint + "/registration-visibility?" + new URLSearchParams({ guildId: requestGuild, applicationId: requestAppId }) : "";
 	const [visibility, setVisibility] = useState<{ path: string; botPublic: boolean | null } | null>(null);
 	const fetchVisibility = useEffectEvent((path: string, signal: AbortSignal) =>
@@ -348,7 +348,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<ModalBody>
 					<form id={registrationFormId} className="form-stack" onSubmit={(event) => {
 						event.preventDefault();
-						if (!visibilityPending && selectedGuild && validId(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
+						if (!visibilityPending && selectedGuild && isDiscordSnowflake(botId.trim())) void submit("request", { guildId: selectedGuild, botId: botId.trim() }, purpose);
 					}}>
 						<RegistrationServerPicker guilds={snapshot.guilds} value={selectedGuild} onChange={setGuild} disabled={busy} />
 						<TextInput label="Application ID" value={botId} onChange={setBotId} required maxLength={20} disabled={busy} />
@@ -360,7 +360,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<ModalFooter className="testing-registration-actions">
 					<Button text="Cancel" variant="secondary" disabled={busy} onClick={() => setRegistrationOpen(false)} />
 					<Button type="submit" form={registrationFormId} text="Send request" variant="primary"
-						loading={busy || visibilityPending} disabled={busy || visibilityPending || !selectedGuild || !validId(botId.trim())} />
+						loading={busy || visibilityPending} disabled={busy || visibilityPending || !selectedGuild || !isDiscordSnowflake(botId.trim())} />
 				</ModalFooter>
 			</Modal>
 			<Modal open={addingServer !== null} onClose={() => { if (!busy) setAddingServer(null); }} dismissable={!busy} size="md">
@@ -519,7 +519,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 									{request.purpose && <Text variant="text-sm/normal" className="test-bot-request-note">{request.purpose}</Text>}
 								</div>
 								<div className="test-bot-counts testing-queue-actions">
-									{request.kind !== "removal" && <Button text="Add to server" icon={LinkExternalSmallIcon} iconPosition="end" size="sm" variant="primary" disabled={readOnly || !validId(request.botId) || !validId(request.guildId)}
+									{request.kind !== "removal" && <Button text="Add to server" icon={LinkExternalSmallIcon} iconPosition="end" size="sm" variant="primary" disabled={readOnly || !isDiscordSnowflake(request.botId) || !isDiscordSnowflake(request.guildId)}
 										onClick={() => void openActivityLink(botAuthorizationUrl(request))
 											.catch((cause) => onError(cause, "Couldn’t open Discord bot authorization"))} />}
 									<Button text={request.kind === "removal" ? "Review removal" : "Review approval"} size="sm" variant="secondary" disabled={readOnly} onClick={() => { setReviewError(""); setReview({ request, decision: "approved" }); }} />
