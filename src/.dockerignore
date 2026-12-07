@@ -13,3 +13,4 @@ vendor
 **/.npmrc.private
 wwwroot/public/site.js
 wwwroot/public/site.js.map
+wwwroot/public/chunks/

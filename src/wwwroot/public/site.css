@@ -259,15 +259,6 @@ h1 {
 	line-height: 1.3;
 }
 
-.feature-description {
-	max-width: 710px;
-	margin: 7px 0 0;
-	color: #b2b4be;
-	font-size: 13px;
-	line-height: 1.55;
-	white-space: pre-line;
-}
-
 .feature-count {
 	flex: none;
 	color: #a5a7b1;
@@ -381,6 +372,92 @@ h1 {
 	line-height: 1.7;
 	white-space: pre-line;
 }
+
+.detail-markdown {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.detail-markdown > * {
+	margin-block: 0 12px;
+}
+
+.detail-markdown > :last-child {
+	margin-block-end: 0;
+}
+
+.detail-markdown p {
+	white-space: pre-line;
+}
+
+.detail-markdown :is(ul, ol) {
+	padding-inline-start: 1.5em;
+}
+
+.detail-markdown blockquote {
+	margin-inline: 0;
+	padding-inline-start: 12px;
+	border-inline-start: 3px solid var(--line);
+}
+
+.detail-markdown a {
+	color: #aab4ff;
+}
+
+.detail-markdown :is(h1, h2, h3, h4, h5, h6) {
+	color: var(--ink);
+	font-size: 1.16em;
+	line-height: 1.3;
+	letter-spacing: normal;
+}
+
+.detail-markdown .tracker-markdown-subtext {
+	display: block;
+	color: var(--muted);
+	font-size: 13px;
+}
+
+.detail-markdown code {
+	padding: 1px 4px;
+	border-radius: 4px;
+	background: var(--raised);
+	font-family: ui-monospace, monospace;
+}
+
+.detail-markdown .tracker-code-block {
+	min-width: 0;
+	margin-inline: 0;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--paper);
+}
+
+.detail-markdown .tracker-code-block figcaption {
+	padding: 5px 12px;
+	border-bottom: 1px solid var(--line);
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.detail-markdown pre {
+	max-width: 100%;
+	margin: 0;
+	padding: 10px 12px;
+	overflow-x: auto;
+	white-space: pre;
+	overflow-wrap: normal;
+}
+
+.detail-markdown pre code {
+	padding: 0;
+	background: none;
+	color: var(--ink);
+}
+
+.detail-markdown :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in) { color: #aab4ff; }
+.detail-markdown :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #7acb96; }
+.detail-markdown :is(.hljs-title, .hljs-number, .hljs-literal, .hljs-attr, .hljs-variable) { color: #f0bf74; }
+.detail-markdown :is(.hljs-comment, .hljs-meta) { color: var(--muted); }
 
 .detail-meta {
 	margin: 18px 0 28px;

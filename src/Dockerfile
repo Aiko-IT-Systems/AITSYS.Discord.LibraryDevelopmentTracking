@@ -26,6 +26,7 @@ COPY --from=web-build /src/wwwroot/app.css ./wwwroot/app.css
 COPY --from=web-build /src/wwwroot/app.css.map ./wwwroot/app.css.map
 COPY --from=web-build /src/wwwroot/public/site.js ./wwwroot/public/site.js
 COPY --from=web-build /src/wwwroot/public/site.js.map ./wwwroot/public/site.js.map
+COPY --from=web-build /src/wwwroot/public/chunks/ ./wwwroot/public/chunks/
 RUN dotnet publish AITSYS.Discord.LibraryDevelopmentTracking.csproj -c ${BUILD_CONFIGURATION} -o /app/publish /p:UseAppHost=false /p:LangVersion=preview \
 	&& rm -rf /app/publish/runtimes/win-* /app/publish/runtimes/osx
 

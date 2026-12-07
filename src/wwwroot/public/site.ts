@@ -52,6 +52,7 @@ interface PublicFeatureDetails {
 	key: string;
 	title: string;
 	description: string | null;
+	description_markdown?: string | null;
 	category: string | null;
 	references: { kind: string; url: string }[];
 	media: { id: string; description: string; contentType: string; url: string }[];
@@ -94,6 +95,7 @@ const charts = new Set<Chart>();
 let chartObserver: IntersectionObserver | null = null;
 let detailChart: Chart | null = null;
 let detailLanguageChart: Chart | null = null;
+let unmountDetailMarkdown: (() => void) | null = null;
 
 function requiredElement<T extends Element>(selector: string): T {
 	const element = document.querySelector<T>(selector);
@@ -253,8 +255,6 @@ function buildFeatureCard(feature: PublicFeatureSummary): HTMLAnchorElement {
 	const head = node("div", "feature-head");
 	const copy = node("div", "feature-copy");
 	copy.append(node("h3", "", feature.title));
-	if (feature.description)
-		copy.append(node("p", "feature-description", feature.description));
 	head.append(copy);
 	link.append(head);
 	const metrics = node("div", "feature-insights");
@@ -313,6 +313,8 @@ function buildStatusBadge(statusValue: StatusValue): HTMLElement {
 }
 
 function renderFeatureDetail(feature: PublicFeatureDetails | undefined, loading = false, failed = false): void {
+	unmountDetailMarkdown?.();
+	unmountDetailMarkdown = null;
 	detailChart?.destroy();
 	detailChart = null;
 	detailLanguageChart?.destroy();
@@ -338,8 +340,18 @@ function renderFeatureDetail(feature: PublicFeatureDetails | undefined, loading 
 	botAvatar.removeAttribute("id");
 	const headingCopy = node("div", "detail-heading-copy");
 	headingCopy.append(node("h2", "detail-title", feature.title));
-	if (feature.description)
+	const markdownValue = feature.description_markdown;
+	if (markdownValue?.trim()) {
+		const markdown = node("div", "detail-description", feature.description);
+		headingCopy.append(markdown);
+		void import("./description").then(({ mountFeatureDescription }) => {
+			if (!markdown.isConnected) return;
+			markdown.classList.add("detail-markdown");
+			unmountDetailMarkdown = mountFeatureDescription(markdown, markdownValue);
+		}).catch(() => undefined); // Keep the plain description if the chunk fails to load.
+	} else if (feature.description) {
 		headingCopy.append(node("p", "detail-description", feature.description));
+	}
 	const chartsRow = node("div", "detail-charts");
 	const languagePanel = buildLanguageChartPanel();
 	languagePanel.classList.add("detail-language-panel");
