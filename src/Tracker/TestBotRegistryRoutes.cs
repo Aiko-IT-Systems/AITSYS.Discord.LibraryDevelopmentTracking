@@ -250,7 +250,7 @@ internal static class TestBotRegistryRoutes
 			if (!await authorize(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
-				return Results.Json(new { message = "Sign into Discord to remove an integration." }, statusCode: StatusCodes.Status401Unauthorized);
+				return Results.Json(new { message = "Sign into Discord to remove a bot." }, statusCode: StatusCodes.Status401Unauthorized);
 			if (!TryGetAllowedGuild(request.GuildId, guildIds, out var guildId))
 				return Results.NotFound(new { message = "That server is not configured for the bot registry." });
 			if (!TryRegistryId(request.BotId, out var botId) || !TryRegistryId(request.IntegrationId, out var integrationId))
@@ -276,6 +276,8 @@ internal static class TestBotRegistryRoutes
 
 			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 			timeout.CancelAfter(TimeSpan.FromSeconds(8));
+			var actor = TestBotJoinDiscovery.FormatId(session.UserId);
+			var channelCleanupIncomplete = false;
 			try
 			{
 				var listed = await guild.GetIntegrationsAsync(timeout.Token);
@@ -285,11 +287,30 @@ internal static class TestBotRegistryRoutes
 					integrations.Invalidate(guildId);
 					return Results.Conflict(new { message = "Discord no longer reports that exact bot integration. Refresh the registry before trying again." });
 				}
-				await guild.DeleteIntegrationAsync(match, timeout.Token);
+				var memberId = TestBotRetirement.ReadIntegrationBotId(match) ?? botId;
+				if (memberId == self.Id)
+					return Results.BadRequest(new { message = "The tracker bot cannot be removed through Admin." });
+
+				DiscordMember member;
+				try
+				{
+					member = await guild.GetMemberAsync(memberId, fetch: true, cancellationToken: timeout.Token);
+				}
+				catch (NotFoundException ex) when (TestBotRetirement.IsUnknownMember(ex.WebResponse.Response))
+				{
+					return Results.Conflict(new { message = "This app is installed without a bot member to kick. Remove it manually in Discord Server Settings." });
+				}
+				if (!member.IsBot)
+					return Results.Conflict(new { message = "Discord did not return a bot member for this installation." });
+
+				var reason = $"Testing registry removal by {actor}";
+				await member.RemoveAsync(reason, timeout.Token);
+				if (match.Application is { Id: not 0 } application)
+					channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, application.Id, reason, logger, timeout.Token);
 			}
 			catch (UnauthorizedException)
 			{
-				return Results.Conflict(new { message = "Discord denied integration removal. Check the tracker bot’s permissions." });
+				return Results.Conflict(new { message = "Discord denied the kick. Check the tracker bot’s permissions and role position." });
 			}
 			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException or Newtonsoft.Json.JsonException
 				|| (ex is OperationCanceledException && !token.IsCancellationRequested))
@@ -301,8 +322,7 @@ internal static class TestBotRegistryRoutes
 			}
 
 			integrations.Invalidate(guildId);
-			var actor = TestBotJoinDiscovery.FormatId(session.UserId);
-			logger.LogInformation("Admin {ActorId} removed bot {BotId} via integration {IntegrationId} in guild {GuildId}.", actor, botId, integrationId, guildId);
+			logger.LogInformation("Admin {ActorId} kicked bot {BotId} linked to integration {IntegrationId} in guild {GuildId}.", actor, botId, integrationId, guildId);
 			var retired = false;
 			try
 			{
@@ -310,10 +330,10 @@ internal static class TestBotRegistryRoutes
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				logger.LogWarning(ex, "Integration was removed from guild {GuildId}, but bot {BotId} retirement reconciliation failed.", guildId, botId);
+				logger.LogWarning(ex, "Bot was kicked from guild {GuildId}, but bot {BotId} retirement reconciliation failed.", guildId, botId);
 			}
 
-			return Results.Json(new { simulated = false, retired });
+			return Results.Json(new { simulated = false, retired, channelCleanupIncomplete });
 		});
 
 		app.MapPost(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth,

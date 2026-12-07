@@ -139,7 +139,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 		let refreshGuild = "";
 		try {
 			const { guildId: selected, botId, integrationId, guildName: server } = removal;
-			const result = await fetchActivityJson<{ simulated: boolean; retired: boolean }>(endpoint + "/remove-integration", {
+			const result = await fetchActivityJson<{ simulated: boolean; retired: boolean; channelCleanupIncomplete?: boolean }>(endpoint + "/remove-integration", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ guildId: selected, botId, integrationId }),
@@ -147,6 +147,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 			setRemoval(null);
 			refreshGuild = selected;
 			onSuccess?.(result.simulated ? "Removal previewed. No Discord changes were made."
+				: result.channelCleanupIncomplete ? `Bot kicked from ${server}, but channel cleanup was incomplete.`
 				: result.retired ? `Bot removed from ${server} and retired.` : `Bot removed from ${server}.`);
 		} catch (cause) {
 			setRemovalError(describeActivityError(cause));
@@ -463,7 +464,7 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 															setConfirmation({ draft: toDraft(bot), action: bot.retiredAt ? "restore" : "retire" });
 														}} />
 												</>)}
-												{snapshot?.integrationRemovalTargets?.[bot.botId] && <Button text="Remove integration" variant="critical-primary" size="sm"
+												{snapshot?.integrationRemovalTargets?.[bot.botId] && <Button text="Remove bot" variant="critical-primary" size="sm"
 													disabled={readOnly || busy || !!draft || !!confirmation || !!removal || !!importPreview} onClick={() => {
 														const integrationId = snapshot?.integrationRemovalTargets?.[bot.botId];
 														if (!guildId || !integrationId) return;
@@ -477,16 +478,16 @@ export function TestBotRegistryPanel({ readOnly, fetchActivityJson, onError, onS
 							})}
 						</div>
 						<Modal open={removal !== null} onClose={() => { if (!activeRequest.current) setRemoval(null); }} dismissable={!busy} size="md">
-							<ModalHeader title="Remove bot integration?" subtitle={removal?.guildName} />
+							<ModalHeader title="Remove bot?" subtitle={removal?.guildName} />
 							<ModalBody>
 								{removal && <div className="form-stack">
-									<Text variant="text-sm/normal">Remove {removal.botName} from {removal.guildName} and delete its associated webhooks? Other servers won’t be affected.</Text>
+									<Text variant="text-sm/normal">Kick {removal.botName} from {removal.guildName} and delete channels Discord links to its app? Other servers won’t be affected.</Text>
 									{removalError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{removalError}</Text>}
 								</div>}
 							</ModalBody>
 							<ModalActionBar actions={[
 								{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setRemoval(null) },
-								{ text: "Remove integration", variant: "critical-primary", disabled: readOnly || busy || removal?.guildId !== guildId,
+								{ text: "Kick and clean up", variant: "critical-primary", disabled: readOnly || busy || removal?.guildId !== guildId,
 									loading: busy, onClick: () => void removeIntegration() },
 							]} />
 						</Modal>

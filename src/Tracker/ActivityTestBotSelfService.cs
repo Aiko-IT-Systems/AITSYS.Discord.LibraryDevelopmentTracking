@@ -418,6 +418,7 @@ internal static class ActivityTestBotSelfService
 		TrackerDbContext db, Guid id, string actor, bool designPreview, bool localPreview, GuildAppIntegrations integrations,
 		ILogger<TestBotRegistryService> logger, CancellationToken token)
 	{
+		var channelCleanupIncomplete = false;
 		// Serialize review with registration approvals and keep ownership stable while talking to Discord.
 		await using (var transaction = await db.Database.BeginTransactionAsync(token))
 		{
@@ -467,14 +468,19 @@ internal static class ActivityTestBotSelfService
 					{
 					}
 
-					if (member is { IsBot: false } || member?.JoinedAt > request.CreatedAt
+					if (targetMemberId == self.Id || member is { IsBot: false } || member?.JoinedAt > request.CreatedAt
 						|| (entry?.RetiredAt is not null && (member is not null || matches.Length is not 0)))
 						return Error(409, "This app’s installation changed after the request. Ask the maintainer to submit a new request.");
 
-					if (matches is [var integration])
-						await guild.DeleteIntegrationAsync(integration, deadline.Token);
-					else if (member is not null)
-						await member.RemoveAsync($"Testing removal approved by {actor} · request {request.Id:D}", deadline.Token);
+					if (member is not null)
+					{
+						var reason = $"Testing removal approved by {actor} · request {request.Id:D}";
+						await member.RemoveAsync(reason, deadline.Token);
+						if (matches is [var integration] && integration.Application is { Id: not 0 } application)
+							channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, application.Id, reason, logger, deadline.Token);
+					}
+					else if (matches.Length is not 0)
+						return Error(409, "This app is installed without a bot member to kick. Remove it manually in Discord Server Settings.");
 					else if (listed.Count >= GuildAppIntegrations.SlotLimit)
 						return Error(409, "Discord’s integration list is full, so absence can’t be verified. Check Server Settings first.");
 					else if (await TestBotRetirement.ReadPresenceAsync(discord, guildId, botId, deadline.Token) is not false)
@@ -517,7 +523,7 @@ internal static class ActivityTestBotSelfService
 			}
 		}
 
-		return Results.Json(new { decision = "approved" });
+		return Results.Json(new { decision = "approved", channelCleanupIncomplete });
 	}
 
 	internal static bool CanApproveAdditionalServer(TestBotRegistryEntry[] otherEntries, string requester)

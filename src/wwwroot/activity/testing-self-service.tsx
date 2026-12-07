@@ -420,6 +420,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 	const [review, setReview] = useState<{ request: StaffRequest; decision: "approved" | "declined" } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [reviewError, setReviewError] = useState("");
+	const [reviewNotice, setReviewNotice] = useState("");
 	const approvingRemoval = review?.decision === "approved" && review.request.kind === "removal";
 	const approvingRegistration = review?.decision === "approved" && !approvingRemoval;
 
@@ -437,8 +438,10 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 		if (!review || busy) return;
 		setBusy(true);
 		setReviewError("");
+		setReviewNotice("");
 		try {
-			await fetchActivityJson(adminRequests + "/" + encodeURIComponent(review.request.id), postJson({ decision: review.decision }));
+			const result = await fetchActivityJson<{ channelCleanupIncomplete?: boolean }>(adminRequests + "/" + encodeURIComponent(review.request.id), postJson({ decision: review.decision }));
+			if (result.channelCleanupIncomplete) setReviewNotice("Bot kicked, but channel cleanup was incomplete. Check the selected server in Discord.");
 			++requestRefresh.current;
 			setRequests((existing) => existing?.filter((item) => item.id !== review.request.id) ?? []);
 			setReview(null);
@@ -457,6 +460,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 				<Text variant="heading-lg/semibold" tag="h2">Bot Requests{requests ? " (" + requests.length + ")" : ""}</Text>
 			</header>
 			<div className="admin-access-content test-bot-registry">
+				{reviewNotice && <Text variant="text-sm/medium" tag="p" role="status">{reviewNotice}</Text>}
 				{requests === null ? <Text variant="text-sm/normal">Loading requests…</Text> : !requests.length
 					? <Text variant="text-sm/normal">No pending requests.</Text> : requests.map((request) => (
 						<Card key={request.id} padding={12}>
@@ -488,7 +492,7 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 						<BotIdentity bot={review.request} onError={onError} />
 						<RequesterProfile request={review.request} onError={onError} />
 						<Text variant="text-sm/normal">{approvingRemoval
-							? `Remove this app from ${review.request.serverName}. Removing the integration also deletes its associated webhooks. The registry only retires the app once it’s verified absent from all managed servers.`
+							? `Remove this app from ${review.request.serverName}. This kicks the bot and deletes channels Discord links to its app. The registry only retires the app once it’s verified absent from all managed servers.`
 							: approvingRegistration ? "Register this bot in the requested server with the requester as maintainer. The bot must already be there. Any existing registration in another server stays unchanged."
 								: "Close this request without changing the registry."}</Text>
 						{reviewError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{reviewError}</Text>}

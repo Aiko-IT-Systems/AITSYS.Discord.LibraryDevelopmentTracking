@@ -22,6 +22,20 @@ internal static class TestBotRetirementSmoke
 			]
 			""";
 		var items = DiscordJson.DeserializeIEnumerableObject<List<DiscordIntegration>>(payload, null);
+		const string channelsPayload = """
+			[
+				{"id":"200","guild_id":"10","type":0,"application_id":"101"},
+				{"id":"201","guild_id":"10","type":0,"application_id":"102"},
+				{"id":"202","guild_id":"11","type":0,"application_id":"101"},
+				{"id":"203","guild_id":"10","type":4,"application_id":"101"},
+				{"id":"204","type":3,"application_id":"101"},
+				{"id":"205","guild_id":"10","type":0}
+			]
+			""";
+		var channels = DiscordJson.DeserializeIEnumerableObject<List<DiscordChannel>>(channelsPayload, null);
+		Expect(channels.Where(channel => TestBotRemoval.IsAppChannel(channel, 10, 101))
+			.Select(channel => channel.Id).SequenceEqual([200UL]),
+			"channel cleanup matches the exact app in the selected guild and excludes categories and DMs");
 		var integrationSnapshot = GuildAppIntegrations.Summarize(items);
 		Expect(integrationSnapshot.FindRemovalTarget(102, 999) == 100
 			&& integrationSnapshot.FindRemovalTarget(111, 999) == 110 && integrationSnapshot.FindRemovalTarget(131, 999) is null
