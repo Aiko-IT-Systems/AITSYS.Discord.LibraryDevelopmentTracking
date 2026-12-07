@@ -99,7 +99,8 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 	const serverFull = snapshot?.serverChannels?.remaining === 0;
 	const categoriesFull = snapshot?.serverCategories?.remaining === 0;
 	const defaultFull = snapshot?.defaultCategory?.remaining === 0;
-	const creationBlocked = serverFull || (draft?.category ? categoriesFull
+	const hasEligibleBot = !!snapshot?.apps.length;
+	const creationBlocked = !hasEligibleBot || serverFull || (draft?.category ? categoriesFull
 		: draft?.parent ? snapshot?.channels.find(({ id }) => id === draft.parent?.id)?.childSlots?.remaining === 0 : defaultFull);
 	const valid = draft && (draft.target ? (!renaming || validName) && (renaming || accessChanged)
 		: !creationBlocked && validName && (draft.category || draft.appIds.length > 0));
@@ -167,7 +168,7 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 
 	const actions = (channel: Channel) => <div className="testing-channel-actions">
 		{!channel.protected && channel.canAddChannel && <ActionTooltipButton tooltip={serverFull ? "The server is out of channel slots" : channel.childSlots?.remaining === 0 ? "This app category is full" : "Add app channel"} aria-label={`Add app channel to ${channel.name}`}
-			icon={PlusIcon} variant="secondary" size="sm" disabled={serverFull || channel.childSlots?.remaining === 0 || !snapshot?.apps.length} onClick={() => newDraft(false, channel)} />}
+			icon={PlusIcon} variant="secondary" size="sm" disabled={!hasEligibleBot || serverFull || channel.childSlots?.remaining === 0} onClick={() => newDraft(false, channel)} />}
 		{!channel.isCategory && <ActionTooltipButton tooltip="Open channel" aria-label={`Open channel ${channel.name}`}
 			icon={LinkExternalSmallIcon} variant="secondary" size="sm"
 			onClick={() => void openActivityLink("https://discord.com/channels/" + server.id + "/" + channel.id)} />}
@@ -218,9 +219,9 @@ function ChannelManager({ server, servers, selectServer, fetchActivityJson, onEr
 					</div>
 					<ActionTooltipButton aria-label="Refresh app channels" tooltip="Refresh app channels" icon={RefreshIcon}
 							variant="secondary" size="md" loading={refreshing} aria-busy={refreshing} disabled={refreshing || busy || !!draft || !!deleting} onClick={() => setReload((value) => value + 1)} />
-					{snapshot?.allowCategories && <Button text="Create category" variant="secondary" size="md" disabled={serverFull || categoriesFull}
+					{snapshot?.allowCategories && <Button text="Create category" variant="secondary" size="md" disabled={!hasEligibleBot || serverFull || categoriesFull}
 							onClick={() => newDraft(true)} />}
-					{snapshot && !readOnly && <Button text="Create app channel" variant="primary" size="md" disabled={serverFull || defaultFull || !snapshot.canCreate || !snapshot.apps.length}
+					{snapshot && !readOnly && <Button text="Create app channel" variant="primary" size="md" disabled={!hasEligibleBot || serverFull || defaultFull || !snapshot.canCreate}
 							onClick={() => newDraft(false)} />}
 				</div>
 			</div>

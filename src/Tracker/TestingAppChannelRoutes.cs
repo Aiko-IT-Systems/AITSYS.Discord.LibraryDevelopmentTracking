@@ -214,6 +214,8 @@ internal static partial class TestingAppChannelRoutes
 					return Results.Json(new { updated });
 				}
 
+				if (access.Apps.Count is 0)
+					return Error(403, "Maintain an eligible bot in this server before creating app channels or categories.");
 				if (!TryIds(input.AppIds ?? [], input.Category ? MaxAppsPerCategory : 1, out var apps)
 					|| (!input.Category && apps.Length is 0) || !apps.All(access.Apps.ContainsKey))
 					return Error(403, "Only active bots you maintain in this server can get app channels.");
