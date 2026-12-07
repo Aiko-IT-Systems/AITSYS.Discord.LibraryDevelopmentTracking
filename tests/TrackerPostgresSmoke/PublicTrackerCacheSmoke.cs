@@ -100,6 +100,12 @@ internal static class PublicTrackerCacheSmoke
 		const string details = summary + "/public-cache-smoke";
 		var attachment = $"{details}/media/{media.Id:D}";
 		var initialSummary = await http.GetStringAsync(summary, token);
+		Expect(commands.CatalogueSql is { } overviewSql
+			&& !overviewSql.Contains("\"PullRequestLink\"", StringComparison.Ordinal)
+			&& !overviewSql.Contains("\"RepositoryUrl\"", StringComparison.Ordinal)
+			&& !overviewSql.Contains("\"CommitUrl\"", StringComparison.Ordinal)
+			&& !overviewSql.Contains("\"Version\"", StringComparison.Ordinal),
+			"the cold public overview reads only summary columns, not library details");
 		using var catalogue = JsonDocument.Parse(initialSummary);
 		var summaryFeature = catalogue.RootElement.GetProperty("features").EnumerateArray().Single(item => item.GetProperty("key").GetString() == feature.Key);
 		Expect(summaryFeature.GetProperty("description").GetString() == plain && !summaryFeature.TryGetProperty("description_markdown", out _), "the public catalogue returns only plain description text");
@@ -198,10 +204,13 @@ internal static class PublicTrackerCacheSmoke
 
 		internal int TotalReads => Volatile.Read(ref this._totalReads);
 		internal int ProjectionReads => Volatile.Read(ref this._projectionReads);
+		internal string? CatalogueSql { get; private set; }
 
 		public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
 		{
 			Interlocked.Increment(ref this._totalReads);
+			if (command.CommandText.Contains("public_feature_catalog", StringComparison.Ordinal))
+				this.CatalogueSql = command.CommandText;
 			if (!command.CommandText.Contains("public_tracker_cache_revision", StringComparison.Ordinal))
 				Interlocked.Increment(ref this._projectionReads);
 

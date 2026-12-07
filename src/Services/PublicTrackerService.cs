@@ -27,12 +27,25 @@ public sealed class PublicTrackerService(PublicTrackerDbContext db, TrackerReadC
 		var rows = await this._db.Features.AsNoTracking()
 			.OrderBy(row => row.Title)
 			.ThenBy(row => row.LibraryName)
+			.Select(row => new
+			{
+				row.FeatureId,
+				row.FeatureKey,
+				row.Title,
+				row.Description,
+				row.Category,
+				row.DiscordReleaseDate,
+				row.LibraryKey,
+				row.LibraryName,
+				row.Language,
+				row.Status
+			})
 			.ToListAsync(cancellationToken);
 
 		var features = rows.GroupBy(row => new { row.FeatureId, row.FeatureKey, row.Title, row.Description, row.Category, row.DiscordReleaseDate })
 			.Select(group =>
 			{
-				var libraries = group.Where(HasLibraryStatus).ToList();
+				var libraries = group.Where(row => row is { LibraryName: not null, Language: not null, Status: not null }).ToList();
 				var breakdown = TrackerStatusBreakdown.Count(libraries.Select(row => (row.Language!, row.Status!)));
 				var summary = new PublicFeatureSummaryDto(group.Key.FeatureKey, group.Key.Title, PublicDescriptionText.FromMarkdown(group.Key.Description),
 					group.Key.Category, group.Key.DiscordReleaseDate, libraries.Count);
