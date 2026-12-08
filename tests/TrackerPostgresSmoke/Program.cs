@@ -5,7 +5,11 @@
 using System.Globalization;
 using System.Reflection;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using Microsoft.EntityFrameworkCore;
@@ -110,7 +114,7 @@ try
 	Expect(await GuildRoleSettings.FindAsync(setup, 995010, cancellationToken) is
 		{ AllowAppChannelCreation: false, AllowAppChannelCategories: false, AppChannelCategoryId: null, AppChannelBeforeCategoryId: null },
 		"App-channel creation and categories stay off after migration.");
-	var migratedBot = await setup.Set<TestBotRegistryEntry>().AsNoTracking()
+	var migratedBot = await setup.Set<BotRegistryEntry>().AsNoTracking()
 		.SingleAsync(row => row.GuildId == "401" && row.BotId == "402", cancellationToken);
 	Expect(migratedBot.MaintainerIds.SequenceEqual(["403"]) && migratedBot.Purpose == "Keep registry metadata" && migratedBot.RetiredAt is not null,
 		"removing the legacy label preserves existing bot registrations and metadata");
@@ -232,20 +236,20 @@ static async Task VerifyTestBotSelfServiceQueriesAsync(TrackerDbContext db, Canc
 	string[] configured = [primary, playground, other];
 	var now = DateTimeOffset.UtcNow;
 	db.AddRange(
-		new TestBotRegistryEntry { GuildId = playground, BotId = "994010", MaintainerIds = [owner], UpdatedAt = now },
-		new TestBotRegistryEntry { GuildId = playground, BotId = "994011", MaintainerIds = ["994099"], UpdatedAt = now },
-		new TestBotRegistryEntry { GuildId = other, BotId = "994012", MaintainerIds = [owner], UpdatedAt = now },
-		new TestBotRegistryEntry { GuildId = playground, BotId = "994013", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now },
-		new TestBotJoinEvidence { GuildId = playground, BotId = "994020", InstallerId = owner, JoinedAt = now },
-		new TestBotJoinEvidence { GuildId = playground, BotId = "994011", InstallerId = owner, JoinedAt = now },
-		new TestBotJoinEvidence { GuildId = playground, BotId = "994012", InstallerId = owner, JoinedAt = now },
-		new TestBotJoinEvidence { GuildId = primary, BotId = "994021", InstallerId = owner, JoinedAt = now },
-		new TestBotJoinEvidence { GuildId = playground, BotId = "994022", InstallerId = owner, JoinedAt = now },
-		new TestBotJoinEvidence { GuildId = other, BotId = "994023", InstallerId = owner, JoinedAt = now },
-		new TestBotRegistryAuditEntry { GuildId = playground, BotId = "994022", ActorId = owner, Action = "unassign", OccurredAt = now.AddSeconds(1) });
+		new BotRegistryEntry { GuildId = playground, BotId = "994010", MaintainerIds = [owner], UpdatedAt = now },
+		new BotRegistryEntry { GuildId = playground, BotId = "994011", MaintainerIds = ["994099"], UpdatedAt = now },
+		new BotRegistryEntry { GuildId = other, BotId = "994012", MaintainerIds = [owner], UpdatedAt = now },
+		new BotRegistryEntry { GuildId = playground, BotId = "994013", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now },
+		new BotJoinEvidence { GuildId = playground, BotId = "994020", InstallerId = owner, JoinedAt = now },
+		new BotJoinEvidence { GuildId = playground, BotId = "994011", InstallerId = owner, JoinedAt = now },
+		new BotJoinEvidence { GuildId = playground, BotId = "994012", InstallerId = owner, JoinedAt = now },
+		new BotJoinEvidence { GuildId = primary, BotId = "994021", InstallerId = owner, JoinedAt = now },
+		new BotJoinEvidence { GuildId = playground, BotId = "994022", InstallerId = owner, JoinedAt = now },
+		new BotJoinEvidence { GuildId = other, BotId = "994023", InstallerId = owner, JoinedAt = now },
+		new BotRegistryAuditEntry { GuildId = playground, BotId = "994022", ActorId = owner, Action = "unassign", OccurredAt = now.AddSeconds(1) });
 	await db.SaveChangesAsync(token);
 
-	var routes = typeof(TestBotRegistryEntry).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ActivityTestBotSelfService")!;
+	var routes = typeof(ActivityTestBotSelfService);
 	var registered = await InvokeListAsync("ListRegisteredAsync", [db, owner, memberGuilds, token]);
 	var claimable = await InvokeListAsync("ListClaimableAsync", [db, owner, primary, memberGuilds, configured, token]);
 	Expect(registered.SequenceEqual(["994010"]), "members only see their active registrations in eligible servers");
@@ -333,7 +337,7 @@ static async Task VerifyGitHubSyncOverviewAsync(DbContextOptions<TrackerDbContex
 		new() { ImplementationId = otherId, RepositoryOwner = "TestOrg", RepositoryName = "OtherLib", Number = 2, Url = "https://github.com/TestOrg/OtherLib/pull/2" });
 	await db.SaveChangesAsync(cancellationToken);
 
-	var reader = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.GitHubSyncOverview")!
+	var reader = typeof(GitHubSyncOverview)
 		.GetMethod("ReadAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
 	var request = (Task)reader.Invoke(null, [db, true, true, 600, "TestOrg", cancellationToken])!;
 	await request;

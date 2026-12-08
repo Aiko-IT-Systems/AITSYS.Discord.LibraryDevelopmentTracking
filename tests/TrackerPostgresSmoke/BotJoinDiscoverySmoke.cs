@@ -4,7 +4,11 @@
 
 using System.Reflection;
 
-using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Handlers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp.Entities;
 
@@ -16,11 +20,11 @@ internal static class BotJoinDiscoverySmoke
 {
 	internal static async Task VerifyAsync(TrackerDbContext database, DbContextOptions<TrackerDbContext> options, CancellationToken token)
 	{
-		var discovery = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinDiscovery", true)!;
+		var discovery = typeof(BotJoinDiscovery);
 		var read = discovery.GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!;
 		var store = discovery.GetMethod("StoreAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
 
-		TestBotJoinEvidence? Parse(int type, bool bot, string actor)
+		BotJoinEvidence? Parse(int type, bool bot, string actor)
 		{
 			var payload = $$"""
 				{
@@ -30,7 +34,7 @@ internal static class BotJoinDiscoverySmoke
 				}
 				""";
 			var message = JsonConvert.DeserializeObject<DiscordMessage>(payload)!;
-			return (TestBotJoinEvidence?)read.Invoke(null, [401UL, message]);
+			return (BotJoinEvidence?)read.Invoke(null, [401UL, message]);
 		}
 
 		const string installer = """{"id":"404","username":"installer","bot":false}""";
@@ -40,21 +44,21 @@ internal static class BotJoinDiscoverySmoke
 			&& Parse(7, true, """{"id":"404","username":"other bot","bot":true}""") is null,
 			"ordinary messages, human joins, missing actors, and bot actors are ignored");
 
-		Task<int> Write(params TestBotJoinEvidence[] values) => (Task<int>)store.Invoke(null, [database, "401", values, token])!;
-		var older = new TestBotJoinEvidence { GuildId = "401", BotId = "402", InstallerId = "405", JoinedAt = join!.JoinedAt.AddMinutes(-1) };
-		var unregistered = new TestBotJoinEvidence { GuildId = "401", BotId = "407", InstallerId = "409", JoinedAt = join.JoinedAt };
-		var otherGuild = new TestBotJoinEvidence { GuildId = "499", BotId = "411", InstallerId = "404", JoinedAt = join.JoinedAt };
+		Task<int> Write(params BotJoinEvidence[] values) => (Task<int>)store.Invoke(null, [database, "401", values, token])!;
+		var older = new BotJoinEvidence { GuildId = "401", BotId = "402", InstallerId = "405", JoinedAt = join!.JoinedAt.AddMinutes(-1) };
+		var unregistered = new BotJoinEvidence { GuildId = "401", BotId = "407", InstallerId = "409", JoinedAt = join.JoinedAt };
+		var otherGuild = new BotJoinEvidence { GuildId = "499", BotId = "411", InstallerId = "404", JoinedAt = join.JoinedAt };
 		Expect(await Write(older, join, unregistered, otherGuild) == 2, "one latest hint per bot and guild");
 		Expect(await Write(join, older) == 0, "replays and older history do not overwrite new data");
-		var evidence = await database.Set<TestBotJoinEvidence>().AsNoTracking().Where(row => row.GuildId == "401").ToArrayAsync(token);
+		var evidence = await database.Set<BotJoinEvidence>().AsNoTracking().Where(row => row.GuildId == "401").ToArrayAsync(token);
 		Expect(evidence.Length == 2 && evidence.Any(row => row.BotId == "402" && row.InstallerId == "404")
-			&& !await database.Set<TestBotJoinEvidence>().AnyAsync(row => row.GuildId == "499", token), "only targeted evidence is persisted");
-		var registrations = await database.Set<TestBotRegistryEntry>().AsNoTracking().Where(row => row.GuildId == "401").ToArrayAsync(token);
+			&& !await database.Set<BotJoinEvidence>().AnyAsync(row => row.GuildId == "499", token), "only targeted evidence is persisted");
+		var registrations = await database.Set<BotRegistryEntry>().AsNoTracking().Where(row => row.GuildId == "401").ToArrayAsync(token);
 		Expect(registrations is [{ BotId: "402", RetiredAt: not null, MaintainerIds: ["403"] }], "existing registry state and manual assignments are untouched");
 		Console.WriteLine("Passed: join actor extraction, durable installer evidence, replay safety, and no registry mutations.");
 
-		var registry = new TestBotRegistryService(database);
-		var registryType = typeof(TestBotRegistryService);
+		var registry = new BotRegistryService(database);
+		var registryType = typeof(BotRegistryService);
 		var readExisting = registryType.GetMethod("ReadRegisteredBotIdsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 		var bulkImport = registryType.GetMethod("ImportMissingAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 		var allowed = new[] { "401", "498" };
@@ -65,11 +69,11 @@ internal static class BotJoinDiscoverySmoke
 
 		Expect(await Import("401") == 2, "one bulk import adds all missing bots");
 		Expect(await Import("401") == 0 && await Import("498") == 0, "bulk import is idempotent and skips known bots across configured servers");
-		var imported = await database.Set<TestBotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
+		var imported = await database.Set<BotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
 			.Where(row => row.GuildId == "401" && row.BotId != "402").OrderBy(row => row.BotId).ToArrayAsync(token);
 		Expect(imported is [{ BotId: "407" }, { BotId: "408" }]
 			&& imported.All(row => row.MaintainerIds.Length is 0 && row.Observation is not null), "new records are observed and have no inferred maintainers");
-		var audited = await database.Set<TestBotRegistryAuditEntry>().AsNoTracking()
+		var audited = await database.Set<BotRegistryAuditEntry>().AsNoTracking()
 			.Where(row => row.GuildId == "401" && row.Action == "import").OrderBy(row => row.BotId).ToArrayAsync(token);
 		Expect(audited.Select(row => row.BotId).SequenceEqual(["407", "408"]) && audited.All(row => row.ActorId == "404"),
 			"only inserted accounts receive an import audit entry with the confirming admin");
@@ -80,10 +84,10 @@ internal static class BotJoinDiscoverySmoke
 		await VerifyAutoRestoreAsync(options, token);
 	}
 
-	private static async Task VerifyOwnerAssignmentAsync(TestBotJoinEvidence join, Func<TestBotJoinEvidence[], Task<int>> write,
+	private static async Task VerifyOwnerAssignmentAsync(BotJoinEvidence join, Func<BotJoinEvidence[], Task<int>> write,
 		DbContextOptions<TrackerDbContext> options, CancellationToken token)
 	{
-		var handlers = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinInteractions", true)!;
+		var handlers = typeof(BotJoinInteractions);
 		var build = handlers.GetMethod("BuildAnnouncement", BindingFlags.Static | BindingFlags.NonPublic)!;
 		var notice = (DiscordMessageBuilder)build.Invoke(null, [join, 1446400000000000000UL, 555UL, false, false])!;
 		var components = (IEnumerable<DiscordComponent>)typeof(DiscordMessageBuilder).GetProperty("Components",
@@ -98,17 +102,17 @@ internal static class BotJoinDiscoverySmoke
 				{ Label: "Assign different owner", Style: DisCatSharp.Enums.ButtonStyle.Secondary, CustomId: "test-bot-owner-other:402:1446400000000000000" }
 			], "the Discord card binds both actions to the original join and shows separate installer info");
 
-		var assign = typeof(TestBotRegistryService).GetMethod("AssignJoinOwnerAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+		var assign = typeof(BotRegistryService).GetMethod("AssignJoinOwnerAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 		var allowed = new[] { "401", "498" };
 		async Task<int> Assign(string guild, string bot, DateTimeOffset when, ulong actor, ulong owner, bool admin = false, bool self = true)
 		{
 			await using var context = new TrackerDbContext(options);
 			try
 			{
-				await (Task)assign.Invoke(new TestBotRegistryService(context), [guild, bot, when, actor, owner, admin, self, allowed, token])!;
+				await (Task)assign.Invoke(new BotRegistryService(context), [guild, bot, when, actor, owner, admin, self, allowed, token])!;
 				return 200;
 			}
-			catch (TestBotRegistryException ex)
+			catch (BotRegistryException ex)
 			{
 				return ex.StatusCode;
 			}
@@ -137,14 +141,14 @@ internal static class BotJoinDiscoverySmoke
 			"an admin can choose a different owner for a previously imported bot");
 
 		await using var verify = new TrackerDbContext(options);
-		var assigned = await verify.Set<TestBotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
+		var assigned = await verify.Set<BotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
 			.SingleAsync(row => row.GuildId == "401" && row.BotId == "407", token);
-		var audit = await verify.Set<TestBotRegistryAuditEntry>().AsNoTracking()
+		var audit = await verify.Set<BotRegistryAuditEntry>().AsNoTracking()
 			.Where(row => row.GuildId == "401" && row.Action == "assign-owner").ToArrayAsync(token);
 		Expect(assigned.Purpose == "Keep unassigned" && assigned.MaintainerIds.SequenceEqual(["409"])
 			&& assigned.Observation is not null && audit.Length == 3 && audit.Any(row => row.BotId == "407" && row.ActorId == "405"),
 			"existing metadata survives and only successful assignments are audited");
-		var registry = new TestBotRegistryService(verify);
+		var registry = new BotRegistryService(verify);
 		var cleared = await registry.MutateAsync(new("401", "407", [], assigned.Purpose, assigned.LibraryId, assigned.Revision, "save"), "405", token);
 		var saved = (await registry.ListAsync("401", token)).Single(row => row.BotId == "407");
 		Expect(saved.MaintainerIds.Length is 0 && saved.Purpose == assigned.Purpose && saved.LastSeenAt == assigned.Observation?.LastSeenAt
@@ -159,18 +163,18 @@ internal static class BotJoinDiscoverySmoke
 		var manualRegistrations = (await registry.ListAsync("401", token)).Where(row => row.BotId is "414" or "415").ToArray();
 		Expect(registered.MaintainerIds.Length is 0 && omitted.MaintainerIds.Length is 0 && manualRegistrations.Length is 2
 			&& manualRegistrations.All(row => row.MaintainerIds.Length is 0), "manual registration accepts empty and omitted maintainers");
-		Expect(await verify.Set<TestBotRegistryAuditEntry>().AsNoTracking()
+		Expect(await verify.Set<BotRegistryAuditEntry>().AsNoTracking()
 			.CountAsync(row => row.GuildId == "401" && (row.BotId == "414" || row.BotId == "415") && row.Action == "register", token) is 2,
 			"unassigned registrations are audited normally");
 
-		async Task ExpectInvalidMaintainersAsync(TestBotRegistryMutation mutation)
+		async Task ExpectInvalidMaintainersAsync(BotRegistryMutation mutation)
 		{
 			try
 			{
 				await registry.MutateAsync(mutation, "405", token);
 				throw new InvalidOperationException("Invalid maintainer input was accepted.");
 			}
-			catch (TestBotRegistryException ex) when (ex.StatusCode is 400)
+			catch (BotRegistryException ex) when (ex.StatusCode is 400)
 			{
 			}
 		}
@@ -186,12 +190,12 @@ internal static class BotJoinDiscoverySmoke
 		await using var db = new TrackerDbContext(options);
 		var library = new TrackedLibrary { Key = "auto-restore-fixture", Name = "Auto-restore fixture", Language = "C#" };
 		var retiredAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 3000);
-		var owned = new TestBotRegistryEntry
+		var owned = new BotRegistryEntry
 		{
 			GuildId = "498", BotId = "422", LibraryId = library.Id, MaintainerIds = ["403", "406"],
 			Purpose = "Keep the original details", UpdatedAt = retiredAt, RetiredAt = retiredAt
 		};
-		var unassigned = new TestBotRegistryEntry
+		var unassigned = new BotRegistryEntry
 		{
 			GuildId = "498", BotId = "423", MaintainerIds = [], UpdatedAt = retiredAt, RetiredAt = retiredAt
 		};
@@ -199,45 +203,45 @@ internal static class BotJoinDiscoverySmoke
 		await db.SaveChangesAsync(token);
 		var originalRevision = owned.Revision;
 
-		var discovery = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinDiscovery", true)!;
+		var discovery = typeof(BotJoinDiscovery);
 		var record = discovery.GetMethod("RecordLiveJoinAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-		async Task<(bool, bool, bool)> RecordAsync(TestBotJoinEvidence join)
+		async Task<(bool, bool, bool)> RecordAsync(BotJoinEvidence join)
 		{
 			await using var context = new TrackerDbContext(options);
 			return await (Task<(bool, bool, bool)>)record.Invoke(null, [context, join, token])!;
 		}
 
 		var joinedAt = retiredAt.AddSeconds(1);
-		var join = new TestBotJoinEvidence { GuildId = "498", BotId = "422", InstallerId = "405", JoinedAt = joinedAt };
+		var join = new BotJoinEvidence { GuildId = "498", BotId = "422", InstallerId = "405", JoinedAt = joinedAt };
 		Expect(await RecordAsync(new() { GuildId = "401", BotId = "422", InstallerId = "405", JoinedAt = joinedAt }) == (true, false, false)
 			&& await RecordAsync(new() { GuildId = "498", BotId = "422", InstallerId = "405", JoinedAt = retiredAt.AddSeconds(-1) }) == (true, false, false)
-			&& await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.GuildId == "498" && row.BotId == "422" && row.RetiredAt != null, token),
+			&& await db.Set<BotRegistryEntry>().AnyAsync(row => row.GuildId == "498" && row.BotId == "422" && row.RetiredAt != null, token),
 			"joins in another server or before retirement do not restore the registration");
 
 		var results = await Task.WhenAll(RecordAsync(join), RecordAsync(join));
 		Expect(results.Count(result => result == (true, true, true)) is 1 && results.Count(result => result == default) is 1,
 			"only one replica restores and announces a fresh join");
-		var restored = await db.Set<TestBotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
+		var restored = await db.Set<BotRegistryEntry>().Include(row => row.Observation).AsNoTracking()
 			.SingleAsync(row => row.GuildId == "498" && row.BotId == "422", token);
 		Expect(restored.RetiredAt is null && restored.Revision != originalRevision && restored.Observation is not null
 			&& restored.LibraryId == library.Id && restored.Purpose == owned.Purpose && restored.MaintainerIds.SequenceEqual(owned.MaintainerIds),
 			"the original record is active and observed with all existing details");
-		var audit = await db.Set<TestBotRegistryAuditEntry>().AsNoTracking()
+		var audit = await db.Set<BotRegistryAuditEntry>().AsNoTracking()
 			.SingleAsync(row => row.GuildId == "498" && row.BotId == "422", token);
 		Expect(audit.Action == "auto-restore" && audit.ActorId == "405"
-			&& !await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.GuildId == "401" && row.BotId == "422", token),
+			&& !await db.Set<BotRegistryEntry>().AnyAsync(row => row.GuildId == "401" && row.BotId == "422", token),
 			"restoration is attributed to the installer without duplicating registration");
 
-		var registry = new TestBotRegistryService(db);
+		var registry = new BotRegistryService(db);
 		// Use a fresh context for the manual retirement so it sees the new revision from the live event.
 		await using (var admin = new TrackerDbContext(options))
-			await new TestBotRegistryService(admin).MutateAsync(new("498", "422", null, null, null, restored.Revision, "retire"), "406", token);
+			await new BotRegistryService(admin).MutateAsync(new("498", "422", null, null, null, restored.Revision, "retire"), "406", token);
 		Expect(await RecordAsync(join) == default && (await registry.ListAsync("498", token)).Single(row => row.BotId == "422").RetiredAt is not null,
 			"replaying the same join after manual retirement cannot restore the record again");
 		Expect(await RecordAsync(new() { GuildId = "498", BotId = "423", InstallerId = "405", JoinedAt = joinedAt }) == (true, true, false),
 			"an unassigned bot is restored without inferring an owner");
 
-		var handlers = typeof(TrackerDbContext).Assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotJoinInteractions", true)!;
+		var handlers = typeof(BotJoinInteractions);
 		var build = handlers.GetMethod("BuildAnnouncement", BindingFlags.Static | BindingFlags.NonPublic)!;
 		var property = typeof(DiscordMessageBuilder).GetProperty("Components", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
 		DiscordContainerComponent Card(bool hasMaintainers)

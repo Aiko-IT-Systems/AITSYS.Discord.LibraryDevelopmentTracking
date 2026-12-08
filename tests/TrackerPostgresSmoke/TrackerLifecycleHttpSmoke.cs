@@ -6,6 +6,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using Microsoft.EntityFrameworkCore;

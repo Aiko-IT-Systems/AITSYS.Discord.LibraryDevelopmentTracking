@@ -6,6 +6,11 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
@@ -37,7 +42,7 @@ internal static class RegistryMemberCacheSmoke
 		try
 		{
 			var reader = routes.GetMethod("ReadRegisteredPeople", BindingFlags.Static | BindingFlags.NonPublic)!;
-			var rows = new TestBotRegistryRow[]
+			var rows = new BotRegistryRow[]
 			{
 				new(bot.ToString(), [human.ToString(), unknown.ToString()], null, null, DateTimeOffset.UtcNow, null, null, 1),
 				new(unknown.ToString(), [], null, null, DateTimeOffset.UtcNow, null, null, 1)
@@ -74,9 +79,9 @@ internal static class RegistryMemberCacheSmoke
 				throw new HttpRequestException("Simulated Discord lookup failure.");
 			}
 
-			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, bot, NullLogger.Instance, token, FetchAsync);
-			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, unknown, NullLogger.Instance, token, FetchAsync);
-			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, unknown, NullLogger.Instance, token, FetchAsync);
+			await BotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, bot, NullLogger.Instance, token, FetchAsync);
+			await BotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, unknown, NullLogger.Instance, token, FetchAsync);
+			await BotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, unknown, NullLogger.Instance, token, FetchAsync);
 			var resolved = JsonSerializer.SerializeToElement(reader.Invoke(null, [client, allowedGuilds, selected, rows]));
 			if (lookups is not 1
 				|| !resolved.GetProperty("People").EnumerateArray().Any(person => person.GetProperty("Id").GetString() == unknown.ToString()
@@ -84,7 +89,7 @@ internal static class RegistryMemberCacheSmoke
 				|| resolved.GetProperty("BotGuilds").TryGetProperty(unknown.ToString(), out _))
 				throw new InvalidOperationException("The restored bot should use one fallback lookup without claiming guild presence.");
 
-			await TestBotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, 123456789012345686, NullLogger.Instance, token, FetchAsync);
+			await BotRegistryRoutes.WarmBotIdentityAsync(client, allowedGuilds, 123456789012345686, NullLogger.Instance, token, FetchAsync);
 			Console.WriteLine("Passed: cached identities, bot location precedence, and best-effort restore lookup on a cache miss.");
 		}
 		finally
@@ -104,7 +109,7 @@ internal static class RegistryMemberCacheSmoke
 		const string secondRemote = "100000000000000013";
 		const string excluded = "100000000000000014";
 		var now = DateTimeOffset.UtcNow;
-		var entries = new TestBotRegistryEntry[]
+		var entries = new BotRegistryEntry[]
 		{
 			new() { GuildId = local, BotId = "101", MaintainerIds = ["106"], UpdatedAt = now },
 			new() { GuildId = remote, BotId = "101", MaintainerIds = ["106"], UpdatedAt = now },
@@ -116,7 +121,7 @@ internal static class RegistryMemberCacheSmoke
 		};
 		database.AddRange(entries);
 		await database.SaveChangesAsync(token);
-		var service = new TestBotRegistryService(database);
+		var service = new BotRegistryService(database);
 		var offline = await service.ListAsync(local, token);
 		var crossListed = await service.ListAsync(local, token, ["101", "102", "104", "105"], [local, remote, secondRemote]);
 		if (offline.Count is not 1 || offline[0].RegistrationGuildId != local
@@ -124,7 +129,7 @@ internal static class RegistryMemberCacheSmoke
 			|| !crossListed.Any(row => row.BotId == "101" && row.RegistrationGuildId == local)
 			|| !crossListed.Any(row => row.BotId == "102" && row.RegistrationGuildId == secondRemote && row.RetiredAt is null)
 			|| !crossListed.Any(row => row.BotId == "105" && row.RegistrationGuildId == remote && row.RetiredAt is not null)
-			|| await database.Set<TestBotRegistryEntry>().CountAsync(row => row.GuildId == local, token) is not 1)
+			|| await database.Set<BotRegistryEntry>().CountAsync(row => row.GuildId == local, token) is not 1)
 			throw new InvalidOperationException("Cross-listed bots must be seen locally and retain one original registration.");
 		database.RemoveRange(entries);
 		await database.SaveChangesAsync(token);
@@ -132,7 +137,7 @@ internal static class RegistryMemberCacheSmoke
 		await VerifyRestoreAsync(database, service, local, token);
 	}
 
-	private static async Task VerifyRestoreAsync(TrackerDbContext database, TestBotRegistryService service, string guildId, CancellationToken token)
+	private static async Task VerifyRestoreAsync(TrackerDbContext database, BotRegistryService service, string guildId, CancellationToken token)
 	{
 		const string botId = "201";
 		const string actor = "202";
@@ -144,12 +149,12 @@ internal static class RegistryMemberCacheSmoke
 			await service.MutateAsync(new(guildId, botId, null, null, null, created.Revision, "restore"), actor, token);
 			throw new InvalidOperationException("Stale bot restore should be rejected.");
 		}
-		catch (TestBotRegistryException ex) when (ex.StatusCode is 409) { }
+		catch (BotRegistryException ex) when (ex.StatusCode is 409) { }
 
 		var restored = await service.MutateAsync(new(guildId, botId, null, null, null, retired.Revision, "restore"), actor, token);
 		if (retired.RetiredAt is null || restored.RetiredAt is not null || restored.Revision == retired.Revision
 			|| !restored.MaintainerIds.SequenceEqual(["203"]) || restored.Purpose != "Keep this purpose" || restored.LastSeenAt is null
-			|| !await database.Set<TestBotRegistryAuditEntry>().AnyAsync(row => row.GuildId == guildId && row.BotId == botId && row.Action == "restore", token))
+			|| !await database.Set<BotRegistryAuditEntry>().AnyAsync(row => row.GuildId == guildId && row.BotId == botId && row.Action == "restore", token))
 			throw new InvalidOperationException("Restore should change only the bot status and retain the metadata, observation, and audit history.");
 		Console.WriteLine("Passed: label-free registration, stale restore rejection, and audited restore with metadata intact.");
 	}

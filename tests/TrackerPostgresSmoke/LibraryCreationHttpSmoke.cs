@@ -8,7 +8,12 @@ using System.Reflection;
 using System.Text.Json;
 
 using AITSYS.Discord.LibraryDevelopmentTracking;
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
@@ -64,11 +69,10 @@ internal static class LibraryCreationHttpSmoke
 		using var mediaFixture = new TrackerLifecycleHttpSmoke.MediaFixture();
 		builder.Services.AddSingleton(mediaFixture.Store);
 		builder.Services.AddScoped<TrackerService>();
-		builder.Services.AddScoped<TestBotRegistryService>();
+		builder.Services.AddScoped<BotRegistryService>();
 		builder.Services.AddDbContext<TrackerDbContext>(options => options.UseNpgsql(connectionString).AddInterceptors(new SaveFailure()));
 
-		var assembly = typeof(DiscordBot).Assembly;
-		var authType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Entities.ActivityAuthService", throwOnError: true)!;
+		var authType = typeof(ActivityAuthService);
 		builder.Services.AddSingleton(authType);
 		await using var app = builder.Build();
 		var middleware = typeof(DiscordBot).GetMethod("HandleTrackerWriteConflictsAsync", BindingFlags.Static | BindingFlags.NonPublic)!
@@ -89,7 +93,7 @@ internal static class LibraryCreationHttpSmoke
 
 		var authorize = typeof(LibraryCreationHttpSmoke).GetMethod(nameof(AuthorizeFixture), BindingFlags.Static | BindingFlags.NonPublic)!
 			.MakeGenericMethod(authType).Invoke(null, null);
-		var routesType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.ActivityAdminCatalogRoutes", throwOnError: true)!;
+		var routesType = typeof(ActivityAdminCatalogRoutes);
 		routesType.GetMethod("Map", BindingFlags.Static | BindingFlags.NonPublic)!
 			.Invoke(null, [app, discord, config.DiscordConfig, true, authorize, AuthorizeReadFixture<ActivityAuthService>()]);
 
@@ -130,7 +134,7 @@ internal static class LibraryCreationHttpSmoke
 		if (forbiddenReply.StatusCode is not HttpStatusCode.Forbidden || unknownGuild.StatusCode is not HttpStatusCode.NotFound)
 			throw new InvalidOperationException("The directory must require registry admin access and an allowlisted server.");
 		Console.WriteLine("Passed: offline guild labels, admin-only member directory, and allowlisted servers.");
-		var registryRoutesType = assembly.GetType("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryRoutes", throwOnError: true)!;
+		var registryRoutesType = typeof(BotRegistryRoutes);
 		await RegistryMemberCacheSmoke.VerifyAsync(discord, registryRoutesType, cancellationToken);
 		var replies = await Task.WhenAll(
 			AddAsync(client, "Concurrent A", "SmokeConcurrent", cancellationToken),
@@ -179,7 +183,7 @@ internal static class LibraryCreationHttpSmoke
 				throw new InvalidOperationException("The registration visibility check must distinguish private, public and unknown.");
 		}
 		Console.WriteLine("Passed: registration visibility is session-scoped and distinguishes private, public and unknown.");
-		db.Add(new TestBotRegistryEntry
+		db.Add(new BotRegistryEntry
 		{
 			GuildId = primary, BotId = bot, MaintainerIds = [owner], UpdatedAt = DateTimeOffset.UtcNow, Purpose = "Leave this note unchanged."
 		});
@@ -200,7 +204,7 @@ internal static class LibraryCreationHttpSmoke
 		var ownerRequest = pending.EnumerateArray().Single(row => row.GetProperty("requesterId").GetString() == owner).GetProperty("id").GetGuid();
 		using var blocked = await ApproveAsync(strangerRequest);
 		using var approved = await ApproveAsync(ownerRequest);
-		var entries = await db.Set<TestBotRegistryEntry>().AsNoTracking().Where(row => row.BotId == bot).ToArrayAsync(token);
+		var entries = await db.Set<BotRegistryEntry>().AsNoTracking().Where(row => row.BotId == bot).ToArrayAsync(token);
 		if (blocked.StatusCode is not HttpStatusCode.Conflict || approved.StatusCode is not HttpStatusCode.OK || entries.Length is not 2
 			|| entries.Single(row => row.GuildId == primary).Purpose != "Leave this note unchanged."
 			|| !entries.All(row => row.MaintainerIds.SequenceEqual([owner]))
@@ -216,7 +220,7 @@ internal static class LibraryCreationHttpSmoke
 		if (removeAsViewer.StatusCode is not HttpStatusCode.Forbidden || unconfiguredRemoval.StatusCode is not HttpStatusCode.NotFound
 			|| incorrectIntegration.StatusCode is not HttpStatusCode.Conflict || previewRemoval.StatusCode is not HttpStatusCode.OK
 			|| !(await previewRemoval.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("simulated").GetBoolean()
-			|| await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt != null, token))
+			|| await db.Set<BotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt != null, token))
 			throw new InvalidOperationException("Registry removal must reject viewers, the wrong server or integration, and simulate only in preview.");
 		Console.WriteLine("Passed: registry removal is admin-only and preview leaves Discord and registry data unchanged.");
 
@@ -244,24 +248,24 @@ internal static class LibraryCreationHttpSmoke
 		var removalId = removalQueue.EnumerateArray().Single(row => row.GetProperty("kind").GetString() == "removal"
 			&& row.GetProperty("purpose").GetString() == "Done testing").GetProperty("id").GetGuid();
 		var removalEntry = entries.Single(row => row.GuildId == primary);
-		await db.Set<TestBotRegistryEntry>().Where(row => row.BotId == bot)
+		await db.Set<BotRegistryEntry>().Where(row => row.BotId == bot)
 			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, new[] { stranger }), token);
 		using var outdatedApproval = await ApproveAsync(removalId);
 		if (outdatedApproval.StatusCode is not HttpStatusCode.Conflict)
 			throw new InvalidOperationException("Staff approval must reject removal once maintenance changes.");
-		await db.Set<TestBotRegistryEntry>().Where(row => row.BotId == bot)
+		await db.Set<BotRegistryEntry>().Where(row => row.BotId == bot)
 			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, removalEntry.MaintainerIds), token);
 		using var previewApproval = await ApproveAsync(removalId);
 		using var repeatedApproval = await ApproveAsync(removalId);
-		var savedRemoval = await db.Set<TestBotRegistrationRequest>().AsNoTracking().SingleAsync(row => row.Id == removalId, token);
+		var savedRemoval = await db.Set<BotRegistrationRequest>().AsNoTracking().SingleAsync(row => row.Id == removalId, token);
 		if (previewApproval.StatusCode is not HttpStatusCode.OK || repeatedApproval.StatusCode is not HttpStatusCode.Conflict
 			|| savedRemoval.Decision != "approved" || savedRemoval.ReviewerId != "987654321098765400"
-			|| await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt != null, token))
+			|| await db.Set<BotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt != null, token))
 			throw new InvalidOperationException("Preview must review removal once without retiring or touching a live bot.");
 		Console.WriteLine("Passed: maintainer-only removal requests, duplicate rejection, rechecked ownership, and offline review.");
 
 		const string batchBot = "987654321098765433";
-		db.Add(new TestBotRegistryEntry
+		db.Add(new BotRegistryEntry
 		{
 			GuildId = primary, BotId = batchBot, MaintainerIds = [owner], UpdatedAt = DateTimeOffset.UtcNow
 		});
@@ -269,31 +273,31 @@ internal static class LibraryCreationHttpSmoke
 		using var forbiddenBatch = await BatchAsync(stranger, primary, secondary);
 		using var invalidBatch = await BatchAsync(owner, primary, "987654321098765439");
 		if (forbiddenBatch.StatusCode is not HttpStatusCode.Forbidden || invalidBatch.StatusCode is not HttpStatusCode.BadRequest
-			|| await db.Set<TestBotRegistrationRequest>().AnyAsync(row => row.BotId == batchBot, token))
+			|| await db.Set<BotRegistrationRequest>().AnyAsync(row => row.BotId == batchBot, token))
 			throw new InvalidOperationException("A mixed invalid or unauthorized batch must save no requests.");
 
 		using var batched = await BatchAsync(owner, primary, secondary, secondary);
 		using var batchedDuplicate = await BatchAsync(owner, primary, secondary);
-		var batchRows = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
+		var batchRows = await db.Set<BotRegistrationRequest>().AsNoTracking()
 			.Where(row => row.BotId == batchBot).ToArrayAsync(token);
 		if (batched.StatusCode is not HttpStatusCode.OK || batchedDuplicate.StatusCode is not HttpStatusCode.Conflict
 			|| batchRows.Length is not 2 || !batchRows.Select(row => row.GuildId).Order().SequenceEqual([primary, secondary])
-			|| batchRows.Any(row => row.Kind != TestBotRegistrationRequest.RemovalKind))
+			|| batchRows.Any(row => row.Kind != BotRegistrationRequest.RemovalKind))
 			throw new InvalidOperationException("Batch removal must queue one independent request per server without a second registration.");
 
 		using var newDetails = await EditAsync(owner, null, "Cross-server purpose");
-		var savedDetails = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+		var savedDetails = await db.Set<BotRegistryEntry>().AsNoTracking()
 			.SingleAsync(row => row.GuildId == secondary && row.BotId == batchBot, token);
 		if (newDetails.StatusCode is not HttpStatusCode.OK || savedDetails.MaintainerIds.Length is not 0)
 			throw new InvalidOperationException("Cross-server edit can add details without copying ownership.");
 
-		await db.Set<TestBotRegistryEntry>().Where(row => row.GuildId == secondary && row.BotId == batchBot)
+		await db.Set<BotRegistryEntry>().Where(row => row.GuildId == secondary && row.BotId == batchBot)
 			.ExecuteUpdateAsync(update => update.SetProperty(row => row.MaintainerIds, new[] { stranger }), token);
-		savedDetails = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+		savedDetails = await db.Set<BotRegistryEntry>().AsNoTracking()
 			.SingleAsync(row => row.GuildId == secondary && row.BotId == batchBot, token);
 		using var staleEdit = await EditAsync(owner, null, "Stale edit");
 		using var liveEdit = await EditAsync(owner, savedDetails.Revision, "Updated cross-server purpose");
-		var edited = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+		var edited = await db.Set<BotRegistryEntry>().AsNoTracking()
 			.SingleAsync(row => row.GuildId == secondary && row.BotId == batchBot, token);
 		if (staleEdit.StatusCode is not HttpStatusCode.Conflict || liveEdit.StatusCode is not HttpStatusCode.OK
 			|| edited.Purpose != "Updated cross-server purpose" || !edited.MaintainerIds.SequenceEqual([stranger]))
@@ -301,7 +305,7 @@ internal static class LibraryCreationHttpSmoke
 
 		using var firstReview = await ApproveAsync(batchRows.Single(row => row.GuildId == primary).Id);
 		if (firstReview.StatusCode is not HttpStatusCode.OK
-			|| await db.Set<TestBotRegistrationRequest>().CountAsync(row => row.BotId == batchBot && row.Decision == "approved", token) is not 1)
+			|| await db.Set<BotRegistrationRequest>().CountAsync(row => row.BotId == batchBot && row.Decision == "approved", token) is not 1)
 			throw new InvalidOperationException("Approving one server must leave the other pending.");
 		using var secondReview = await ApproveAsync(batchRows.Single(row => row.GuildId == secondary).Id);
 		if (secondReview.StatusCode is not HttpStatusCode.OK)

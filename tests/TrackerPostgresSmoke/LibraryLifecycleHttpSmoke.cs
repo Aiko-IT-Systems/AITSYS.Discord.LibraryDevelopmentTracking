@@ -6,7 +6,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -22,12 +24,12 @@ internal static class LibraryLifecycleHttpSmoke
 		implementation.StatusEvents.Add(new() { Source = "smoke", NewStatus = ImplementationStatus.Released });
 		implementation.AuditEntries.Add(new() { Source = "smoke", EventType = "seed", Summary = "Saved history" });
 		db.Implementations.Add(implementation);
-		var bot = new TestBotRegistryEntry
+		var bot = new BotRegistryEntry
 		{
 			GuildId = "123456789012345678", BotId = "123456789012345679",
 			MaintainerIds = ["123456789012345680"], LibraryId = library.Id, UpdatedAt = DateTimeOffset.UtcNow
 		};
-		db.Set<TestBotRegistryEntry>().Add(bot);
+		db.Set<BotRegistryEntry>().Add(bot);
 		await db.SaveChangesAsync(token);
 
 		var path = $"/api/v1/admin/libraries/{library.Id:D}";
@@ -81,7 +83,7 @@ internal static class LibraryLifecycleHttpSmoke
 			&& !await db.StatusEvents.AnyAsync(item => item.ImplementationId == implementation.Id, token)
 			&& !await db.AuditEntries.AnyAsync(item => item.ImplementationId == implementation.Id, token)
 			&& await db.Features.CountAsync(item => item.Id == existingFeature.Id || item.Id == newFeature.Id, token) is 2
-			&& await db.Set<TestBotRegistryEntry>().AnyAsync(item => item.BotId == bot.BotId && item.LibraryId == null, token),
+			&& await db.Set<BotRegistryEntry>().AnyAsync(item => item.BotId == bot.BotId && item.LibraryId == null, token),
 			"delete removes library-owned data without deleting trackers or registered bots");
 		Console.WriteLine("Passed: archived library restore and permanent deletion, including revision checks, history, and registry links.");
 	}

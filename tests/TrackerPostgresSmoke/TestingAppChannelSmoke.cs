@@ -1,6 +1,10 @@
 // Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
 // Licensed under the AGPL-3.0-or-later. See <https://www.gnu.org/licenses/> for details.
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp.Entities;
@@ -156,15 +160,15 @@ internal static class TestingAppChannelSmoke
 		const string owner = "995104";
 		var now = DateTimeOffset.UtcNow;
 		db.AddRange(
-			new TestBotRegistryEntry { GuildId = target, BotId = "995111", MaintainerIds = [owner], UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = linked, BotId = "995111", MaintainerIds = [owner], UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = linked, BotId = "995112", MaintainerIds = [owner], UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = linked, BotId = "995113", MaintainerIds = [owner], UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = linked, BotId = "995114", MaintainerIds = ["995105"], UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = unrelated, BotId = "995115", MaintainerIds = [owner], UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = linked, BotId = "995116", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = linked, BotId = "995117", MaintainerIds = [owner], UpdatedAt = now },
-			new TestBotRegistryEntry { GuildId = target, BotId = "995117", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now });
+			new BotRegistryEntry { GuildId = target, BotId = "995111", MaintainerIds = [owner], UpdatedAt = now },
+			new BotRegistryEntry { GuildId = linked, BotId = "995111", MaintainerIds = [owner], UpdatedAt = now },
+			new BotRegistryEntry { GuildId = linked, BotId = "995112", MaintainerIds = [owner], UpdatedAt = now },
+			new BotRegistryEntry { GuildId = linked, BotId = "995113", MaintainerIds = [owner], UpdatedAt = now },
+			new BotRegistryEntry { GuildId = linked, BotId = "995114", MaintainerIds = ["995105"], UpdatedAt = now },
+			new BotRegistryEntry { GuildId = unrelated, BotId = "995115", MaintainerIds = [owner], UpdatedAt = now },
+			new BotRegistryEntry { GuildId = linked, BotId = "995116", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now },
+			new BotRegistryEntry { GuildId = linked, BotId = "995117", MaintainerIds = [owner], UpdatedAt = now },
+			new BotRegistryEntry { GuildId = target, BotId = "995117", MaintainerIds = [owner], RetiredAt = now, UpdatedAt = now });
 		await db.SaveChangesAsync(token);
 
 		List<ulong> verified = [];
@@ -175,7 +179,7 @@ internal static class TestingAppChannelSmoke
 		}, token);
 		Expect(apps.ToHashSet().SetEquals([995111UL, 995112UL]), "Active local registrations and installed cross-server bots are manageable once each.");
 		Expect(verified.ToHashSet().SetEquals([995112UL, 995113UL]), "Only active, owned, non-retired cross-server candidates require install verification.");
-		Expect(!await db.Set<TestBotRegistryEntry>().AnyAsync(row => row.GuildId == target && row.BotId == "995112", token),
+		Expect(!await db.Set<BotRegistryEntry>().AnyAsync(row => row.GuildId == target && row.BotId == "995112", token),
 			"Authorizing a cross-server app channel does not create a duplicate registration.");
 		Console.WriteLine("Passed: cross-server app channel management requires an active maintainer and verified installation.");
 	}
