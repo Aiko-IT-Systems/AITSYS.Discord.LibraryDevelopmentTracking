@@ -17,7 +17,6 @@ using DisCatSharp.Interactivity.Extensions;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 
-[ApplicationCommandRequireTeamMember]
 [SlashCommandGroup("showcase", "Try Discord component features", integrationTypes: [ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall],
 	allowedContexts: [InteractionContextType.Guild, InteractionContextType.BotDm, InteractionContextType.PrivateChannel])]
 public class ShowcaseCommands : ApplicationCommandsModule
