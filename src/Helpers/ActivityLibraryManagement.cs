@@ -6,7 +6,6 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
-using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using Microsoft.EntityFrameworkCore;
 

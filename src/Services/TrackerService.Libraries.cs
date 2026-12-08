@@ -8,11 +8,10 @@ using System.Text.RegularExpressions;
 using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
-using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed partial class TrackerService
 {

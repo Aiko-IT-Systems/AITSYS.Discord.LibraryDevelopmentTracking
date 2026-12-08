@@ -5,12 +5,11 @@
 using System.Collections.Concurrent;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
-using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed partial class TrackerService
 {

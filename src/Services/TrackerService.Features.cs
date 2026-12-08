@@ -10,7 +10,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed partial class TrackerService
 {

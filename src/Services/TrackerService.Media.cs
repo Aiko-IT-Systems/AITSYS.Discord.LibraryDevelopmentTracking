@@ -8,7 +8,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed partial class TrackerService
 {

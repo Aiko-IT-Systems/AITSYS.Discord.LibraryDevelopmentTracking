@@ -7,7 +7,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
-using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp;
 using DisCatSharp.ApplicationCommands;

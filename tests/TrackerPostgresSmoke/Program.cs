@@ -10,7 +10,6 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
-using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;

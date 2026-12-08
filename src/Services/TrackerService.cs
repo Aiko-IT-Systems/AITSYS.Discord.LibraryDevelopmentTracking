@@ -4,12 +4,11 @@
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
-using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed partial class TrackerService(TrackerDbContext db, GitHubPullRequestClient gitHub, TrackerReadCache cache, ILogger<TrackerService> logger, Config config, TrackerUpdates updates, FeatureMediaStore mediaStore)
 {

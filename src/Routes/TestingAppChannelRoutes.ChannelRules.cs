@@ -8,7 +8,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 internal static partial class TestingAppChannelRoutes
 {

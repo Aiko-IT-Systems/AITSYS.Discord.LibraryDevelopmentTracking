@@ -8,7 +8,6 @@ using System.Text.RegularExpressions;
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
-using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp;
@@ -23,7 +22,7 @@ using Microsoft.Extensions.Logging;
 
 using static AITSYS.Discord.LibraryDevelopmentTracking.Helpers.TrackerHttpResults;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 internal static partial class TestingAppChannelRoutes
 {
@@ -209,7 +208,7 @@ internal static partial class TestingAppChannelRoutes
 							return Partial(created, updated, TrackerAppChannelProtection.Message);
 						if (input.RenameOnly)
 						{
-							await VerifyUpdateAsync(discord, channel, null, reason, token, newName);
+							await VerifyUpdateAsync(discord, channel, null, reason, newName, token);
 							updated++;
 							continue;
 						}
@@ -221,7 +220,7 @@ internal static partial class TestingAppChannelRoutes
 							: BuildOverwrites(id, input.Private, people, StructuralOverwrites(access, channel));
 						if (overwrites is null)
 							return Partial(created, updated, "This change would replace custom Discord access. Adjust it in Discord instead.");
-						await VerifyUpdateAsync(discord, channel, overwrites, reason, token, channel.Id == target.Id ? newName : null);
+						await VerifyUpdateAsync(discord, channel, overwrites, reason, channel.Id == target.Id ? newName : null, token);
 						updated++;
 					}
 					return Results.Json(new { updated });
@@ -583,7 +582,7 @@ internal static partial class TestingAppChannelRoutes
 		return [.. result];
 	}
 
-	private static async Task VerifyUpdateAsync(DiscordClient discord, DiscordChannel channel, DiscordOverwriteBuilder[]? plan, string reason, CancellationToken token, string? name)
+	private static async Task VerifyUpdateAsync(DiscordClient discord, DiscordChannel channel, DiscordOverwriteBuilder[]? plan, string reason, string? name, CancellationToken token)
 	{
 		await channel.ModifyAsync(edit =>
 		{

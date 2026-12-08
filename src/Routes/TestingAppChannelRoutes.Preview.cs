@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Http;
 
 using static AITSYS.Discord.LibraryDevelopmentTracking.Helpers.TrackerHttpResults;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 internal static partial class TestingAppChannelRoutes
 {

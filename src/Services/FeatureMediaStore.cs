@@ -5,7 +5,7 @@
 using System.Buffers;
 using System.Text.RegularExpressions;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed partial class FeatureMediaStore
 {
