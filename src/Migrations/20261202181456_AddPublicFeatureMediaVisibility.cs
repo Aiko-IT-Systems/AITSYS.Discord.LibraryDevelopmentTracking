@@ -1,3 +1,7 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -7,17 +11,17 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations;
 /// <inheritdoc />
 public partial class _20261202181456_AddPublicFeatureMediaVisibility : Migration
 {
-    /// <inheritdoc />
-    protected override void Up(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.AddColumn<bool>(
-            name: "IsPublic",
-            table: "FeatureMedia",
-            type: "boolean",
-            nullable: false,
-            defaultValue: false);
+	/// <inheritdoc />
+	protected override void Up(MigrationBuilder migrationBuilder)
+	{
+		migrationBuilder.AddColumn<bool>(
+			name: "IsPublic",
+			table: "FeatureMedia",
+			type: "boolean",
+			nullable: false,
+			defaultValue: false);
 
-        migrationBuilder.Sql("""
+		migrationBuilder.Sql("""
             DROP VIEW IF EXISTS public_feature_media;
             CREATE VIEW public_feature_media WITH (security_barrier = true) AS
             SELECT feature."Key" AS "FeatureKey", media."Id" AS "MediaId", media."StorageKey" AS "StorageKey",
@@ -28,12 +32,12 @@ public partial class _20261202181456_AddPublicFeatureMediaVisibility : Migration
 
             GRANT SELECT ON public_feature_media TO tracker_public;
             """);
-    }
+	}
 
-    /// <inheritdoc />
-    protected override void Down(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.Sql("""
+	/// <inheritdoc />
+	protected override void Down(MigrationBuilder migrationBuilder)
+	{
+		migrationBuilder.Sql("""
             DROP VIEW IF EXISTS public_feature_media;
             CREATE VIEW public_feature_media WITH (security_barrier = true) AS
             SELECT feature."Key" AS "FeatureKey", media."Id" AS "MediaId", media."StorageKey" AS "StorageKey",
@@ -45,8 +49,8 @@ public partial class _20261202181456_AddPublicFeatureMediaVisibility : Migration
             GRANT SELECT ON public_feature_media TO tracker_public;
             """);
 
-        migrationBuilder.DropColumn(
-            name: "IsPublic",
-            table: "FeatureMedia");
-    }
+		migrationBuilder.DropColumn(
+			name: "IsPublic",
+			table: "FeatureMedia");
+	}
 }

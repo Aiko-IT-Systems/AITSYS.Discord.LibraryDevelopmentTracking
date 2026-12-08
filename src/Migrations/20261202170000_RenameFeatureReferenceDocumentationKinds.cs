@@ -1,4 +1,9 @@
-using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 

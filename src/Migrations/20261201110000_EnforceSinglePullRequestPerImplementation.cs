@@ -1,3 +1,7 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -7,20 +11,20 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Migrations;
 /// <inheritdoc />
 public partial class EnforceSinglePullRequestPerImplementation : Migration
 {
-    /// <inheritdoc />
-    protected override void Up(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.DropIndex(
-            name: "IX_PullRequests_ImplementationId_RepositoryOwner_RepositoryName",
-            table: "PullRequests");
+	/// <inheritdoc />
+	protected override void Up(MigrationBuilder migrationBuilder)
+	{
+		migrationBuilder.DropIndex(
+			name: "IX_PullRequests_ImplementationId_RepositoryOwner_RepositoryName",
+			table: "PullRequests");
 
-        migrationBuilder.CreateIndex(
-            name: "IX_PullRequests_ImplementationId",
-            table: "PullRequests",
-            column: "ImplementationId",
-            unique: true);
+		migrationBuilder.CreateIndex(
+			name: "IX_PullRequests_ImplementationId",
+			table: "PullRequests",
+			column: "ImplementationId",
+			unique: true);
 
-        migrationBuilder.Sql("""
+		migrationBuilder.Sql("""
             ALTER VIEW public.public_feature_catalog RENAME COLUMN "PullRequestLinks" TO "PullRequestLink";
             CREATE OR REPLACE VIEW public.public_feature_catalog WITH (security_barrier = true) AS
             SELECT
@@ -61,12 +65,12 @@ public partial class EnforceSinglePullRequestPerImplementation : Migration
             ) AS pull_request ON true
             WHERE feature."IsActive" AND feature."IsPublic";
             """);
-    }
+	}
 
-    /// <inheritdoc />
-    protected override void Down(MigrationBuilder migrationBuilder)
-    {
-        migrationBuilder.Sql("""
+	/// <inheritdoc />
+	protected override void Down(MigrationBuilder migrationBuilder)
+	{
+		migrationBuilder.Sql("""
             ALTER VIEW public.public_feature_catalog RENAME COLUMN "PullRequestLink" TO "PullRequestLinks";
             CREATE OR REPLACE VIEW public.public_feature_catalog WITH (security_barrier = true) AS
             SELECT
@@ -112,14 +116,14 @@ public partial class EnforceSinglePullRequestPerImplementation : Migration
             WHERE feature."IsActive" AND feature."IsPublic";
             """);
 
-        migrationBuilder.DropIndex(
-            name: "IX_PullRequests_ImplementationId",
-            table: "PullRequests");
+		migrationBuilder.DropIndex(
+			name: "IX_PullRequests_ImplementationId",
+			table: "PullRequests");
 
-        migrationBuilder.CreateIndex(
-            name: "IX_PullRequests_ImplementationId_RepositoryOwner_RepositoryName",
-            table: "PullRequests",
-            columns: new[] { "ImplementationId", "RepositoryOwner", "RepositoryName", "Number" },
-            unique: true);
-    }
+		migrationBuilder.CreateIndex(
+			name: "IX_PullRequests_ImplementationId_RepositoryOwner_RepositoryName",
+			table: "PullRequests",
+			columns: new[] { "ImplementationId", "RepositoryOwner", "RepositoryName", "Number" },
+			unique: true);
+	}
 }
