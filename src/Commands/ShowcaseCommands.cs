@@ -44,28 +44,18 @@ public class ShowcaseCommands : ApplicationCommandsModule
 		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource,
 			ephemeral ? new DiscordInteractionResponseBuilder().AsEphemeral() : null);
 		var message = new DiscordWebhookBuilder().WithV2Components().WithAllowedMentions(Mentions.None)
-			.AddComponents(ShowcaseMessages.Create(demo.Kind, ctx.UserId));
-		using var menu = demo.Kind is ShowcaseKind.ComponentsV2
-			? new MemoryStream(Encoding.UTF8.GetBytes(ShowcaseMessages.CafeMenu))
-			: null;
-		if (menu is not null)
-			message.AddFile(ShowcaseMessages.CafeMenuName, menu);
-
-		var artworkNames = demo.Kind switch
-		{
-			ShowcaseKind.ComponentsV2 => ShowcaseMessages.CafeArtworkNames,
-			ShowcaseKind.Collapsibles => ShowcaseMessages.AdoptionPortraitNames,
-			ShowcaseKind.ThumbnailSizes => ShowcaseMessages.ThumbnailArtworkNames,
-			_ => []
-		};
-		var artworkStreams = new List<Stream>(artworkNames.Count);
+			.AddComponents(ShowcaseMessages.Create(demo.Kind, ctx.UserId), ShowcaseSources.Button(demo, ctx.Client));
+		var names = ShowcaseMessages.AttachmentNames(demo.Kind);
+		var streams = new List<Stream>(names.Count);
 		try
 		{
-			foreach (var name in artworkNames)
+			foreach (var name in names)
 			{
-				var artwork = ShowcaseMessages.OpenArtwork(name);
-				artworkStreams.Add(artwork);
-				message.AddFile(name, artwork);
+				var file = name == ShowcaseMessages.CafeMenuName
+					? new MemoryStream(Encoding.UTF8.GetBytes(ShowcaseMessages.CafeMenu))
+					: ShowcaseMessages.OpenArtwork(name);
+				streams.Add(file);
+				message.AddFile(name, file);
 			}
 			await ctx.EditResponseAsync(message);
 		}
@@ -75,8 +65,8 @@ public class ShowcaseCommands : ApplicationCommandsModule
 		}
 		finally
 		{
-			foreach (var artwork in artworkStreams)
-				artwork.Dispose();
+			foreach (var stream in streams)
+				stream.Dispose();
 		}
 	}
 
@@ -127,6 +117,7 @@ public class ShowcaseCommands : ApplicationCommandsModule
 			return;
 		}
 
+		var source = ShowcaseSources.Button(demo, ctx.Client);
 		if (demo.Kind is ShowcaseKind.ColorPicker)
 		{
 			await interaction.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource,
@@ -134,7 +125,7 @@ public class ShowcaseCommands : ApplicationCommandsModule
 			var (ribbon, gem) = ShowcaseModals.PaletteColors(interaction.Data);
 			using var artwork = ShowcasePaletteArtwork.Render(ribbon, gem);
 			await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().WithAllowedMentions(Mentions.None)
-				.AddFile(ShowcasePaletteArtwork.FileName, artwork).AddComponents(ShowcaseModals.PaletteResult(ribbon, gem)));
+				.AddFile(ShowcasePaletteArtwork.FileName, artwork).AddComponents(ShowcaseModals.PaletteResult(ribbon, gem), source));
 			return;
 		}
 
@@ -146,9 +137,10 @@ public class ShowcaseCommands : ApplicationCommandsModule
 		response.AddComponents(!ephemeral && hasPrivateDetails
 			? [ShowcaseMessages.Card(demo.Title, "Demo complete. The submitter received the details privately.")]
 			: cards);
+		response.AddComponents(source);
 		await interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, response);
 		if (!ephemeral && hasPrivateDetails)
-			await interaction.CreateFollowupMessageAsync(new DiscordFollowupMessageBuilder().AsEphemeral().WithV2Components().WithAllowedMentions(Mentions.None).AddComponents(cards));
+			await interaction.CreateFollowupMessageAsync(new DiscordFollowupMessageBuilder().AsEphemeral().WithV2Components().WithAllowedMentions(Mentions.None).AddComponents(cards).AddComponents(source));
 	}
 
 	private static Task<DiscordInteractionCallbackResponse> ExplainAsync(InteractionContext ctx, string message)

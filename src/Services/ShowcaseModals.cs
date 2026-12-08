@@ -25,9 +25,9 @@ internal static class ShowcaseModals
 		("egg", "Tamago"), ("edamame", "Edamame"), ("pickles", "Pickles"), ("salad", "Potato salad")
 	];
 
-	internal static DiscordInteractionModalBuilder Create(ShowcaseDemo demo)
+	internal static DiscordInteractionModalBuilder Create(ShowcaseDemo demo, string? customId = null)
 	{
-		var modal = new DiscordInteractionModalBuilder(demo.Title);
+		var modal = new DiscordInteractionModalBuilder(demo.Title, customId);
 		switch (demo.Kind)
 		{
 			case ShowcaseKind.StringSelect:

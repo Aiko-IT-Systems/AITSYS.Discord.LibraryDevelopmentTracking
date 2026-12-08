@@ -4,6 +4,7 @@
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
+using DisCatSharp;
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
 
@@ -41,6 +42,16 @@ internal static class ShowcaseMessages
 	internal static IReadOnlyList<string> CafeArtworkNames { get; } = ["cat-cafe-yuzu.png", "cat-cafe-latte.png", "cat-cafe-cake.png"];
 	internal static IReadOnlyList<string> AdoptionPortraitNames { get; } = ["mochi.png", "sesame.png", "ume.png"];
 
+	internal static int WatchlistCount => s_anime.Length;
+
+	internal static IReadOnlyList<string> AttachmentNames(ShowcaseKind kind) => kind switch
+	{
+		ShowcaseKind.ComponentsV2 => [CafeMenuName, .. CafeArtworkNames],
+		ShowcaseKind.Collapsibles => AdoptionPortraitNames,
+		ShowcaseKind.ThumbnailSizes => ThumbnailArtworkNames,
+		_ => []
+	};
+
 	internal static Stream OpenArtwork(string fileName)
 		=> typeof(ShowcaseMessages).Assembly.GetManifestResourceStream($"Showcase.{fileName}")
 			?? throw new InvalidOperationException($"Missing showcase artwork: {fileName}");
@@ -74,7 +85,7 @@ internal static class ShowcaseMessages
 			_ => throw new ArgumentOutOfRangeException(nameof(kind))
 		};
 
-	internal static async Task HandleInteractionAsync(DiscordInteraction interaction, DiscordConfig config, CancellationToken token)
+	internal static async Task HandleInteractionAsync(DiscordClient client, DiscordInteraction interaction, DiscordConfig config, CancellationToken token)
 	{
 		if (interaction.Data?.CustomId is not string customId || !customId.StartsWith(IdPrefix, StringComparison.Ordinal))
 			return;
@@ -99,7 +110,7 @@ internal static class ShowcaseMessages
 		}
 		await interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate, cancellationToken: token);
 		await interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithV2Components().WithAllowedMentions(Mentions.None)
-			.KeepAttachments(false).AddComponents(Watchlist(owner, index, saved)), cancellationToken: token);
+			.AddComponents(Watchlist(owner, index, saved), ShowcaseSources.WatchlistButton(client, index, saved)), cancellationToken: token);
 	}
 
 	internal static DiscordContainerComponent Watchlist(ulong owner, int index, int saved)

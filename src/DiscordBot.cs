@@ -80,6 +80,7 @@ public sealed partial class DiscordBot
 				EnableSentry = false
 			},
 			Proxy = proxy,
+			Cache = { AutoFetchApplicationEmojis = !designPreview && config.DiscordConfig.ShowcaseEnabled },
 			HasActivitiesEnabled = true
 		});
 		this.ApplicationCommandsExtension = this.DiscordClient.UseApplicationCommands(new()
@@ -162,7 +163,8 @@ public sealed partial class DiscordBot
 		if (!this._designPreview && config.DiscordConfig.ShowcaseEnabled)
 		{
 			this.ApplicationCommandsExtension.RegisterGlobalCommands<ShowcaseCommands>();
-			this.DiscordClient.ComponentInteractionCreated += (_, args) => ShowcaseMessages.HandleInteractionAsync(args.Interaction, config.DiscordConfig, Shutdown.Token);
+			this.DiscordClient.ComponentInteractionCreated += (client, args) => ShowcaseMessages.HandleInteractionAsync(client, args.Interaction, config.DiscordConfig, Shutdown.Token);
+			this.DiscordClient.ComponentInteractionCreated += (_, args) => ShowcaseSources.HandleInteractionAsync(args.Interaction, config.DiscordConfig, Shutdown.Token);
 		}
 		this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(1317206872763404478);
 		foreach (var guild in config.DiscordConfig.DiscordGuilds)

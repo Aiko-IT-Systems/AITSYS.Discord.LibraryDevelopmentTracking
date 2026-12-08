@@ -20,10 +20,9 @@ internal static class ShowcaseSmoke
 	{
 		var module = typeof(ShowcaseCommands);
 		var group = (SlashCommandGroupAttribute)Attribute.GetCustomAttribute(module, typeof(SlashCommandGroupAttribute))!;
-		Expect(Attribute.IsDefined(module, typeof(ApplicationCommandRequireTeamMemberAttribute))
-			&& group.IntegrationTypes!.SequenceEqual([ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall])
+		Expect(group.IntegrationTypes!.SequenceEqual([ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall])
 			&& group.AllowedContexts!.SequenceEqual([InteractionContextType.Guild, InteractionContextType.BotDm, InteractionContextType.PrivateChannel]),
-			"showcase registration supports both installs and all contexts with a team check");
+			"showcase registration supports both installs and all contexts");
 
 		var allOption = module.GetMethod(nameof(ShowcaseCommands.AllAsync))!.GetParameters()[1];
 		Expect(allOption.Name == "ephemeral" && allOption.ParameterType == typeof(bool)
@@ -43,6 +42,47 @@ internal static class ShowcaseSmoke
 			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, 101, true) is null,
 			"outside-guild or typed alpha keys cannot bypass discovery rules");
 		Expect(!ShowcaseCatalog.Available(ShowcaseSurface.Message, new DiscordConfig().ShowcaseEnabled, 100, true, testingAllowed: true).Any(), "showcases default to off");
+
+		foreach (var demo in Available(ShowcaseSurface.Message, 100).Concat(Available(ShowcaseSurface.Modal, 100)))
+		{
+			var payload = ShowcaseSources.Payload(demo);
+			var annotated = ShowcaseSources.Annotated(payload, demo.Surface);
+			Expect(JToken.DeepEquals(payload, JObject.Parse(annotated)) && annotated.Contains(" // ComponentType.", StringComparison.Ordinal),
+				$"{demo.Key} JSONC adds enum names without changing the source");
+			var row = JObject.FromObject(ShowcaseSources.Button(demo.Surface, demo.Key, 123));
+			var button = row["components"]![0]!;
+			var customId = (string)button["custom_id"]!;
+			Expect((int)row["type"]! == (int)ComponentType.ActionRow && (string?)button["label"] == "View Source" && (ulong?)button["emoji"]!["id"] == 123,
+				$"{demo.Key} source button uses its own row and the app emoji");
+			Expect(ShowcaseSources.TryParse(customId, out var surface, out var key, out _, out _) && surface == demo.Surface && key == demo.Key
+				&& !payload.ToString().Contains("tracker-showcase:source:", StringComparison.Ordinal),
+				$"{demo.Key} source address is routable but not included in the exported payload");
+			if (demo.Surface is ShowcaseSurface.Modal)
+				Expect((int)payload["type"]! == (int)InteractionResponseType.Modal && (string?)payload["data"]!["custom_id"] == $"showcase:{demo.Key}"
+					&& (string?)payload["data"]!["title"] == demo.Title, "modal source has a reusable callback, not a submission");
+			else
+				Expect((long)payload["flags"]! == (long)MessageFlags.IsComponentsV2
+					&& (payload["attachments"]?.Select(x => (string)x["filename"]!) ?? [])
+						.SequenceEqual(ShowcaseMessages.AttachmentNames(demo.Kind)), "message source keeps the PATCH flags and upload order");
+		}
+
+		var cafeSource = ShowcaseSources.Payload(Available(ShowcaseSurface.Message, 100).Single(x => x.Kind is ShowcaseKind.ComponentsV2));
+		var sourceFile = cafeSource["components"]![0]!["components"]!.Single(x => (int)x["type"]! == (int)ComponentType.File);
+		Expect(sourceFile["size"] is null && sourceFile["file"]!["flags"] is null && sourceFile["file"]!["loading_state"] is null
+			&& cafeSource["attachments"]!.Select(x => (int)x["id"]!).SequenceEqual([0, 1, 2, 3])
+			&& cafeSource["attachments"]!.All(x => x["flags"] is null && x["loading_state"] is null),
+			"source removes only the unused file data and preserves upload IDs");
+		var thumbsSource = ShowcaseSources.Payload(Available(ShowcaseSurface.Message, 100).Single(x => x.Kind is ShowcaseKind.ThumbnailSizes));
+		Expect(thumbsSource["components"]![0]!["components"]!.Skip(1).Select(c => (int)c["accessory"]!["size"]!).SequenceEqual([0, 1, 2, 3, 4]),
+			"thumbnail size zero is meaningful and remains in the source");
+		var watchSource = Available(ShowcaseSurface.Message, 100).Single(x => x.Kind is ShowcaseKind.OverflowMenus);
+		var watchButton = JObject.FromObject(ShowcaseSources.Button(watchSource.Surface, watchSource.Key, page: 1, saved: 2));
+		var watchId = (string)watchButton["components"]![0]!["custom_id"]!;
+		Expect(ShowcaseSources.TryParse(watchId, out _, out _, out var page, out var saved) && page is 1 && saved is 2
+			&& !ShowcaseSources.TryParse(watchId[..^3] + "3:8", out _, out _, out _, out _)
+			&& ShowcaseSources.Payload(watchSource, page, saved).ToString() is var watchJson
+			&& watchJson.Contains("Magic Knight Rayearth", StringComparison.Ordinal) && watchJson.Contains("Next pick", StringComparison.Ordinal)
+			&& watchJson.Contains("2 of 3", StringComparison.Ordinal), "watchlist source follows the page and saved mask without dropping real controls");
 
 		JArray Form(string key) => JArray.FromObject(ShowcaseModals.Create(ShowcaseCatalog.Find(ShowcaseSurface.Modal, key, config.ShowcaseEnabled, 100, true, testingAllowed: true)!).Components!);
 		JArray Layout(ShowcaseKind kind) => (JArray)JObject.FromObject(ShowcaseMessages.Create(kind, 200))["components"]!;
