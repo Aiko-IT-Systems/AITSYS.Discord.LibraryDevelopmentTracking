@@ -107,7 +107,8 @@ internal static class LibraryCreationHttpSmoke
 
 		await app.StartAsync(cancellationToken);
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-		await VerifyServerSettingsAsync(client, cancellationToken);
+		await using (var settingsScope = app.Services.CreateAsyncScope())
+			await VerifyServerSettingsAsync(client, settingsScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), cancellationToken);
 		await VerifyReadOnlyAdminRoutesAsync(client, cancellationToken);
 		await VerifyAdminAppChannelInventoryAsync(client, cancellationToken);
 		await using (var appChannelScope = app.Services.CreateAsyncScope())
@@ -600,7 +601,7 @@ internal static class LibraryCreationHttpSmoke
 	}
 
 
-	private static async Task VerifyServerSettingsAsync(HttpClient client, CancellationToken token)
+	private static async Task VerifyServerSettingsAsync(HttpClient client, TrackerDbContext db, CancellationToken token)
 	{
 		const string root = "/api/v1/admin/servers/";
 		const string primary = root + "123456789012345678/settings";
@@ -625,12 +626,16 @@ internal static class LibraryCreationHttpSmoke
 		using var missingRole = await client.PutAsJsonAsync(other, new { expectedRevision = revision, botDevelopersCanViewUnpublished = true }, token);
 		if (missingRole.StatusCode != HttpStatusCode.BadRequest)
 			throw new InvalidOperationException("Unpublished visibility cannot be granted without a selected developer role.");
-		using var saved = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
+		using var saved = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role, allowTestingShowcases = true }, token);
 		using var stale = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
 		var updated = await client.GetFromJsonAsync<JsonElement>(other, token);
 		if (crossServer.StatusCode != HttpStatusCode.BadRequest || saved.StatusCode != HttpStatusCode.OK
 			|| stale.StatusCode != HttpStatusCode.Conflict || updated.GetProperty("userRoleId").GetString() != role)
 			throw new InvalidOperationException("Role changes must validate server scope, persist, and reject stale edits.");
+		if (initial.GetProperty("allowTestingShowcases").GetBoolean() || !updated.GetProperty("allowTestingShowcases").GetBoolean()
+			|| !await ShowcaseCatalog.ReadTestingGrantAsync(db, 123456789012345679, token)
+			|| await ShowcaseCatalog.ReadTestingGrantAsync(db, 123456789012345678, token))
+			throw new InvalidOperationException("The testing showcase grant must default off and apply only to the server selected in Admin.");
 		var catalogId = updated.GetProperty("libraries").EnumerateArray().First(item => item.GetProperty("isActive").GetBoolean())
 			.GetProperty("id").GetString();
 		var developer = updated.GetProperty("roles").EnumerateArray().Single(item => item.GetProperty("name").GetString() == "Preview Library Developer").GetProperty("id").GetString();
@@ -649,7 +654,16 @@ internal static class LibraryCreationHttpSmoke
 		if (duplicateMapping.StatusCode != HttpStatusCode.BadRequest || singleMapping.StatusCode != HttpStatusCode.OK
 			|| withMapping.GetProperty("libraryMappings").GetProperty(mappingRole).GetString() != catalogId)
 			throw new InvalidOperationException("Each library can receive only one new mapping per server.");
-		Console.WriteLine("Passed: real Server Settings endpoints enforce server scope, revisions, and one role per library.");
+		if (!withMapping.GetProperty("allowTestingShowcases").GetBoolean())
+			throw new InvalidOperationException("Saving unrelated settings must preserve the testing showcase grant.");
+		using var revoke = await client.PutAsJsonAsync(other, new
+		{
+			expectedRevision = withMapping.GetProperty("revision").GetUInt32(), libraryDeveloperRoleId = developer, userRoleId = role, allowTestingShowcases = false
+		}, token);
+		revoke.EnsureSuccessStatusCode();
+		if (await ShowcaseCatalog.ReadTestingGrantAsync(db, 123456789012345679, token))
+			throw new InvalidOperationException("Revoking the grant must affect the next showcase lookup.");
+		Console.WriteLine("Passed: Server Settings scope, revisions, library mappings, and live showcase grants.");
 	}
 
 	private static async Task VerifyAdminAppChannelInventoryAsync(HttpClient client, CancellationToken token)

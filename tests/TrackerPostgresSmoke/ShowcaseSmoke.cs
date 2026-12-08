@@ -1,0 +1,210 @@
+// Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Commands;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
+using DisCatSharp.ApplicationCommands.Attributes;
+using DisCatSharp.Entities;
+using DisCatSharp.Enums;
+
+using Newtonsoft.Json.Linq;
+
+using SkiaSharp;
+
+internal static class ShowcaseSmoke
+{
+	internal static void Verify()
+	{
+		var module = typeof(ShowcaseCommands);
+		var group = (SlashCommandGroupAttribute)Attribute.GetCustomAttribute(module, typeof(SlashCommandGroupAttribute))!;
+		Expect(Attribute.IsDefined(module, typeof(ApplicationCommandRequireTeamMemberAttribute))
+			&& group.IntegrationTypes!.SequenceEqual([ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall])
+			&& group.AllowedContexts!.SequenceEqual([InteractionContextType.Guild, InteractionContextType.BotDm, InteractionContextType.PrivateChannel]),
+			"showcase registration supports both installs and all contexts with a team check");
+
+		var allOption = module.GetMethod(nameof(ShowcaseCommands.AllAsync))!.GetParameters()[1];
+		Expect(allOption.Name == "ephemeral" && allOption.ParameterType == typeof(bool)
+			&& allOption.DefaultValue is true && Attribute.IsDefined(allOption, typeof(OptionAttribute)),
+			"showcase all registers an optional ephemeral boolean defaulting to true");
+
+		var config = new DiscordConfig { ShowcaseEnabled = true };
+		ShowcaseDemo[] Available(ShowcaseSurface surface, ulong? guild, bool ephemeral = true)
+			=> [.. ShowcaseCatalog.Available(surface, config.ShowcaseEnabled, guild, ephemeral, testingAllowed: guild == 100)];
+		Expect(Available(ShowcaseSurface.Message, 100).Length == 4 && Available(ShowcaseSurface.Modal, 100).Length == 6,
+			"the approved guild can discover ten standalone demos");
+		Expect(Available(ShowcaseSurface.Message, 100, false).Length == 1 && Available(ShowcaseSurface.Modal, 100, false).Length == 5,
+			"shared replies never offer alpha demos");
+		Expect(Available(ShowcaseSurface.Modal, 101).Length == 5 && Available(ShowcaseSurface.Modal, null).Length == 5
+			&& Available(ShowcaseSurface.Message, null).Length == 1
+			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, null, true, testingAllowed: true) is null
+			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, 101, true) is null,
+			"outside-guild or typed alpha keys cannot bypass discovery rules");
+		Expect(!ShowcaseCatalog.Available(ShowcaseSurface.Message, new DiscordConfig().ShowcaseEnabled, 100, true, testingAllowed: true).Any(), "showcases default to off");
+
+		JArray Form(string key) => JArray.FromObject(ShowcaseModals.Create(ShowcaseCatalog.Find(ShowcaseSurface.Modal, key, config.ShowcaseEnabled, 100, true, testingAllowed: true)!).Components!);
+		JArray Layout(ShowcaseKind kind) => (JArray)JObject.FromObject(ShowcaseMessages.Create(kind, 200))["components"]!;
+		var cafe = Layout(ShowcaseKind.ComponentsV2);
+		Expect(cafe.Select(component => (int)component["type"]!).SequenceEqual([10, 9, 14, 12, 13])
+			&& cafe[1]["accessory"]!["size"]?.Type is null or JTokenType.Null,
+			"the Components V2 release has the baseline layout only");
+		var cafeArtwork = new[] { (string)cafe[1]["accessory"]!["media"]!["url"]! }
+			.Concat(cafe[3]["items"]!.Select(item => (string)item["media"]!["url"]!));
+		Expect(cafeArtwork.SequenceEqual(ShowcaseMessages.CafeArtworkNames.Select(name => $"attachment://{name}"))
+			&& (string?)cafe[4]["file"]!["url"] == $"attachment://{ShowcaseMessages.CafeMenuName}",
+			"the cafe uses three attached illustrations and keeps its downloadable menu");
+		foreach (var name in ShowcaseMessages.CafeArtworkNames)
+		{
+			using var artwork = ShowcaseMessages.OpenArtwork(name);
+			Expect(artwork.ReadByte() == 0x89, "each cafe illustration is embedded as a PNG");
+		}
+		var thumbnailSamples = Layout(ShowcaseKind.ThumbnailSizes).Skip(1).ToArray();
+		Expect(thumbnailSamples.Select(sample => (int)sample["accessory"]!["size"]!).SequenceEqual([0, 1, 2, 3, 4])
+			&& thumbnailSamples.Select(sample => (string)sample["accessory"]!["media"]!["url"]!)
+				.SequenceEqual(ShowcaseMessages.ThumbnailArtworkNames.Select(name => $"attachment://{name}"))
+			&& thumbnailSamples.Select(sample => ((string)sample["components"]![0]!["content"]!).Split('\n')[1]).Distinct().Count() == 5,
+			"the thumbnail demo uses all five sizes with distinct attached portraits and captions");
+		foreach (var name in ShowcaseMessages.ThumbnailArtworkNames)
+		{
+			using var artwork = ShowcaseMessages.OpenArtwork(name);
+			Expect(artwork.ReadByte() == 0xFF && artwork.ReadByte() == 0xD8,
+				"each approved illustration is embedded as a JPEG");
+		}
+		var profiles = (JArray)Layout(ShowcaseKind.Collapsibles)[1]["items"]!;
+		var portraits = profiles.Select(item => item["components"]![0]!["accessory"]!).ToArray();
+		Expect(profiles.Count == 3 && portraits.All(portrait => (int)portrait["type"]! == 11
+				&& (portrait["size"]?.Type is null or JTokenType.Null))
+			&& portraits.Select(portrait => (string)portrait["media"]!["url"]!)
+				.SequenceEqual(ShowcaseMessages.AdoptionPortraitNames.Select(name => $"attachment://{name}")),
+			"all three collapsible profiles reference their corresponding attached portrait");
+		foreach (var name in ShowcaseMessages.AdoptionPortraitNames)
+		{
+			using var portrait = ShowcaseMessages.OpenArtwork(name);
+			Expect(portrait.Length > 0 && portrait.ReadByte() == 0x89, "each approved PNG is embedded in the build");
+		}
+		var watchlist = Layout(ShowcaseKind.OverflowMenus);
+		Expect(watchlist.Select(component => (int)component["type"]!).SequenceEqual([10, 9, 1, 14, 10])
+			&& (int)watchlist[1]["accessory"]!["type"]! == 25
+			&& watchlist[1]["accessory"]!["groups"]?.Count() == 2
+			&& watchlist[1]["accessory"]!["groups"]!.SelectMany(group => group["components"]!).Count() == 4,
+			"the watchlist keeps four actions in overflow and puts Next pick below the title");
+		VerifyWatchlistPicks(watchlist);
+
+		static int[] LabelTypes(JArray form) => [.. form.Where(field => (int)field["type"]! == 18).Select(field => (int)field["component"]!["type"]!)];
+		Expect(Form("string-select").Count == 1 && LabelTypes(Form("string-select")).SequenceEqual([3]), "Studio Reservation demonstrates only String Select in Label");
+		Expect((int)Form("entity-selects")[0]["type"]! == 10 && LabelTypes(Form("entity-selects")).SequenceEqual([5, 7, 6, 8]),
+			"Screening Cast List covers Text Display and each later select");
+		Expect(LabelTypes(Form("choice-groups")).SequenceEqual([21, 22, 23]), "Bento covers the three choice controls");
+		Expect(LabelTypes(Form("color-picker")).SequenceEqual([28, 28]), "Color Picker uses two labeled inputs");
+
+		var upload = Form("file-upload")[0]["component"]!;
+		Expect((int)upload["type"]! == 19 && upload["file_types"]?.Type is null or JTokenType.Null, "Sticker Drop is not filtered");
+		var filter = Form("file-type-filtering");
+		var clip = filter[0]["component"]!;
+		var stills = filter[1]["component"]!;
+		Expect((int)clip["min_values"]! == 1 && (int)clip["max_values"]! == 1 && clip["file_types"]!.Values<string>().SequenceEqual(["video"])
+			&& (int)stills["min_values"]! == 1 && (int)stills["max_values"]! == 3 && (bool)stills["required"]!
+			&& stills["file_types"]!.Values<string>().SequenceEqual(["image"]), "Clip Check requires one video and one to three images");
+		VerifyUploadEchoes();
+		VerifyPaletteArtwork();
+		Expect(ShowcaseModals.ColorLabel(new DiscordColor(0)) == "`#000000` · RGB integer 0" && ShowcaseModals.ColorLabel(null) == "Not set",
+			"Color Picker distinguishes explicit black from unset");
+		Console.WriteLine("Passed: ten standalone showcases, visibility gates, release boundaries, and modal wire payloads.");
+	}
+
+	private static void VerifyPaletteArtwork()
+	{
+		static DiscordInteractionData Submission(string gemValue) => JObject.Parse("""
+			{"components":[
+			  {"type":18,"component":{"type":28,"custom_id":"accent","value":9597403}},
+			  {"type":18,"component":{"type":28,"custom_id":"secondary","value":GEM_VALUE}}
+			]}
+			""".Replace("GEM_VALUE", gemValue, StringComparison.Ordinal)).ToObject<DiscordInteractionData>()!;
+
+		var (ribbon, blank) = ShowcaseModals.PaletteColors(Submission("null"));
+		var (_, black) = ShowcaseModals.PaletteColors(Submission("0"));
+		Expect(ribbon.Value == 0x9271DB && blank is null && black?.Value == 0,
+			"the submitted picker values distinguish a blank gem from explicit black");
+		using var source = ShowcaseMessages.OpenArtwork("palette-base.png");
+		using var original = SKBitmap.Decode(source);
+		using var pearl = ShowcasePaletteArtwork.Render(ribbon, blank);
+		using var dark = ShowcasePaletteArtwork.Render(ribbon, black);
+		using var mint = ShowcasePaletteArtwork.Render(ribbon, new DiscordColor("#54CFA9"));
+		using var pearlBitmap = SKBitmap.Decode(pearl);
+		using var darkBitmap = SKBitmap.Decode(dark);
+		using var mintBitmap = SKBitmap.Decode(mint);
+
+		SKColor Pixel(SKBitmap image, int x, int y) => image.GetPixel(x * original.Width / 660, y * original.Height / 440);
+		var gem = Pixel(darkBitmap, 193, 52);
+		var mintGem = Pixel(mintBitmap, 193, 52);
+		var tintedRibbon = Pixel(pearlBitmap, 310, 196);
+		Expect(Pixel(pearlBitmap, 193, 52) == Pixel(original, 193, 52) && gem.Red < 100 && gem.Red == gem.Green && gem.Green == gem.Blue,
+			"a blank gem preserves the original pearl while explicit black produces dark shading");
+		Expect(tintedRibbon.Blue > tintedRibbon.Red && mintGem.Green > mintGem.Red
+			&& tintedRibbon == Pixel(mintBitmap, 310, 196) && Pixel(mintBitmap, 520, 80) == Pixel(original, 520, 80),
+			"each picker recolors only its own region");
+		var card = JObject.FromObject(ShowcaseModals.PaletteResult(ribbon, black));
+		Expect((string?)card["components"]![1]!["items"]![0]!["media"]!["url"] == $"attachment://{ShowcasePaletteArtwork.FileName}"
+			&& ((string)card["components"]![0]!["content"]!).Contains("#000000", StringComparison.Ordinal),
+			"the modal returns the combined transformation card with exact color values");
+	}
+
+	private static void VerifyUploadEchoes()
+	{
+		const string video = "https://cdn.discordapp.com/ephemeral-attachments/10/20/clip.mp4?ex=123&is=456&hm=abc";
+		const string still = "https://cdn.discordapp.com/ephemeral-attachments/10/21/cat.png?ex=123&is=456&hm=def";
+		const string file = "https://cdn.discordapp.com/ephemeral-attachments/10/22/notes.txt?ex=123&is=456&hm=012";
+		var submission = JObject.Parse($$$"""
+			{
+			  "components": [
+				{"type":18,"component":{"type":19,"custom_id":"video","values":["20"]}},
+				{"type":18,"component":{"type":19,"custom_id":"stills","values":["21","23"]}},
+				{"type":18,"component":{"type":19,"custom_id":"files","values":["21","22"]}}
+			  ],
+			  "resolved": {"attachments":{
+				"20":{"id":"20","filename":"clip.mp4","content_type":"video/mp4","url":"{{{video}}}","size":1},
+				"21":{"id":"21","filename":"cat.png","content_type":"image/png","url":"{{{still}}}","size":1},
+				"22":{"id":"22","filename":"notes.txt","content_type":"text/plain","url":"{{{file}}}","size":1},
+				"23":{"id":"23","filename":"rejected.png","content_type":"image/png","url":"https://example.com/rejected.png","size":1}
+			  }}
+			}
+			""").ToObject<DiscordInteractionData>()!;
+		var filtered = new ShowcaseDemo(ShowcaseKind.FileFiltering, ShowcaseSurface.Modal, "file-type-filtering", "File Type Filtering", "Clip Check");
+		var plain = new ShowcaseDemo(ShowcaseKind.FileUpload, ShowcaseSurface.Modal, "file-upload", "File Uploads", "Sticker Drop");
+		JArray Layout(ShowcaseDemo demo) => (JArray)JObject.FromObject(ShowcaseModals.Result(demo, submission)[0])["components"]!;
+		static IEnumerable<string?> PreviewUrls(JArray layout)
+			=> layout.Where(item => (int)item["type"]! == 12).SelectMany(g => g["items"]!).Select(item => (string?)item["media"]!["url"]);
+
+		Expect(PreviewUrls(Layout(filtered)).SequenceEqual([video, still]), "Clip Check renders signed video and still URLs in separate galleries and ignores a non-Discord URL");
+		var sticker = Layout(plain);
+		Expect(PreviewUrls(sticker).SequenceEqual([still])
+			&& (string?)sticker.Last!["components"]![0]!["url"] == file, "Sticker Drop previews images and links to other uploads");
+	}
+
+	private static void VerifyWatchlistPicks(JArray first)
+	{
+		var titles = new[] { "The Apothecary Diaries", "Magic Knight Rayearth", "The World’s Strongest Witch" };
+		for (var index = 0; index < titles.Length; index++)
+		{
+			var layout = index is 0 ? first : (JArray)JObject.FromObject(ShowcaseMessages.Watchlist(200, index, 1))["components"]!;
+			var button = layout[2]["components"]![0]!;
+			Expect((int)button["type"]! == 2 && (string?)button["label"] == "Next pick"
+				&& (string?)button["custom_id"] == $"tracker-showcase:watch:200:{index}:{(index is 0 ? 0 : 1)}:roll"
+				&& ((string)layout[1]["components"]![0]!["content"]!).Contains($"Pick {index + 1} of {titles.Length}", StringComparison.Ordinal),
+				"each pick exposes its page number and the owner-scoped Next pick button");
+			var artworkLink = layout[1]["accessory"]!["groups"]![1]!["components"]![1]!;
+			Expect(((string)layout[1]["components"]![0]!["content"]!).Contains(titles[index], StringComparison.Ordinal)
+				&& (string?)artworkLink["label"] == "Official artwork source"
+				&& Uri.TryCreate((string?)artworkLink["url"], UriKind.Absolute, out var url) && url.Scheme == "https",
+				"each watchlist pick links to official artwork without bundling it");
+		}
+	}
+
+	private static void Expect(bool condition, string message)
+	{
+		if (!condition)
+			throw new InvalidOperationException($"Failed: {message}.");
+	}
+}

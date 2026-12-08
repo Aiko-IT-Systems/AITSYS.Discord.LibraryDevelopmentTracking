@@ -18,6 +18,10 @@ using Npgsql;
 
 using StackExchange.Redis;
 
+ShowcaseSmoke.Verify();
+if (args is ["--showcases"])
+	return;
+
 const string discordMarkdown = """
 	# Heading
 

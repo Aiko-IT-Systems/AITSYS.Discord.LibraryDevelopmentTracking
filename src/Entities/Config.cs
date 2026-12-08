@@ -109,6 +109,9 @@ public class DiscordConfig
 	[JsonProperty("allowed_guild_ids")]
 	public List<ulong> AllowedGuildIds { get; set; } = [];
 
+	[JsonProperty("showcase_enabled")]
+	public bool ShowcaseEnabled { get; set; }
+
 	[JsonProperty("session_ttl_minutes")]
 	public int SessionTtlMinutes { get; set; }
 }

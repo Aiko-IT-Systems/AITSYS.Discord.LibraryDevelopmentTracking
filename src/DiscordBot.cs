@@ -159,6 +159,11 @@ public sealed partial class DiscordBot
 				await member.GrantRoleAsync(role, "Automatically granting app role to bot member.");
 		};
 		this.ApplicationCommandsExtension.RegisterGlobalCommands<LibraryTrackingCommands>();
+		if (!this._designPreview && config.DiscordConfig.ShowcaseEnabled)
+		{
+			this.ApplicationCommandsExtension.RegisterGlobalCommands<ShowcaseCommands>();
+			this.DiscordClient.ComponentInteractionCreated += (_, args) => ShowcaseMessages.HandleInteractionAsync(args.Interaction, config.DiscordConfig, Shutdown.Token);
+		}
 		this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(1317206872763404478);
 		foreach (var guild in config.DiscordConfig.DiscordGuilds)
 			this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(guild);

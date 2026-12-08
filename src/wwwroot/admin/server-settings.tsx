@@ -20,7 +20,7 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 const endpoint = "/api/v1/admin/servers";
 const none = "none";
 type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
-type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean; allowAppChannelCreation: boolean; allowAppChannelCategories: boolean; appChannelCategoryId: string | null; appChannelBeforeCategoryId: string | null };
+type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean; allowTestingShowcases: boolean; allowAppChannelCreation: boolean; allowAppChannelCategories: boolean; appChannelCategoryId: string | null; appChannelBeforeCategoryId: string | null };
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
 type Library = { id: string; name: string; isActive: boolean; discordRoleId?: string | null; language?: string | null };
@@ -116,6 +116,7 @@ function draftOf(value: Snapshot): Draft {
 		libraryDeveloperRoleId: value.libraryDeveloperRoleId, libraryDevelopersCanViewUnpublished: value.libraryDevelopersCanViewUnpublished ?? false,
 		botDevelopersCanViewUnpublished: value.botDevelopersCanViewUnpublished ?? false,
 		libraryRoleMappingsEnabled: value.libraryRoleMappingsEnabled ?? false,
+		allowTestingShowcases: value.allowTestingShowcases ?? false,
 		allowAppChannelCreation: value.allowAppChannelCreation ?? false,
 		allowAppChannelCategories: value.allowAppChannelCategories ?? false,
 		appChannelCategoryId: value.appChannelCategoryId ?? null,
@@ -275,6 +276,13 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 							onChange={(libraryMappings) => updateDraft((previous) => ({ ...previous, libraryMappings }))} />
 					</details>}
 				</section>
+				<section className="server-setting-group" aria-labelledby="server-showcases-heading">
+					<Text id="server-showcases-heading" tag="h3" variant="heading-sm/semibold">Component showcases</Text>
+					<SettingRow label="Allow testing showcases" description="Let members of this server try components that are still in testing. These demos always reply privately.">
+						<Switch label="Allow testing showcases" checked={draft.allowTestingShowcases} disabled={busy || readOnly}
+							onChange={(checked) => updateDraft((previous) => ({ ...previous, allowTestingShowcases: checked }))} />
+					</SettingRow>
+				</section>
 			</TabBar.Panel>
 			<TabBar.Panel id="server-channels" aria-label="App channels" hidden={section !== "server-channels"} className="server-settings-fields">
 				<section className="server-setting-group" aria-labelledby="server-app-channels-heading">
@@ -329,6 +337,9 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 						{draft.libraryDevelopersCanViewUnpublished || draft.botDevelopersCanViewUnpublished
 							? " will be able to view unpublished trackers." : " will grant access to unpublished trackers."}</Text>
 					{editor.snapshot.libraryRoleMappingsEnabled && !draft.libraryRoleMappingsEnabled && <Text tag="p" variant="text-sm/normal">Library role mappings will stop granting edit access. Saved mappings will be kept.</Text>}
+					{draft.allowTestingShowcases !== editor.snapshot.allowTestingShowcases && <Text tag="p" variant="text-sm/normal">
+						{draft.allowTestingShowcases ? "Members will be able to run private showcases for features in testing." : "Showcases for features in testing will be disabled in this server."}
+					</Text>}
 					{saveError && <Text tag="p" variant="text-sm/normal" color="text-feedback-critical" role="alert">{saveError}</Text>}
 				</ModalBody>
 				<ModalActionBar actions={[

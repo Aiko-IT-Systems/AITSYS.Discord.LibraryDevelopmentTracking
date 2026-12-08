@@ -29,7 +29,8 @@ internal static class ActivityGuildSettingsRoutes
 	private sealed record RoleChoice(string Id, string Name, bool AssignableToBots);
 	private sealed record LibraryChoice(Guid Id, string Name, bool IsActive, string? DiscordRoleId, string? Language);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
-		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled, bool? AllowAppChannelCreation, bool? AllowAppChannelCategories, string? AppChannelCategoryId, string? AppChannelBeforeCategoryId);
+		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled, bool? AllowAppChannelCreation, bool? AllowAppChannelCategories, string? AppChannelCategoryId, string? AppChannelBeforeCategoryId,
+		bool? AllowTestingShowcases);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
@@ -79,6 +80,7 @@ internal static class ActivityGuildSettingsRoutes
 				row.BotDevelopersCanViewUnpublished,
 				row.UserRoleId,
 				row.LibraryRoleMappingsEnabled,
+				row.AllowTestingShowcases,
 				row.AllowAppChannelCreation,
 				row.AllowAppChannelCategories,
 				row.AppChannelCategoryId,
@@ -199,6 +201,7 @@ internal static class ActivityGuildSettingsRoutes
 				row.AppChannelCategoryId = defaultCategory;
 				row.AppChannelBeforeCategoryId = beforeCategory;
 			}
+			row.AllowTestingShowcases = input.AllowTestingShowcases ?? row.AllowTestingShowcases;
 			row.AllowAppChannelCreation = allowCreation;
 			row.AllowAppChannelCategories = allowCategories;
 			await db.SaveChangesAsync(token);

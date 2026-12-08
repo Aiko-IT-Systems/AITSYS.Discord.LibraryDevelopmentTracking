@@ -103,3 +103,32 @@ public class DiscordGuildListProvider : IAutocompleteProvider
 		return Task.FromResult(options.AsEnumerable());
 	}
 }
+
+// Showcase autocomplete uses the same visibility rule as execution.
+public class MessageShowcaseProvider : IAutocompleteProvider
+{
+	public Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)
+		=> ShowcaseAutocomplete.Choices(ctx, ShowcaseSurface.Message);
+}
+
+public class ModalShowcaseProvider : IAutocompleteProvider
+{
+	public Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Provider(AutocompleteContext ctx)
+		=> ShowcaseAutocomplete.Choices(ctx, ShowcaseSurface.Modal);
+}
+
+internal static class ShowcaseAutocomplete
+{
+	internal static async Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Choices(AutocompleteContext ctx, ShowcaseSurface surface)
+	{
+		var ephemeral = ctx.Options.FirstOrDefault(option => option.Name == "ephemeral")?.Value is not false;
+		var search = ctx.FocusedOption.Value?.ToString()?.Trim() ?? string.Empty;
+		var config = DiscordBot.Configuration.DiscordConfig;
+		var guildId = ctx.Interaction.GuildId;
+		var testingAllowed = await ShowcaseCatalog.TestingAllowedAsync(config, guildId, ephemeral, DiscordBot.Shutdown.Token);
+		return ShowcaseCatalog.Available(surface, config.ShowcaseEnabled, guildId, ephemeral, testingAllowed)
+			.Where(demo => demo.Feature.Contains(search, StringComparison.OrdinalIgnoreCase)
+				|| demo.Title.Contains(search, StringComparison.OrdinalIgnoreCase) || demo.Key.Contains(search, StringComparison.OrdinalIgnoreCase))
+			.Select(demo => new DiscordApplicationCommandAutocompleteChoice($"{demo.Feature} · {demo.Title}", demo.Key));
+	}
+}

@@ -26,6 +26,7 @@ internal sealed class GuildRoleSettings
 	public string? BotDeveloperRoleId { get; set; }
 	public bool BotDevelopersCanViewUnpublished { get; set; }
 	public string? UserRoleId { get; set; }
+	public bool AllowTestingShowcases { get; set; }
 	public bool AllowAppChannelCreation { get; set; }
 	public bool AllowAppChannelCategories { get; set; }
 	public string? AppChannelCategoryId { get; set; }
@@ -85,6 +86,7 @@ internal sealed class GuildRoleSettings
 		settings.Property(row => row.LibraryDeveloperRoleId).HasMaxLength(20);
 		settings.Property(row => row.BotDeveloperRoleId).HasMaxLength(20);
 		settings.Property(row => row.UserRoleId).HasMaxLength(20);
+		settings.Property(row => row.AllowTestingShowcases).HasDefaultValue(false);
 		settings.Property(row => row.AllowAppChannelCreation).HasDefaultValue(false);
 		settings.Property(row => row.AllowAppChannelCategories).HasDefaultValue(false);
 		settings.Property(row => row.AppChannelCategoryId).HasMaxLength(20);
