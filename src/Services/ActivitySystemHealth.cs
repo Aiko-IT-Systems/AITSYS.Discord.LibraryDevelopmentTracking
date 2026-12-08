@@ -94,10 +94,10 @@ internal sealed class ActivitySystemHealth
 
 	internal Task<IReadOnlyList<DiscordChannel>> ReadGuildChannelsAsync(DiscordGuild guild, CancellationToken token)
 	{
-		if (this.HasLiveGuildCache(guild) && guild.Channels.Values.ToArray() is { Length: > 0 } channels
-			&& this.HasLiveGuildCache(guild))
-			return Task.FromResult<IReadOnlyList<DiscordChannel>>(channels);
-		return guild.GetChannelsAsync(token);
+		return this.HasLiveGuildCache(guild) && guild.Channels.Values.ToArray() is { Length: > 0 } channels
+			&& this.HasLiveGuildCache(guild)
+			? Task.FromResult<IReadOnlyList<DiscordChannel>>(channels)
+			: guild.GetChannelsAsync(token);
 	}
 
 	internal async Task<HealthSnapshot> SampleAsync(CancellationToken cancellationToken)
@@ -224,8 +224,8 @@ internal sealed class ActivitySystemHealth
 		var memory = ReadAsync("INFO", "memory");
 		var server = ReadAsync("INFO", "server");
 		await Task.WhenAll(keys, memory, server);
-		var result = new RedisMetrics((long?)(await keys), ParseRedisInfo((string?)(await memory), "used_memory"),
-			ParseRedisInfo((string?)(await server), "uptime_in_seconds"));
+		var result = new RedisMetrics((long?)await keys, ParseRedisInfo((string?)await memory, "used_memory"),
+			ParseRedisInfo((string?)await server, "uptime_in_seconds"));
 		return result is { DatabaseKeys: null, UsedMemoryBytes: null, UptimeSeconds: null } ? null : result;
 	}
 

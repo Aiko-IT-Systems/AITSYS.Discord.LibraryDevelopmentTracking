@@ -177,12 +177,12 @@ internal static class BotRegistryRoutes
 			{
 				if (designPreview)
 				{
-					appChannels = new(StringComparer.Ordinal);
+					appChannels = [with(StringComparer.Ordinal)];
 					if (bots.FirstOrDefault(bot => bot.RetiredAt is null) is { } sample)
 						appChannels[sample.BotId] = [new("900000000000000121", "preview-app-channel", true)];
 				}
 				else if (bots.Count is 0)
-					appChannels = new(StringComparer.Ordinal);
+					appChannels = [with(StringComparer.Ordinal)];
 				else if (context.Items[typeof(ActivitySession)] is ActivitySession session
 					&& discord.Guilds.TryGetValue(selectedGuildId, out var channelGuild) && !channelGuild.IsUnavailable)
 					appChannels = await ReadRegistryAppChannelsAsync(channelGuild, session.UserId, registeredIds, health, token);
@@ -403,7 +403,7 @@ internal static class BotRegistryRoutes
 			{
 				var row = await registry.MutateAsync(request, session.UserId.ToString(CultureInfo.InvariantCulture), token);
 				RegistryMember? botProfile = null;
-				if (!designPreview && (request.Action is "restore" || request.Action is "save" && request.ExpectedRevision is null)
+				if (!designPreview && (request.Action is "restore" || (request.Action is "save" && request.ExpectedRevision is null))
 					&& ulong.TryParse(row.BotId, NumberStyles.None, CultureInfo.InvariantCulture, out var identityId))
 				{
 					await WarmBotIdentityAsync(discord, guildIds, identityId, logger, token);
@@ -462,7 +462,7 @@ internal static class BotRegistryRoutes
 				discord.UserCache.TryAdd(botId, user);
 		}
 		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException
-			|| ex is OperationCanceledException && !token.IsCancellationRequested)
+			|| (ex is OperationCanceledException && !token.IsCancellationRequested))
 		{
 			logger.LogDebug(ex, "Could not resolve the test bot's Discord profile.");
 		}

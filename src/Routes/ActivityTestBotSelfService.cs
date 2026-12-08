@@ -67,9 +67,9 @@ internal static class ActivityTestBotSelfService
 				? configured.Where(id => settings.ContainsKey(DiscordSnowflake.Format(id))).Order()
 					.Select(id => new TestingServer(DiscordSnowflake.Format(id), PreviewServerName(id, config.DiscordGuild),
 						GuildAppIntegrations.SlotLimit, id == config.DiscordGuild ? 1 : 0, settings[DiscordSnowflake.Format(id)].AllowAppChannelCreation)).ToArray()
-				: memberServers.Where(item => byGuild.ContainsKey(item.guild.Id))
+				: [.. memberServers.Where(item => byGuild.ContainsKey(item.guild.Id))
 					.Select(item => new TestingServer(DiscordSnowflake.Format(item.guild.Id), item.guild.Name,
-						GuildAppIntegrations.SlotLimit, byGuild[item.guild.Id]?.Free, settings[DiscordSnowflake.Format(item.guild.Id)].AllowAppChannelCreation)).ToArray();
+						GuildAppIntegrations.SlotLimit, byGuild[item.guild.Id]?.Free, settings[DiscordSnowflake.Format(item.guild.Id)].AllowAppChannelCreation))];
 			var eligible = guilds.Select(guild => guild.Id).ToArray();
 			var primary = DiscordSnowflake.Format(config.DiscordGuild);
 			var user = userId;
@@ -113,10 +113,10 @@ internal static class ActivityTestBotSelfService
 					var presentIn = localPreview
 						? guilds.Where(guild => entries.Any(entry => entry.GuildId == guild.Id && entry.RetiredAt is null)
 							|| row.BotId is PreviewRemovalBot).Select(guild => new { id = guild.Id, name = guild.Name }).ToArray()
-						: parsed ? memberServers.Where(item => discord.CurrentUser?.Id == botId
-							|| item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot
+						: parsed ? [.. memberServers.Where(item => discord.CurrentUser?.Id == botId
+							|| (item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot)
 							|| byGuild.GetValueOrDefault(item.guild.Id)?.BotIdsByIntegrationId.Values.Contains(botId) is true)
-							.Select(item => new { id = DiscordSnowflake.Format(item.guild.Id), name = item.guild.Name }).ToArray()
+							.Select(item => new { id = DiscordSnowflake.Format(item.guild.Id), name = item.guild.Name })]
 						: [];
 					var installed = eligible.Where(id => presentIn.Any(server => server.id == id)).ToArray();
 					return new
@@ -174,7 +174,7 @@ internal static class ActivityTestBotSelfService
 				return Results.Json(new { botPublic });
 			}
 			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException or Newtonsoft.Json.JsonException
-				|| ex is OperationCanceledException && !token.IsCancellationRequested)
+				|| (ex is OperationCanceledException && !token.IsCancellationRequested))
 			{
 				return Results.Json(new { botPublic = (bool?)null });
 			}
@@ -187,9 +187,8 @@ internal static class ActivityTestBotSelfService
 		members.MapPost("/", async (HttpContext context, ActivityAuthService auth, BotSubmission input, TrackerDbContext db,
 			BotRegistryService registry, ILogger<BotRegistryService> logger, CancellationToken token) =>
 		{
-			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
 			var localPreview = designPreview && auth.IsDesignModeActive;
-			if (session is null)
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
 				return Error(403, "Sign in to Discord in a configured server to use test-bot self-service.");
 			if (input.Action is "request-removal")
 				return await RequestRemovalsAsync(discord, configured, ids, session, input, db, localPreview, token);
@@ -237,8 +236,7 @@ internal static class ActivityTestBotSelfService
 						.Where(row => row.BotId == bot && ids.Contains(row.GuildId)).ToArrayAsync(token);
 					if (!CanManageInstallation(candidates, server, requester))
 						return Error(403, "Only a current maintainer can edit an active bot.");
-					var verifiedInstall = localPreview || candidates.Any(row => row.GuildId == server && CanRequestRemoval(row.MaintainerIds, requester))
-						? false : await BotRetirement.ReadPresenceAsync(discord, guildId, botId, token) is true;
+					var verifiedInstall = !localPreview && !candidates.Any(row => row.GuildId == server && CanRequestRemoval(row.MaintainerIds, requester)) && await BotRetirement.ReadPresenceAsync(discord, guildId, botId, token) is true;
 					await using var editTransaction = await db.Database.BeginTransactionAsync(token);
 					await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
 					var entries = await LockBotRegistrationsAsync(db, bot, ids, token);
@@ -392,7 +390,7 @@ internal static class ActivityTestBotSelfService
 					var entry = registered.SingleOrDefault(row => row.GuildId == request.GuildId);
 					if (entry is { RetiredAt: not null } || entry?.MaintainerIds.Length > 0)
 						return Error(409, "This bot already has a maintainer or is retired in the requested server. Review it in the registry.");
-					if (!CanApproveAdditionalServer(registered.Where(row => row.GuildId != request.GuildId).ToArray(), request.RequesterId))
+					if (!CanApproveAdditionalServer([.. registered.Where(row => row.GuildId != request.GuildId)], request.RequesterId))
 						return Error(409, "Only a current maintainer can request another server for an already registered bot.");
 					await registry.MutateAsync(new(request.GuildId, request.BotId, [request.RequesterId],
 						entry?.Purpose ?? request.Purpose, entry?.LibraryId, entry?.Revision, "save"), actor, token);
@@ -415,9 +413,9 @@ internal static class ActivityTestBotSelfService
 	private static bool CanManageInstallation(BotRegistryEntry[] entries, string guild, string requester, bool reviewing = false)
 	{
 		var target = entries.SingleOrDefault(row => row.GuildId == guild);
-		if (target is { RetiredAt: not null })
-			return reviewing && CanRequestRemoval(target.MaintainerIds, requester);
-		return entries.Any(row => row.RetiredAt is null && CanRequestRemoval(row.MaintainerIds, requester));
+		return target is { RetiredAt: not null }
+			? reviewing && CanRequestRemoval(target.MaintainerIds, requester)
+			: entries.Any(row => row.RetiredAt is null && CanRequestRemoval(row.MaintainerIds, requester));
 	}
 
 	private static async Task<IResult> RequestRemovalsAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
@@ -517,7 +515,7 @@ internal static class ActivityTestBotSelfService
 				|| discord.CurrentUser?.Id == botId)
 				return Error(409, "The requested app or server is not eligible for removal.");
 
-			var entries = await LockBotRegistrationsAsync(db, request.BotId, configured.Select(DiscordSnowflake.Format).ToArray(), token);
+			var entries = await LockBotRegistrationsAsync(db, request.BotId, [.. configured.Select(DiscordSnowflake.Format)], token);
 			var entry = entries.SingleOrDefault(row => row.GuildId == request.GuildId);
 			if (!CanManageInstallation(entries, request.GuildId, request.RequesterId, reviewing: true))
 				return Error(409, "The requester no longer has maintainer access to this installation.");
@@ -677,12 +675,12 @@ internal static class ActivityTestBotSelfService
 
 	private static string? BotName(DiscordClient discord, string guildId, string botId)
 	{
-		if (!DiscordSnowflake.TryParse(botId, out var id))
-			return null;
-		if (DiscordSnowflake.TryParse(guildId, out var guild) && discord.Guilds.TryGetValue(guild, out var server) && !server.IsUnavailable
-			&& server.Members.TryGetValue(id, out var member) && member.IsBot)
-			return member.DisplayName;
-		return discord.UserCache.TryGetValue(id, out var user) && user.IsBot
+		return !DiscordSnowflake.TryParse(botId, out var id)
+			? null
+			: DiscordSnowflake.TryParse(guildId, out var guild) && discord.Guilds.TryGetValue(guild, out var server) && !server.IsUnavailable
+			&& server.Members.TryGetValue(id, out var member) && member.IsBot
+			? member.DisplayName
+			: discord.UserCache.TryGetValue(id, out var user) && user.IsBot
 			? string.IsNullOrWhiteSpace(user.GlobalName) ? user.Username : user.GlobalName
 			: null;
 	}

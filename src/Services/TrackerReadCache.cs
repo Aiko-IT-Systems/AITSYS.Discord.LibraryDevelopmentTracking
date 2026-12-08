@@ -88,10 +88,7 @@ public sealed class TrackerReadCache(IDistributedCache cache, ILogger<TrackerRea
 	internal async Task<string> GetRequiredPublicGenerationAsync(CancellationToken cancellationToken)
 	{
 		var generation = await this.ObserveGenerationAsync(cancellationToken, required: true);
-		if (this.HasPendingInvalidation() || generation is null)
-			throw new PublicTrackerCacheUnavailableException();
-
-		return generation;
+		return this.HasPendingInvalidation() || generation is null ? throw new PublicTrackerCacheUnavailableException() : generation;
 	}
 
 	internal void MarkInvalidationNeeded() => Interlocked.Increment(ref this._revision);

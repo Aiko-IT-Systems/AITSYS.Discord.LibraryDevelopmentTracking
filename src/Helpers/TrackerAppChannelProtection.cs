@@ -16,14 +16,14 @@ internal static class TrackerAppChannelProtection
 	internal const string Message = "Tracker channels and categories containing them are protected.";
 
 	internal static bool IsProtected(ulong channelId, ulong? applicationId, ulong? trackerId)
-		=> IsKnownTrackerChannel(channelId) || trackerId is > 0 && applicationId == trackerId;
+		=> IsKnownTrackerChannel(channelId) || (trackerId is > 0 && applicationId == trackerId);
 
 	internal static bool IsProtected(DiscordChannel channel, ulong? trackerId)
 		=> IsProtected(channel.Id, channel.Type == ChannelType.Application ? channel.ApplicationId : null, trackerId);
 
 	internal static bool IsProtectedTarget(DiscordChannel channel, IReadOnlyList<DiscordChannel> channels, ulong trackerId)
 		=> IsProtected(channel, trackerId)
-			|| channel.Type == ChannelType.Category && channels.Any(child => child.ParentId == channel.Id && IsProtected(child, trackerId));
+			|| (channel.Type == ChannelType.Category && channels.Any(child => child.ParentId == channel.Id && IsProtected(child, trackerId)));
 
 	internal static ulong? AssociatedApplicationId(DiscordChannel channel, ulong trackerId)
 		=> channel.ApplicationId ?? (IsKnownTrackerChannel(channel.Id) ? trackerId : null);

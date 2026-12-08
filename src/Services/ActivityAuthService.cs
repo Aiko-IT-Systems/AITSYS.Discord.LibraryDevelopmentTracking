@@ -360,7 +360,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 	internal async Task<bool> CanViewUnpublishedTrackersAsync(ActivitySession session, CancellationToken token)
 	{
 		if (this.IsDesignModeAdmin || session.UserId is 856780995629154305
-			|| session.Type is "Employee" && await this.CanManageTrackersAsync(session))
+			|| (session.Type is "Employee" && await this.CanManageTrackersAsync(session)))
 			return true;
 
 		await using var scope = trackerScopeFactory.CreateAsyncScope();

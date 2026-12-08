@@ -213,9 +213,9 @@ internal static class ActivityGuildSettingsRoutes
 
 		var roleId = DiscordSnowflake.Format(mapping.Key);
 		var library = libraries.FirstOrDefault(item => item.Id == libraryId);
-		return library is not null && (library.DiscordRoleId == roleId || library.DiscordRoleId is null
+		return library is not null && (library.DiscordRoleId == roleId || (library.DiscordRoleId is null
 			&& !libraries.Any(item => item.DiscordRoleId == roleId)
-			&& string.Equals(library.Name, mapping.Value, StringComparison.OrdinalIgnoreCase));
+			&& string.Equals(library.Name, mapping.Value, StringComparison.OrdinalIgnoreCase)));
 	}
 
 	internal static bool CanAssignApplicationRole(DiscordRole role)
@@ -240,9 +240,9 @@ internal static class ActivityGuildSettingsRoutes
 		{
 			var guild = discord.Guilds.GetValueOrDefault(id) is { } cached && health?.HasLiveGuildCache(cached) is true
 				? cached : await discord.GetGuildAsync(id, fetch: true, cancellationToken: token);
-			if (guild.IsUnavailable)
-				return null;
-			return [.. guild.Roles.Values.Where(role => role.Id != id).OrderByDescending(role => role.Position)
+			return guild.IsUnavailable
+				? null
+				: [.. guild.Roles.Values.Where(role => role.Id != id).OrderByDescending(role => role.Position)
 				.Select(role => new RoleChoice(DiscordSnowflake.Format(role.Id), role.Name, CanAssignApplicationRole(role)))];
 		}
 		catch (Exception ex) when (ex is NotFoundException or UnauthorizedException)

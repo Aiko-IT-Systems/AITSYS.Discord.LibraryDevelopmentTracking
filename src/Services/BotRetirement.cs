@@ -75,12 +75,11 @@ internal static class BotRetirement
 
 		// Discord can truncate this list at 50. Also, a bot installation with an
 		// unidentifiable bot could belong to an older app with a different snowflake.
-		if (integrations.Count >= GuildAppIntegrations.SlotLimit
+		return integrations.Count >= GuildAppIntegrations.SlotLimit
 			|| integrations.Any(row => GuildAppIntegrations.IsDiscordIntegration(row) && (row.Application is not { Id: not 0 }
-				|| (row.Scopes?.Contains("bot", StringComparer.Ordinal) is true && GuildAppIntegrations.ReadIntegrationBotId(row) is null))))
-			return null;
-
-		return false;
+				|| (row.Scopes?.Contains("bot", StringComparer.Ordinal) is true && GuildAppIntegrations.ReadIntegrationBotId(row) is null)))
+			? null
+			: false;
 	}
 
 	internal static Task<bool> ReconcileAsync(DiscordClient discord, TrackerDbContext database, IReadOnlySet<ulong> guildIds,

@@ -20,7 +20,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 internal static partial class TestingAppChannelRoutes
 {
 	private static readonly ConcurrentDictionary<(ulong User, string Guild), List<ChannelRow>> s_previewChannels = new();
-	private static long s_previewId = 900000000000001000L;
+	private static long _previewId = 900000000000001000L;
 	private static readonly GuestChoice[] s_previewGuests = [
 		new("900000000000000201", "mika", "Mika", null),
 		new("900000000000000202", "miso", "Miso", null),
@@ -43,7 +43,7 @@ internal static partial class TestingAppChannelRoutes
 			static bool ProtectedChannel(ChannelRow row) => DiscordSnowflake.TryParseCanonical(row.Id, out var channel) && TrackerAppChannelProtection.IsProtected(channel,
 				DiscordSnowflake.TryParseCanonical(row.AppId, out var app) ? app : null, TrackerAppChannelProtection.PreviewTrackerId);
 			bool ProtectedTarget(ChannelRow row)
-				=> ProtectedChannel(row) || row.IsCategory && rows.Any(child => child.ParentId == row.Id && ProtectedChannel(child));
+				=> ProtectedChannel(row) || (row.IsCategory && rows.Any(child => child.ParentId == row.Id && ProtectedChannel(child)));
 			var capacity = MeasureCapacity(rows.Select(row => (row.IsCategory ? ChannelType.Category : ChannelType.Application,
 				DiscordSnowflake.TryParseCanonical(row.ParentId, out var parentId) ? (ulong?)parentId : null)));
 			if (input is null)
@@ -82,13 +82,13 @@ internal static partial class TestingAppChannelRoutes
 				var row = rows[current];
 				if (ProtectedTarget(row))
 					return Error(403, TrackerAppChannelProtection.Message);
-				if ((input.Delete ? !row.Deletable : !row.Editable) || row.IsCategory && !settings.AllowAppChannelCategories)
+				if ((input.Delete ? !row.Deletable : !row.Editable) || (row.IsCategory && !settings.AllowAppChannelCategories))
 					return Results.NotFound();
 				if (row.Revision != input.Revision)
 					return Error(409, "The channel or its permissions changed. Refresh before continuing.");
 				if (input.Delete)
 				{
-					var deleted = rows.RemoveAll(channel => channel.Id == row.Id || row.IsCategory && channel.ParentId == row.Id);
+					var deleted = rows.RemoveAll(channel => channel.Id == row.Id || (row.IsCategory && channel.ParentId == row.Id));
 					var parentIndex = rows.FindIndex(channel => channel.Id == row.ParentId);
 					if (parentIndex >= 0)
 						rows[parentIndex] = rows[parentIndex] with { Revision = Guid.NewGuid().ToString("N") };
@@ -131,7 +131,7 @@ internal static partial class TestingAppChannelRoutes
 				return Error(400, "Enter a valid name.");
 			if (input.Category ? !settings.AllowAppChannelCategories || settings.AppChannelBeforeCategoryId is null : !canCreate && input.TargetCategoryId is null)
 				return Error(409, "Choose a placement category in Server Settings.");
-			if (!TryIds(input.AppIds ?? [], input.Category ? MaxAppsPerCategory : 1, out var selected) || !input.Category && selected.Length is 0
+			if (!TryIds(input.AppIds ?? [], input.Category ? MaxAppsPerCategory : 1, out var selected) || (!input.Category && selected.Length is 0)
 				|| selected.Any(app => !apps.Any(bot => bot.Id == DiscordSnowflake.Format(app))))
 				return Error(400, "Choose a preview bot.");
 			var parent = settings.AppChannelCategoryId;
@@ -160,8 +160,8 @@ internal static partial class TestingAppChannelRoutes
 			List<string> created = [];
 			void AddRow(string rowName, string? appId, bool category)
 			{
-				var rowId = Interlocked.Increment(ref s_previewId).ToString(CultureInfo.InvariantCulture);
-				rows.Add(new(rowId, rowName, appId, category ? null : parent, isPrivate, guestIds, category || !input.Category && existingCategoryIndex < 0, category)
+				var rowId = Interlocked.Increment(ref _previewId).ToString(CultureInfo.InvariantCulture);
+				rows.Add(new(rowId, rowName, appId, category ? null : parent, isPrivate, guestIds, category || (!input.Category && existingCategoryIndex < 0), category)
 				{
 					Revision = Guid.NewGuid().ToString("N"),
 					Deletable = true,

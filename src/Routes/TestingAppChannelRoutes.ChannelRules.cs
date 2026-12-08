@@ -26,7 +26,7 @@ internal static partial class TestingAppChannelRoutes
 			return false;
 		if (channel.Type == ChannelType.Application)
 			return CanList(access, channel) && HasSimpleOverwrites(access, channel)
-				&& (CanEdit(access, channel, channels) || channel.ParentId is { } parent && channels.FindById(parent) is { } category && CanManageCategoryAccess(access, category, channels));
+				&& (CanEdit(access, channel, channels) || (channel.ParentId is { } parent && channels.FindById(parent) is { } category && CanManageCategoryAccess(access, category, channels)));
 		if (!access.Settings.AllowAppChannelCategories || !CanSee(access, channel) || !HasSimpleOverwrites(access, channel)
 			|| DiscordSnowflake.Format(channel.Id) == access.Settings.AppChannelCategoryId || DiscordSnowflake.Format(channel.Id) == access.Settings.AppChannelBeforeCategoryId)
 			return false;
@@ -48,7 +48,7 @@ internal static partial class TestingAppChannelRoutes
 		IReadOnlyDictionary<ulong, ManagedTestingChannel>? managed = null)
 		=> !IsProtectedTarget(access, channel, channels)
 			&& (channel.Type == ChannelType.Category ? CanManageCategoryAccess(access, channel, channels)
-				|| managed is not null && CanDelete(access, channel, channels, managed) && channels.GetChildren(channel.Id).Count is 0
+				|| (managed is not null && CanDelete(access, channel, channels, managed) && channels.GetChildren(channel.Id).Count is 0)
 				: CanList(access, channel)
 					&& channel.ParentId is { } parent && DiscordSnowflake.Format(parent) == access.Settings.AppChannelCategoryId
 					&& (IsPrivate(channel, access.Guild.Id) || !LocksVisibility(access, channel)));

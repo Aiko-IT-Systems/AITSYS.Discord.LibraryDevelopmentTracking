@@ -71,14 +71,14 @@ public class DiscordLibraryListProvider : IAutocompleteProvider
 		var mapping = (await GuildRoleSettings.FindAsync(db, guildId))?.LibraryRoles() ?? [];
 		var libraries = (await db.Libraries.AsNoTracking().ToArrayAsync()).ToDictionary(library => library.Id);
 		var search = ctx.FocusedOption.Value?.ToString();
-		return mapping.Select(pair =>
+		return [.. mapping.Select(pair =>
 			{
 				var parsed = Guid.TryParse(pair.Value, out var libraryId);
 				var label = parsed ? libraries.GetValueOrDefault(libraryId)?.Name : pair.Value;
 				return (Role: pair.Key, Label: label);
 			})
 			.Where(pair => pair.Label is not null && (string.IsNullOrWhiteSpace(search) || pair.Label.Contains(search, StringComparison.OrdinalIgnoreCase)))
-			.Take(25).Select(pair => new DiscordApplicationCommandAutocompleteChoice(pair.Label!, DiscordSnowflake.Format(pair.Role))).ToArray();
+			.Take(25).Select(pair => new DiscordApplicationCommandAutocompleteChoice(pair.Label!, DiscordSnowflake.Format(pair.Role)))];
 	}
 }
 

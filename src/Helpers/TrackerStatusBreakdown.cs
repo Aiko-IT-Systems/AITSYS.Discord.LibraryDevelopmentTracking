@@ -6,8 +6,8 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 internal sealed class TrackerStatusBreakdown
 {
-	private readonly Dictionary<string, int> _totals = new(StringComparer.Ordinal);
-	private readonly Dictionary<string, Dictionary<string, int>> _byLanguage = new(StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<string, int> _totals = [with(StringComparer.Ordinal)];
+	private readonly Dictionary<string, Dictionary<string, int>> _byLanguage = [with(StringComparer.OrdinalIgnoreCase)];
 
 	internal static TrackerStatusBreakdown Count(IEnumerable<(string Language, string Status)> libraries)
 	{
@@ -16,7 +16,7 @@ internal sealed class TrackerStatusBreakdown
 		{
 			result._totals[status] = result._totals.GetValueOrDefault(status) + 1;
 			if (!result._byLanguage.TryGetValue(language, out var counts))
-				result._byLanguage[language] = counts = new(StringComparer.Ordinal);
+				result._byLanguage[language] = counts = [with(StringComparer.Ordinal)];
 			counts[status] = counts.GetValueOrDefault(status) + 1;
 		}
 		return result;

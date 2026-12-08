@@ -171,14 +171,7 @@ public sealed partial class DiscordBot
 		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && await auth.CanManageTrackersAsync(session));
 
 	private static async Task<bool> CanReadTrackerAdminAsync(HttpContext context, ActivityAuthService auth)
-	{
-		if (auth.IsLocalDevAllowed(context.Request))
-			return true;
-		if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
-			return false;
-
-		return await auth.HasAdminViewerRoleAsync(session, context.RequestAborted) || await auth.CanManageTrackersAsync(session);
-	}
+		=> auth.IsLocalDevAllowed(context.Request) || (context.Items[typeof(ActivitySession)] is ActivitySession session && (await auth.HasAdminViewerRoleAsync(session, context.RequestAborted) || await auth.CanManageTrackersAsync(session)));
 
 	private static Task<bool> CanViewDisabledTrackersAsync(HttpContext context, ActivityAuthService auth)
 		=> auth.IsLocalDevAllowed(context.Request)

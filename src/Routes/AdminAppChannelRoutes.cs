@@ -87,11 +87,11 @@ internal static class AdminAppChannelRoutes
 				if (!auth.IsDesignModeActive)
 					return Results.NotFound();
 				var previewChannel = Preview().Channels.FirstOrDefault(channel => channel.Id == channelId);
-				if (previewChannel?.Protected == true)
-					return Error(403, TrackerAppChannelProtection.Message);
-				if (previewChannel is null || !previewDeletes.TryAdd((id, channelId), 0))
-					return Results.NotFound();
-				return Results.Json(new { deleted = true });
+				return previewChannel?.Protected == true
+					? Error(403, TrackerAppChannelProtection.Message)
+					: previewChannel is null || !previewDeletes.TryAdd((id, channelId), 0)
+					? Results.NotFound()
+					: Results.Json(new { deleted = true });
 			}
 			if (!discord.Guilds.TryGetValue(id, out var guild) || guild.IsUnavailable)
 				return Error(503, "Discord channels are temporarily unavailable.");
@@ -178,8 +178,8 @@ internal static class AdminAppChannelRoutes
 		var visible = channels.OrderBy(channel => channel.Name, StringComparer.OrdinalIgnoreCase).ThenBy(channel => channel.Id, StringComparer.Ordinal).ToArray();
 		var associations = visible.Where(channel => channel.Registered && channel.ApplicationId is not null)
 			.Select(channel => channel.ApplicationId!).ToHashSet(StringComparer.Ordinal);
-		return new(visible, registered.Where(bot => !associations.Contains(bot.Id))
-			.OrderBy(bot => bot.DisplayName ?? bot.Username, StringComparer.OrdinalIgnoreCase).ThenBy(bot => bot.Id, StringComparer.Ordinal).ToArray());
+		return new(visible, [.. registered.Where(bot => !associations.Contains(bot.Id))
+			.OrderBy(bot => bot.DisplayName ?? bot.Username, StringComparer.OrdinalIgnoreCase).ThenBy(bot => bot.Id, StringComparer.Ordinal)]);
 	}
 
 	private static (Channel[] Channels, Person[] Bots) Preview()

@@ -113,7 +113,7 @@ internal static class TestingChannelSync
 				.Select(channel => DiscordSnowflake.Format(channel.ParentId!.Value)).ToHashSet(StringComparer.Ordinal);
 			var managedCategories = managed.Where(row => row.ApplicationId is null).Select(row => row.ChannelId).ToHashSet(StringComparer.Ordinal);
 			foreach (var channel in existing.Where(channel => channel.Type == ChannelType.Application
-				|| channel.Type == ChannelType.Category && (applicationParents.Contains(DiscordSnowflake.Format(channel.Id)) || managedCategories.Contains(DiscordSnowflake.Format(channel.Id)))))
+				|| (channel.Type == ChannelType.Category && (applicationParents.Contains(DiscordSnowflake.Format(channel.Id)) || managedCategories.Contains(DiscordSnowflake.Format(channel.Id))))))
 				Observe(db, observed.GetValueOrDefault(DiscordSnowflake.Format(channel.Id)), server, channel);
 
 			// An incomplete listing must never erase the database. Only an administrator

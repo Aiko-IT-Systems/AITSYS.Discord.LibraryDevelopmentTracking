@@ -116,9 +116,9 @@ internal static partial class TestingAppChannelRoutes
 				return Results.Json(Array.Empty<GuestChoice>());
 			if (designPreview)
 			{
-				if (!await CanSearchPreviewMembersAsync(context, auth, db, configured, guildId, token))
-					return Results.NotFound();
-				return Results.Json(s_previewGuests.Where(person => person.Username.Contains(query, StringComparison.OrdinalIgnoreCase) || person.Id == query));
+				return !await CanSearchPreviewMembersAsync(context, auth, db, configured, guildId, token)
+					? Results.NotFound()
+					: Results.Json(s_previewGuests.Where(person => person.Username.Contains(query, StringComparison.OrdinalIgnoreCase) || person.Id == query));
 			}
 			var access = await AuthorizeAsync(context, db, discord, configured, guildId, token, includeApps: false);
 			if (access is null)
@@ -430,7 +430,7 @@ internal static partial class TestingAppChannelRoutes
 			|| discord.CurrentUser is not { } tracker || !discord.Guilds.TryGetValue(id, out var guild) || guild.IsUnavailable)
 			return null;
 		var settings = await GuildRoleSettings.FindAsync(db, id, token);
-		if (settings is not { TestBotsEnabled: true } || requireManagement && !settings.AllowAppChannelCreation)
+		if (settings is not { TestBotsEnabled: true } || (requireManagement && !settings.AllowAppChannelCreation))
 			return null;
 		DiscordMember? member;
 		try
@@ -553,9 +553,9 @@ internal static partial class TestingAppChannelRoutes
 			if (cacheIsReady())
 				return matches;
 		}
-		if (exactId)
-			return await fetchMember(memberId) is { } member && IsEligibleGuest(member, requesterId) ? [member] : [];
-		return [.. (await searchMembers()).Where(member => IsEligibleGuest(member, requesterId)).Take(MaxGuests)];
+		return exactId
+			? await fetchMember(memberId) is { } fetchedMember && IsEligibleGuest(fetchedMember, requesterId) ? [fetchedMember] : []
+			: [.. (await searchMembers()).Where(member => IsEligibleGuest(member, requesterId)).Take(MaxGuests)];
 	}
 
 	private static GuestChoice ToGuest(DiscordMember member)
@@ -662,13 +662,13 @@ internal static partial class TestingAppChannelRoutes
 
 	internal static string? CreationCapacityError(ChannelCapacity capacity, bool category, int channels, ulong? parentId, bool selfService)
 	{
-		if (capacity.ServerChannels.Remaining < channels + (category ? 1 : 0))
-			return "This server does not have enough channel slots left.";
-		if (category && capacity.ServerCategories.Remaining is 0)
-			return "This server has reached its category limit.";
-		if (!category && parentId is { } parent && capacity.ChildSlots(parent, selfService).Remaining is 0)
-			return selfService ? "This app category has reached the tracker’s 10-channel limit." : "The default app category has reached Discord’s 50-channel limit.";
-		return null;
+		return capacity.ServerChannels.Remaining < channels + (category ? 1 : 0)
+			? "This server does not have enough channel slots left."
+			: category && capacity.ServerCategories.Remaining is 0
+			? "This server has reached its category limit."
+			: !category && parentId is { } parent && capacity.ChildSlots(parent, selfService).Remaining is 0
+			? selfService ? "This app category has reached the tracker’s 10-channel limit." : "The default app category has reached Discord’s 50-channel limit."
+			: null;
 	}
 
 	private static bool IsDiscordError(Exception ex) => ex is DisCatSharpException or HttpRequestException;

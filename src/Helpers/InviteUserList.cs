@@ -45,10 +45,9 @@ internal static class InviteUserList
 			return (null, "Upload a .txt file with one user ID per line. No changes were made.");
 
 		var url = attachment.Url?.ToUri();
-		if (url is not { IsAbsoluteUri: true, Scheme: "https" })
-			return (null, "Discord did not supply a valid attachment link. Re-upload the file and try again.");
-
-		return await DownloadAsync(s_attachmentClient, url, attachment.FileSize);
+		return url is not { IsAbsoluteUri: true, Scheme: "https" }
+			? ((string? Input, string? Error))(null, "Discord did not supply a valid attachment link. Re-upload the file and try again.")
+			: await DownloadAsync(s_attachmentClient, url, attachment.FileSize);
 	}
 
 	private static async Task<(string? Input, string? Error)> DownloadAsync(HttpClient client, Uri url, int? expectedSize)

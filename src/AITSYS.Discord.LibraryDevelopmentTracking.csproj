@@ -5,7 +5,7 @@
 		<TargetFramework>net11.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<NoWarn>DV2001;CS8618;CA1822;CA1873;NU1510;$(NoWarn)</NoWarn>
+		<NoWarn>DV2001;CS8618;CA1822;CA1873;NU1510;CA1862;CA1859;$(NoWarn)</NoWarn>
 	</PropertyGroup>
 
 	<ItemGroup>
