@@ -15,7 +15,6 @@ using DisCatSharp.ApplicationCommands.Attributes;
 using DisCatSharp.ApplicationCommands.Context;
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
-using DisCatSharp.Enums.Core;
 using DisCatSharp.Exceptions;
 using DisCatSharp.Interactivity.Extensions;
 
@@ -343,41 +342,6 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The tracker could not retrieve statuses right now. Please try again shortly.")], accentColor: DiscordColor.DarkRed)));
 			var user = await ctx.Client.GetUserAsync(856780995629154305);
 			await user.SendMessageAsync($"The library tracker command failed.\n{ex.Message.BlockCode("cs")}\n{ex.StackTrace?.BlockCode("cs") ?? string.Empty}");
-		}
-	}
-
-	[SlashCommand("launch_statistics", "View feature statistics in the Activity")]
-	public async Task LaunchStatisticsAsync(InteractionContext ctx)
-		=> await ctx.CreateResponseAsync(InteractionResponseType.LaunchActivity);
-
-	[SlashCommand("statistics", "Get implementation statistics for a feature"), SlashCommandCooldown(5, 60, CooldownBucketType.Global)]
-	public async Task GetStatisticsAsync(InteractionContext ctx, [Autocomplete(typeof(FeatureTrackingListProvider)), Option("feature", "The feature to get statistics for", true)] string featureId)
-	{
-		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral());
-		try
-		{
-			var scopeFactory = DiscordBot.TrackerScopeFactory ?? throw new InvalidOperationException("The tracker database is still starting up.");
-			await using var scope = scopeFactory.CreateAsyncScope();
-			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
-			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
-			var includeUnpublished = ctx.User.IsStaff || ctx.UserId is 856780995629154305
-				|| await GuildRoleSettings.CanViewUnpublishedTrackersAsync(db, DiscordBot.Configuration.DiscordConfig, ctx.Client, ctx.UserId, null);
-			var feature = await tracker.GetFeatureAsync(featureId, includeUnpublished);
-			if (feature is null)
-			{
-				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Could not find that feature.")], accentColor: DiscordColor.DarkRed)));
-				return;
-			}
-			var lines = feature.StatusCounts.Select(status => $"• {status.Name}: {status.Count}").Prepend($"## {feature.Title}").ToList();
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent(string.Join("\n", lines))])).WithAllowedMentions(Mentions.None));
-		}
-		catch (DisCatSharpException)
-		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("Discord oopsie")], accentColor: DiscordColor.DarkRed)));
-		}
-		catch (Exception ex)
-		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent($"Could not load feature statistics: {ex.Message}")], accentColor: DiscordColor.DarkRed)));
 		}
 	}
 }
