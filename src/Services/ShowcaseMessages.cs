@@ -12,14 +12,17 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 internal static class ShowcaseMessages
 {
 	private const string IdPrefix = "tracker-showcase:watch:";
-	private static readonly (string Title, string Description, string Link, string OfficialSite)[] s_anime =
+	private static readonly (string Title, string Description, string Link, string OfficialSite, string Artwork)[] s_anime =
 	[
 		("The Apothecary Diaries · Season 3", "Maomao follows another mystery.", "https://www.crunchyroll.com/news/seasonal-lineup/2026/9/15/fall-anime-2026-crunchyroll",
-			"https://kusuriyanohitorigoto.jp/news/2623/"),
+			"https://kusuriyanohitorigoto.jp/news/2623/",
+			"https://kusuriyanohitorigoto.jp/kh/wp-content/uploads/2026/08/%E3%83%AA%E3%82%B5%E3%82%A4%E3%82%BA%E3%80%90%E8%96%AC%E5%B1%8B%E3%80%913%E6%9C%9FKV%E3%83%9D%E3%82%B9%E3%82%BF%E3%83%BC.jpg"),
 		("Magic Knight Rayearth (2026)", "Three girls get summoned to Cephiro.", "https://www.crunchyroll.com/watch/GE00385877JAJP/a-dream-that-will-never-come-true",
-			"https://rayearth-anime.com/"),
+			"https://rayearth-anime.com/",
+			"https://rayearth-anime.com/assets/img/kv_04.webp"),
 		("The World’s Strongest Witch", "Lorna makes very good use of an unusual skill: the Internet.", "https://www.crunchyroll.com/series/GT00384009",
-			"https://sekamajo-anime.com/")
+			"https://sekamajo-anime.com/",
+			"https://sekamajo-anime.com/assets/img/home/img_kv02.webp")
 	];
 	private static readonly (ThumbnailSize Size, string Label, string FileName, string Caption, string Description)[] s_thumbnailSamples =
 	[
@@ -101,7 +104,7 @@ internal static class ShowcaseMessages
 
 	internal static DiscordContainerComponent Watchlist(ulong owner, int index, int saved)
 	{
-		var (title, description, link, officialSite) = s_anime[index];
+		var (title, description, link, officialSite, artwork) = s_anime[index];
 		var isSaved = (saved & (1 << index)) != 0;
 		string Action(string action) => $"{IdPrefix}{owner}:{index}:{saved}:{action}";
 		var menu = new DiscordOverflowMenuComponent([
@@ -113,6 +116,7 @@ internal static class ShowcaseMessages
 		var savedTitles = s_anime.Where((_, i) => (saved & (1 << i)) != 0).Select(item => $"• {item.Title}");
 		return Card("Fall Anime Watchlist", "Three picks from Fall 2026. Saves stay on this demo card.",
 			new DiscordSectionComponent([new($"**{title}**\n{description}\n-# Pick {index + 1} of {s_anime.Length}")]).WithOverflowMenuComponent(menu),
+			new DiscordMediaGalleryComponent([new(artwork, $"Official key visual for {title}")]),
 			new DiscordActionRowComponent([new DiscordButtonComponent(ButtonStyle.Primary, Action("roll"), "Next pick")]),
 			new DiscordSeparatorComponent(), new DiscordTextDisplayComponent(saved is 0 ? "**Saved picks**\nNothing saved yet." : $"**Saved picks**\n{string.Join("\n", savedTitles)}"));
 	}

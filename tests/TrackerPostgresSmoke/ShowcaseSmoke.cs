@@ -85,11 +85,11 @@ internal static class ShowcaseSmoke
 			Expect(portrait.Length > 0 && portrait.ReadByte() == 0x89, "each approved PNG is embedded in the build");
 		}
 		var watchlist = Layout(ShowcaseKind.OverflowMenus);
-		Expect(watchlist.Select(component => (int)component["type"]!).SequenceEqual([10, 9, 1, 14, 10])
+		Expect(watchlist.Select(component => (int)component["type"]!).SequenceEqual([10, 9, 12, 1, 14, 10])
 			&& (int)watchlist[1]["accessory"]!["type"]! == 25
 			&& watchlist[1]["accessory"]!["groups"]?.Count() == 2
 			&& watchlist[1]["accessory"]!["groups"]!.SelectMany(group => group["components"]!).Count() == 4,
-			"the watchlist keeps four actions in overflow and puts Next pick below the title");
+			"the watchlist keeps four actions in overflow and puts Next pick below the gallery");
 		VerifyWatchlistPicks(watchlist);
 
 		static int[] LabelTypes(JArray form) => [.. form.Where(field => (int)field["type"]! == 18).Select(field => (int)field["component"]!["type"]!)];
@@ -189,16 +189,19 @@ internal static class ShowcaseSmoke
 		for (var index = 0; index < titles.Length; index++)
 		{
 			var layout = index is 0 ? first : (JArray)JObject.FromObject(ShowcaseMessages.Watchlist(200, index, 1))["components"]!;
-			var button = layout[2]["components"]![0]!;
+			var button = layout[3]["components"]![0]!;
 			Expect((int)button["type"]! == 2 && (string?)button["label"] == "Next pick"
 				&& (string?)button["custom_id"] == $"tracker-showcase:watch:200:{index}:{(index is 0 ? 0 : 1)}:roll"
 				&& ((string)layout[1]["components"]![0]!["content"]!).Contains($"Pick {index + 1} of {titles.Length}", StringComparison.Ordinal),
 				"each pick exposes its page number and the owner-scoped Next pick button");
 			var artworkLink = layout[1]["accessory"]!["groups"]![1]!["components"]![1]!;
+			var mediaUrl = (string?)layout[2]["items"]![0]!["media"]!["url"];
 			Expect(((string)layout[1]["components"]![0]!["content"]!).Contains(titles[index], StringComparison.Ordinal)
+				&& Uri.TryCreate(mediaUrl, UriKind.Absolute, out var media) && media.Scheme == "https"
+				&& (media.AbsolutePath.EndsWith(".jpg", StringComparison.Ordinal) || media.AbsolutePath.EndsWith(".webp", StringComparison.Ordinal))
 				&& (string?)artworkLink["label"] == "Official artwork source"
 				&& Uri.TryCreate((string?)artworkLink["url"], UriKind.Absolute, out var url) && url.Scheme == "https",
-				"each watchlist pick links to official artwork without bundling it");
+				"each watchlist pick uses an HTTPS gallery image and keeps its official source link");
 		}
 	}
 
