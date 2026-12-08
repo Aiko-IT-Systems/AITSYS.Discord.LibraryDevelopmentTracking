@@ -4,13 +4,13 @@
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 
-public sealed record TestBotRegistryRow(string BotId, string[] MaintainerIds, string? Purpose,
+public sealed record BotRegistryRow(string BotId, string[] MaintainerIds, string? Purpose,
 	Guid? LibraryId, DateTimeOffset UpdatedAt, DateTimeOffset? RetiredAt, DateTimeOffset? LastSeenAt, uint Revision, string? RegistrationGuildId = null);
 
-public sealed record TestBotRegistryMutation(string? GuildId, string? BotId, string?[]? MaintainerIds,
+public sealed record BotRegistryMutation(string? GuildId, string? BotId, string?[]? MaintainerIds,
 	string? Purpose, Guid? LibraryId, uint? ExpectedRevision, string? Action);
 
-public sealed class TestBotRegistryException(int statusCode, string message) : Exception(message)
+public sealed class BotRegistryException(int statusCode, string message) : Exception(message)
 {
 	public int StatusCode { get; } = statusCode;
 }

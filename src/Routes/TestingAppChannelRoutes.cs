@@ -56,7 +56,7 @@ internal static partial class TestingAppChannelRoutes
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview)
 	{
-		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
+		var configured = BotRegistryRoutes.GetRegistryGuilds(config);
 		var routes = app.MapGroup(ApiV1.Activity + "/testing/app-channels/{guildId}");
 		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, CancellationToken token) =>
 		{
@@ -477,7 +477,7 @@ internal static partial class TestingAppChannelRoutes
 			return [];
 
 		var candidates = await ActivityTestBotSelfService.ListRegisteredAsync(db, user, configuredGuilds, token);
-		var localRetired = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+		var localRetired = await db.Set<BotRegistryEntry>().AsNoTracking()
 			.Where(row => row.GuildId == targetGuild && row.RetiredAt != null)
 			.Select(row => row.BotId).ToArrayAsync(token);
 		var retired = localRetired.ToHashSet(StringComparer.Ordinal);

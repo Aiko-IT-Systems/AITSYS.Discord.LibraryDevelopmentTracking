@@ -16,15 +16,15 @@ using Npgsql;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
-public sealed class TestBotRegistryService(TrackerDbContext database)
+public sealed class BotRegistryService(TrackerDbContext database)
 {
 	private const long RosterAssignmentLock = 6983950242685933741L;
 	private const string ClearMaintainersAction = "unassign";
 
-	public async Task<IReadOnlyList<TestBotRegistryRow>> ListAsync(string guildId, CancellationToken cancellationToken,
+	public async Task<IReadOnlyList<BotRegistryRow>> ListAsync(string guildId, CancellationToken cancellationToken,
 		string[]? visibleBotIds = null, string[]? configuredGuildIds = null)
 	{
-		var query = database.Set<TestBotRegistryEntry>().AsNoTracking();
+		var query = database.Set<BotRegistryEntry>().AsNoTracking();
 		query = visibleBotIds is { Length: > 0 } && configuredGuildIds is { Length: > 0 }
 			? query.Where(entity => entity.GuildId == guildId
 				|| (configuredGuildIds.Contains(entity.GuildId) && visibleBotIds.Contains(entity.BotId)))
@@ -32,7 +32,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 
 		var candidates = await query.OrderByDescending(entity => entity.GuildId == guildId)
 			.ThenBy(entity => entity.RetiredAt != null).ThenBy(entity => entity.GuildId)
-			.Select(entity => new TestBotRegistryRow(entity.BotId, entity.MaintainerIds, entity.Purpose,
+			.Select(entity => new BotRegistryRow(entity.BotId, entity.MaintainerIds, entity.Purpose,
 				entity.LibraryId, entity.UpdatedAt, entity.RetiredAt, entity.Observation == null ? null : entity.Observation.LastSeenAt,
 				entity.Revision, entity.GuildId))
 			.ToListAsync(cancellationToken);
@@ -41,33 +41,33 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		return [.. candidates.DistinctBy(entity => entity.BotId).OrderBy(entity => entity.RetiredAt != null).ThenBy(entity => entity.BotId)];
 	}
 
-	public async Task<TestBotRegistryRow> MutateAsync(TestBotRegistryMutation request, string actorId, CancellationToken cancellationToken)
+	public async Task<BotRegistryRow> MutateAsync(BotRegistryMutation request, string actorId, CancellationToken cancellationToken)
 	{
 		var guildId = ValidateSnowflake(request.GuildId, "Server ID");
 		var botId = ValidateSnowflake(request.BotId, "Bot ID");
 		actorId = ValidateSnowflake(actorId, "Actor ID");
 		var action = request.Action;
 		if (action is not ("save" or "retire" or "restore"))
-			throw new TestBotRegistryException(400, "Choose whether to save, retire, or restore the bot.");
+			throw new BotRegistryException(400, "Choose whether to save, retire, or restore the bot.");
 
-		var entry = await database.Set<TestBotRegistryEntry>().Include(entity => entity.Observation)
+		var entry = await database.Set<BotRegistryEntry>().Include(entity => entity.Observation)
 			.SingleOrDefaultAsync(entity => entity.GuildId == guildId && entity.BotId == botId, cancellationToken);
 		var creating = request.ExpectedRevision is null && action is "save";
 		var now = DateTimeOffset.UtcNow;
 		if (creating)
 		{
 			if (entry is not null)
-				throw new TestBotRegistryException(409, "That bot is already registered in this server.");
+				throw new BotRegistryException(409, "That bot is already registered in this server.");
 			entry = new() { GuildId = guildId, BotId = botId, MaintainerIds = [] };
 		}
 		else
 		{
 			if (request.ExpectedRevision is null)
-				throw new TestBotRegistryException(400, "Reload the bot before changing its status.");
+				throw new BotRegistryException(400, "Reload the bot before changing its status.");
 			if (entry is null)
-				throw new TestBotRegistryException(404, "That bot isn't registered in this server.");
+				throw new BotRegistryException(404, "That bot isn't registered in this server.");
 			if (entry.Revision != request.ExpectedRevision || action is "restore" != entry.RetiredAt is not null)
-				throw new TestBotRegistryException(409, "This bot or its status changed. Reload the registry before trying again.");
+				throw new BotRegistryException(409, "This bot or its status changed. Reload the registry before trying again.");
 		}
 
 		var auditAction = action;
@@ -79,14 +79,14 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		{
 			var requestedMaintainers = creating ? request.MaintainerIds ?? [] : request.MaintainerIds;
 			if (requestedMaintainers is not { Length: <= 10 })
-				throw new TestBotRegistryException(400, "Provide a list of up to 10 maintainer IDs.");
+				throw new BotRegistryException(400, "Provide a list of up to 10 maintainer IDs.");
 			var maintainers = requestedMaintainers.Select(id => ValidateSnowflake(id, "Maintainer ID")).Distinct(StringComparer.Ordinal).ToArray();
 			var purpose = request.Purpose?.Trim();
 			if (purpose?.Length > 500 || purpose?.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')) == true)
-				throw new TestBotRegistryException(400, "Keep the purpose to 500 characters, without control characters.");
+				throw new BotRegistryException(400, "Keep the purpose to 500 characters, without control characters.");
 			if (request.LibraryId is Guid libraryId && request.LibraryId != entry.LibraryId
 				&& !await database.Libraries.AnyAsync(entity => entity.Id == libraryId && entity.IsActive, cancellationToken))
-				throw new TestBotRegistryException(400, "Choose an active library.");
+				throw new BotRegistryException(400, "Choose an active library.");
 
 			auditAction = creating ? "register" : (entry.MaintainerIds.Length is not 0 && maintainers.Length is 0) ? ClearMaintainersAction : "update";
 			entry.MaintainerIds = maintainers;
@@ -97,7 +97,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		entry.UpdatedAt = now;
 		if (creating)
 			database.Add(entry);
-		database.Add(new TestBotRegistryAuditEntry
+		database.Add(new BotRegistryAuditEntry
 		{
 			GuildId = guildId,
 			BotId = botId,
@@ -112,11 +112,11 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		}
 		catch (DbUpdateConcurrencyException)
 		{
-			throw new TestBotRegistryException(409, "This bot changed during your edit. Reload the registry before trying again.");
+			throw new BotRegistryException(409, "This bot changed during your edit. Reload the registry before trying again.");
 		}
 		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation })
 		{
-			throw new TestBotRegistryException(409, "The bot or linked library changed. Reload the registry before trying again.");
+			throw new BotRegistryException(409, "The bot or linked library changed. Reload the registry before trying again.");
 		}
 
 		return new(entry.BotId, entry.MaintainerIds, entry.Purpose, entry.LibraryId,
@@ -127,44 +127,44 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		bool administrator, bool allowSelfAssignment, string[] allowedGuildIds, CancellationToken token)
 	{
 		if (!allowedGuildIds.Contains(guildId, StringComparer.Ordinal))
-			throw new TestBotRegistryException(403, "That server is not configured for the test-bot registry.");
+			throw new BotRegistryException(403, "That server is not configured for the test-bot registry.");
 
 		await using var transaction = await database.Database.BeginTransactionAsync(token);
 		await database.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
 
 		// Hold the evidence row so a newer join cannot supersede it between validation and saving.
-		var joins = await database.Set<TestBotJoinEvidence>().FromSql($"""
+		var joins = await database.Set<BotJoinEvidence>().FromSql($"""
 			SELECT * FROM "TestBotJoinEvidence"
 			WHERE "GuildId" = {guildId} AND "BotId" = {botId}
 			FOR UPDATE
 			""").AsNoTracking().ToListAsync(token);
 		if (joins.SingleOrDefault() is not { } join || join.JoinedAt != joinedAt)
-			throw new TestBotRegistryException(409, "This is no longer the latest join notice for that bot.");
-		if (!TestBotJoinInteractions.CanAssign(administrator, allowSelfAssignment, actor,
+			throw new BotRegistryException(409, "This is no longer the latest join notice for that bot.");
+		if (!BotJoinInteractions.CanAssign(administrator, allowSelfAssignment, actor,
 			ulong.Parse(join.InstallerId, CultureInfo.InvariantCulture), owner))
-			throw new TestBotRegistryException(403, "Only a server admin or the eligible installer can assign an owner here.");
+			throw new BotRegistryException(403, "Only a server admin or the eligible installer can assign an owner here.");
 
-		var bots = database.Set<TestBotRegistryEntry>();
+		var bots = database.Set<BotRegistryEntry>();
 		var entry = await bots.SingleOrDefaultAsync(row => row.GuildId == guildId && row.BotId == botId, token);
 		if (entry is null)
 		{
 			if (await bots.AnyAsync(row => row.BotId == botId && allowedGuildIds.Contains(row.GuildId), token))
-				throw new TestBotRegistryException(409, "This bot already has a registration in another server. Manage it there.");
+				throw new BotRegistryException(409, "This bot already has a registration in another server. Manage it there.");
 			entry = new() { GuildId = guildId, BotId = botId, MaintainerIds = [] };
 			database.Add(entry);
 		}
 		else if (entry.RetiredAt is not null || entry.MaintainerIds.Length is not 0)
-			throw new TestBotRegistryException(409, "This bot is retired or already has an owner. Manage it in the registry.");
+			throw new BotRegistryException(409, "This bot is retired or already has an owner. Manage it in the registry.");
 
 		// A join notice must not undo an intentional unassignment in the registry.
-		if (await database.Set<TestBotRegistryAuditEntry>().AnyAsync(row => row.GuildId == guildId && row.BotId == botId
+		if (await database.Set<BotRegistryAuditEntry>().AnyAsync(row => row.GuildId == guildId && row.BotId == botId
 			&& row.Action == ClearMaintainersAction && row.OccurredAt >= joinedAt, token))
-			throw new TestBotRegistryException(409, "The maintainers were cleared after this join. Manage the bot in the registry.");
+			throw new BotRegistryException(409, "The maintainers were cleared after this join. Manage the bot in the registry.");
 
 		var now = DateTimeOffset.UtcNow;
 		entry.MaintainerIds = [DiscordSnowflake.Format(owner)];
 		entry.UpdatedAt = now;
-		database.Add(new TestBotRegistryAuditEntry
+		database.Add(new BotRegistryAuditEntry
 		{
 			GuildId = guildId,
 			BotId = botId,
@@ -181,16 +181,16 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 		}
 		catch (DbUpdateConcurrencyException)
 		{
-			throw new TestBotRegistryException(409, "This bot changed during assignment. Check the registry before trying again.");
+			throw new BotRegistryException(409, "This bot changed during assignment. Check the registry before trying again.");
 		}
 		catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
 		{
-			throw new TestBotRegistryException(409, "This bot was registered while you were assigning an owner. Check the registry.");
+			throw new BotRegistryException(409, "This bot was registered while you were assigning an owner. Check the registry.");
 		}
 	}
 
 	internal Task<string[]> ReadRegisteredBotIdsAsync(string[] botIds, string[] guildIds, CancellationToken token)
-		=> database.Set<TestBotRegistryEntry>().AsNoTracking()
+		=> database.Set<BotRegistryEntry>().AsNoTracking()
 			.Where(entry => botIds.Contains(entry.BotId) && guildIds.Contains(entry.GuildId))
 			.Select(entry => entry.BotId).Distinct().ToArrayAsync(token);
 
@@ -247,7 +247,7 @@ public sealed class TestBotRegistryService(TrackerDbContext database)
 	{
 		value = value?.Trim();
 		return !DiscordSnowflake.TryParseCanonical(value, out _)
-			? throw new TestBotRegistryException(400, $"{label} must be a non-zero Discord snowflake.")
+			? throw new BotRegistryException(400, $"{label} must be a non-zero Discord snowflake.")
 			: value!;
 	}
 }

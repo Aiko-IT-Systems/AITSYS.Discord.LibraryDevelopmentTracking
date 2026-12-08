@@ -34,7 +34,7 @@ internal static class ActivityGuildSettingsRoutes
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
-		var guildIds = TestBotRegistryRoutes.GetRegistryGuilds(config);
+		var guildIds = BotRegistryRoutes.GetRegistryGuilds(config);
 		var routes = app.MapGroup(ApiV1.Admin + "/servers");
 		AdminAppChannelRoutes.Map(routes, discord, guildIds, designPreview, authorize, authorizeRead);
 		routes.MapGet("/", async (HttpContext context, ActivityAuthService auth) =>
@@ -102,7 +102,7 @@ internal static class ActivityGuildSettingsRoutes
 				return Error(503, "Discord channels are temporarily unavailable.");
 			try
 			{
-				var apps = (await db.Set<TestBotRegistryEntry>().AsNoTracking()
+				var apps = (await db.Set<BotRegistryEntry>().AsNoTracking()
 					.Where(row => row.GuildId == guildId && row.RetiredAt == null).Select(row => row.BotId).ToArrayAsync(token))
 					.ToHashSet(StringComparer.Ordinal);
 				var channels = (await TestingChannelSync.RefreshAsync(db, guild, token)).Where(channel => channel.Type == ChannelType.Application).ToArray();

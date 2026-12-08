@@ -8,11 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Data;
 
-public static class TestBotRegistryModel
+public static class BotRegistryModel
 {
-	public static void ConfigureTestBotRegistry(this ModelBuilder modelBuilder)
+	public static void ConfigureBotRegistry(this ModelBuilder modelBuilder)
 	{
-		var bots = modelBuilder.Entity<TestBotRegistryEntry>();
+		var bots = modelBuilder.Entity<BotRegistryEntry>();
 		bots.ToTable("TestBotRegistry");
 		bots.HasKey(entity => new { entity.GuildId, entity.BotId });
 		bots.Property(entity => entity.GuildId).HasMaxLength(20);
@@ -22,15 +22,15 @@ public static class TestBotRegistryModel
 		bots.Property(entity => entity.Revision).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
 		bots.HasOne<TrackedLibrary>().WithMany().HasForeignKey(entity => entity.LibraryId).OnDelete(DeleteBehavior.SetNull);
 
-		var observations = modelBuilder.Entity<TestBotRegistryObservation>();
+		var observations = modelBuilder.Entity<BotRegistryObservation>();
 		observations.ToTable("TestBotRegistryObservations");
 		observations.HasKey(entity => new { entity.GuildId, entity.BotId });
 		observations.Property(entity => entity.GuildId).HasMaxLength(20);
 		observations.Property(entity => entity.BotId).HasMaxLength(20);
 		bots.HasOne(entity => entity.Observation).WithOne()
-			.HasForeignKey<TestBotRegistryObservation>(entity => new { entity.GuildId, entity.BotId });
+			.HasForeignKey<BotRegistryObservation>(entity => new { entity.GuildId, entity.BotId });
 
-		var audits = modelBuilder.Entity<TestBotRegistryAuditEntry>();
+		var audits = modelBuilder.Entity<BotRegistryAuditEntry>();
 		audits.ToTable("TestBotRegistryAudit");
 		audits.HasKey(entity => entity.Id);
 		audits.HasIndex(entity => new { entity.GuildId, entity.BotId, entity.OccurredAt });

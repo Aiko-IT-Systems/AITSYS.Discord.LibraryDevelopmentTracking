@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
-public sealed class TestBotRegistrationRequest
+public sealed class BotRegistrationRequest
 {
 	internal const string RegistrationKind = "registration";
 	internal const string RemovalKind = "removal";
@@ -23,7 +23,7 @@ public sealed class TestBotRegistrationRequest
 
 	internal static void Configure(ModelBuilder modelBuilder)
 	{
-		var requests = modelBuilder.Entity<TestBotRegistrationRequest>();
+		var requests = modelBuilder.Entity<BotRegistrationRequest>();
 		requests.ToTable("TestBotRegistrationRequests");
 		requests.HasKey(row => row.Id);
 		requests.Property(row => row.GuildId).HasMaxLength(20);

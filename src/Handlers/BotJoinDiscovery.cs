@@ -5,6 +5,7 @@
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
@@ -13,11 +14,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Handlers;
 
-internal static class TestBotJoinDiscovery
+internal static class BotJoinDiscovery
 {
-	internal static void ConfigureTestBotJoinEvidence(this ModelBuilder modelBuilder)
+	internal static void ConfigureBotJoinEvidence(this ModelBuilder modelBuilder)
 	{
-		var joins = modelBuilder.Entity<TestBotJoinEvidence>();
+		var joins = modelBuilder.Entity<BotJoinEvidence>();
 		joins.ToTable("TestBotJoinEvidence");
 		joins.HasKey(join => new { join.GuildId, join.BotId });
 		joins.Property(join => join.GuildId).HasMaxLength(20);
@@ -25,7 +26,7 @@ internal static class TestBotJoinDiscovery
 		joins.Property(join => join.InstallerId).HasMaxLength(20);
 	}
 
-	internal static TestBotJoinEvidence? Read(ulong guildId, DiscordMessage message)
+	internal static BotJoinEvidence? Read(ulong guildId, DiscordMessage message)
 		=> guildId is not 0 && message.Id is not 0 && message.MessageType is MessageType.GuildMemberJoin
 			&& message.Author is { IsBot: true, Id: not 0 } bot && message.Actor is { IsBot: false, Id: not 0 } installer
 			&& bot.Id != installer.Id
@@ -38,20 +39,20 @@ internal static class TestBotJoinDiscovery
 			}
 			: null;
 
-	internal static Task<TestBotJoinEvidence?> FindAsync(TrackerDbContext database, string guildId, string botId,
+	internal static Task<BotJoinEvidence?> FindAsync(TrackerDbContext database, string guildId, string botId,
 		DateTimeOffset joinedAt, CancellationToken token)
-		=> database.Set<TestBotJoinEvidence>().AsNoTracking().SingleOrDefaultAsync(join =>
+		=> database.Set<BotJoinEvidence>().AsNoTracking().SingleOrDefaultAsync(join =>
 			join.GuildId == guildId && join.BotId == botId && join.JoinedAt == joinedAt.ToUniversalTime(), token);
 
 	internal static async Task<(bool Recorded, bool Restored, bool HasMaintainers)> RecordLiveJoinAsync(TrackerDbContext database,
-		TestBotJoinEvidence join, CancellationToken token)
+		BotJoinEvidence join, CancellationToken token)
 	{
 		await using var transaction = await database.Database.BeginTransactionAsync(token);
 		if (await StoreAsync(database, join.GuildId, [join], token) is 0)
 			return default;
 
 		// Only restore the registration in the server the bot actually rejoined.
-		var entry = database.Set<TestBotRegistryEntry>().Where(row => row.GuildId == join.GuildId && row.BotId == join.BotId);
+		var entry = database.Set<BotRegistryEntry>().Where(row => row.GuildId == join.GuildId && row.BotId == join.BotId);
 		var joinedAt = join.JoinedAt.ToUniversalTime();
 		var now = DateTimeOffset.UtcNow;
 		var restored = await entry.Where(row => row.RetiredAt < joinedAt).ExecuteUpdateAsync(setters => setters
@@ -63,7 +64,7 @@ internal static class TestBotJoinDiscovery
 		{
 			var maintainers = await entry.Select(row => row.MaintainerIds).SingleAsync(token);
 			hasMaintainers = maintainers.Length is not 0;
-			database.Add(new TestBotRegistryAuditEntry
+			database.Add(new BotRegistryAuditEntry
 			{
 				GuildId = join.GuildId,
 				BotId = join.BotId,
@@ -72,14 +73,14 @@ internal static class TestBotJoinDiscovery
 				OccurredAt = now
 			});
 			await database.SaveChangesAsync(token);
-			await new TestBotRegistryService(database).RecordObservedAsync(join.GuildId, [join.BotId], token);
+			await new BotRegistryService(database).RecordObservedAsync(join.GuildId, [join.BotId], token);
 		}
 
 		await transaction.CommitAsync(token);
 		return (true, restored, hasMaintainers);
 	}
 
-	private static Task<int> StoreAsync(TrackerDbContext database, string guildId, IReadOnlyCollection<TestBotJoinEvidence> evidence,
+	private static Task<int> StoreAsync(TrackerDbContext database, string guildId, IReadOnlyCollection<BotJoinEvidence> evidence,
 		CancellationToken token)
 	{
 		if (evidence.Count is 0)

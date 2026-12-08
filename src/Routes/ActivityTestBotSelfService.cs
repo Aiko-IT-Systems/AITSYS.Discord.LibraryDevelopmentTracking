@@ -35,7 +35,7 @@ internal static class ActivityTestBotSelfService
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorizeAdmin, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
-		var configured = TestBotRegistryRoutes.GetRegistryGuilds(config);
+		var configured = BotRegistryRoutes.GetRegistryGuilds(config);
 		var ids = configured.Select(DiscordSnowflake.Format).ToArray();
 		var members = app.MapGroup(ApiV1.Activity + "/testing/bots");
 		members.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
@@ -73,9 +73,9 @@ internal static class ActivityTestBotSelfService
 			var eligible = guilds.Select(guild => guild.Id).ToArray();
 			var primary = DiscordSnowflake.Format(config.DiscordGuild);
 			var user = userId;
-			var bots = db.Set<TestBotRegistryEntry>();
+			var bots = db.Set<BotRegistryEntry>();
 			var claims = localPreview ? [] : await ListClaimableAsync(db, user, primary, eligible, ids, token);
-			var requests = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
+			var requests = await db.Set<BotRegistrationRequest>().AsNoTracking()
 				.Where(row => row.RequesterId == user && eligible.Contains(row.GuildId))
 				.OrderByDescending(row => row.CreatedAt).Take(100)
 				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
@@ -185,7 +185,7 @@ internal static class ActivityTestBotSelfService
 		});
 
 		members.MapPost("/", async (HttpContext context, ActivityAuthService auth, BotSubmission input, TrackerDbContext db,
-			TestBotRegistryService registry, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
+			BotRegistryService registry, ILogger<BotRegistryService> logger, CancellationToken token) =>
 		{
 			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
 			var localPreview = designPreview && auth.IsDesignModeActive;
@@ -222,7 +222,7 @@ internal static class ActivityTestBotSelfService
 						return Results.Json(new { claimed = true });
 					}
 
-					var join = await db.Set<TestBotJoinEvidence>().AsNoTracking()
+					var join = await db.Set<BotJoinEvidence>().AsNoTracking()
 						.SingleOrDefaultAsync(row => row.GuildId == server && row.BotId == bot && row.InstallerId == requester, token);
 					if (join is null || await GetMemberAsync(guild!, botId, token) is not { IsBot: true })
 						return Error(403, "This bot isn’t eligible for an ownership claim. Send a request instead.");
@@ -233,12 +233,12 @@ internal static class ActivityTestBotSelfService
 
 				if (input.Action == "edit")
 				{
-					var candidates = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+					var candidates = await db.Set<BotRegistryEntry>().AsNoTracking()
 						.Where(row => row.BotId == bot && ids.Contains(row.GuildId)).ToArrayAsync(token);
 					if (!CanManageInstallation(candidates, server, requester))
 						return Error(403, "Only a current maintainer can edit an active bot.");
 					var verifiedInstall = localPreview || candidates.Any(row => row.GuildId == server && CanRequestRemoval(row.MaintainerIds, requester))
-						? false : await TestBotRetirement.ReadPresenceAsync(discord, guildId, botId, token) is true;
+						? false : await BotRetirement.ReadPresenceAsync(discord, guildId, botId, token) is true;
 					await using var editTransaction = await db.Database.BeginTransactionAsync(token);
 					await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
 					var entries = await LockBotRegistrationsAsync(db, bot, ids, token);
@@ -266,8 +266,8 @@ internal static class ActivityTestBotSelfService
 				await using var transaction = await db.Database.BeginTransactionAsync(token);
 				await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({requester}, 1948352171))", token);
 				var now = DateTimeOffset.UtcNow;
-				var requests = db.Set<TestBotRegistrationRequest>();
-				var maintainers = await db.Set<TestBotRegistryEntry>().AsNoTracking()
+				var requests = db.Set<BotRegistrationRequest>();
+				var maintainers = await db.Set<BotRegistryEntry>().AsNoTracking()
 					.Where(row => row.GuildId == server && row.BotId == bot && row.RetiredAt == null)
 					.Select(row => row.MaintainerIds).SingleOrDefaultAsync(token);
 				if (CanRequestRemoval(maintainers, requester))
@@ -285,15 +285,15 @@ internal static class ActivityTestBotSelfService
 					RequesterId = requester,
 					Purpose = purpose,
 					CreatedAt = now,
-					Kind = TestBotRegistrationRequest.RegistrationKind
+					Kind = BotRegistrationRequest.RegistrationKind
 				});
 				await db.SaveChangesAsync(token);
 				await transaction.CommitAsync(token);
 				if (!designPreview)
-					await TestBotRegistryRoutes.WarmBotIdentityAsync(discord, new HashSet<ulong> { guildId }, botId, logger, token);
+					await BotRegistryRoutes.WarmBotIdentityAsync(discord, new HashSet<ulong> { guildId }, botId, logger, token);
 				return Results.Json(new { claimed = false });
 			}
-			catch (TestBotRegistryException ex)
+			catch (BotRegistryException ex)
 			{
 				return Error(ex.StatusCode, ex.Message);
 			}
@@ -306,7 +306,7 @@ internal static class ActivityTestBotSelfService
 				return Results.StatusCode(403);
 
 			context.Response.Headers.CacheControl = "no-store";
-			var count = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
+			var count = await db.Set<BotRegistrationRequest>().AsNoTracking()
 				.CountAsync(row => row.Decision == null && ids.Contains(row.GuildId), token);
 			return Results.Json(new { count });
 		});
@@ -316,7 +316,7 @@ internal static class ActivityTestBotSelfService
 				return Results.StatusCode(403);
 
 			context.Response.Headers.CacheControl = "no-store";
-			var entries = await db.Set<TestBotRegistrationRequest>().AsNoTracking()
+			var entries = await db.Set<BotRegistrationRequest>().AsNoTracking()
 				.Where(row => row.Decision == null && ids.Contains(row.GuildId)).OrderBy(row => row.CreatedAt).Take(100)
 				.Select(row => new { row.Id, row.GuildId, row.BotId, row.RequesterId, row.Kind, row.Purpose, row.CreatedAt }).ToArrayAsync(token);
 			return Results.Json(entries.Select(row => new
@@ -337,7 +337,7 @@ internal static class ActivityTestBotSelfService
 		});
 
 		admin.MapPost("/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			TestBotRegistryService registry, GuildAppIntegrations integrations, ILogger<TestBotRegistryService> logger, Guid id, BotReview input, CancellationToken token) =>
+			BotRegistryService registry, GuildAppIntegrations integrations, ILogger<BotRegistryService> logger, Guid id, BotReview input, CancellationToken token) =>
 		{
 			var localPreview = designPreview && auth.IsDesignModeActive;
 			var reviewer = context.Items[typeof(ActivitySession)] as ActivitySession;
@@ -347,12 +347,12 @@ internal static class ActivityTestBotSelfService
 			if (input.Decision is not ("approved" or "declined"))
 				return Error(400, "Approve or decline the request.");
 
-			var requests = db.Set<TestBotRegistrationRequest>();
+			var requests = db.Set<BotRegistrationRequest>();
 			var pending = await requests.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && ids.Contains(row.GuildId), token);
 			if (pending is null || pending.Decision is not null)
 				return Error(409, "That request is no longer pending.");
 
-			if (input.Decision == "approved" && pending.Kind == TestBotRegistrationRequest.RemovalKind)
+			if (input.Decision == "approved" && pending.Kind == BotRegistrationRequest.RemovalKind)
 				return await ApproveRemovalAsync(discord, configured, db, pending.Id, actor, designPreview, localPreview, integrations, logger, token);
 
 			if (input.Decision == "approved" && !localPreview)
@@ -381,7 +381,7 @@ internal static class ActivityTestBotSelfService
 			{
 				if (input.Decision == "approved")
 				{
-					var entries = db.Set<TestBotRegistryEntry>();
+					var entries = db.Set<BotRegistryEntry>();
 					// Keep source ownership stable through approval, without modifying any other registration.
 					var registered = await entries.FromSql($"""
 						SELECT bot.*, bot.xmin FROM "TestBotRegistry" AS bot
@@ -402,7 +402,7 @@ internal static class ActivityTestBotSelfService
 				await transaction.CommitAsync(token);
 				return Results.Json(new { decision = input.Decision });
 			}
-			catch (TestBotRegistryException ex)
+			catch (BotRegistryException ex)
 			{
 				return Error(ex.StatusCode, ex.Message);
 			}
@@ -412,7 +412,7 @@ internal static class ActivityTestBotSelfService
 	internal static bool CanRequestRemoval(string[]? maintainers, string requester)
 		=> maintainers?.Contains(requester, StringComparer.Ordinal) is true;
 
-	private static bool CanManageInstallation(TestBotRegistryEntry[] entries, string guild, string requester, bool reviewing = false)
+	private static bool CanManageInstallation(BotRegistryEntry[] entries, string guild, string requester, bool reviewing = false)
 	{
 		var target = entries.SingleOrDefault(row => row.GuildId == guild);
 		if (target is { RetiredAt: not null })
@@ -443,7 +443,7 @@ internal static class ActivityTestBotSelfService
 		var requester = DiscordSnowflake.Format(session.UserId);
 		var bot = DiscordSnowflake.Format(botId);
 		var servers = selected.Select(DiscordSnowflake.Format).ToArray();
-		var entries = db.Set<TestBotRegistryEntry>();
+		var entries = db.Set<BotRegistryEntry>();
 		var current = await entries.AsNoTracking().Where(row => row.BotId == bot && managedGuilds.Contains(row.GuildId)).ToArrayAsync(token);
 		foreach (var guildId in selected)
 		{
@@ -457,7 +457,7 @@ internal static class ActivityTestBotSelfService
 		}
 		if (!localPreview)
 		{
-			var present = await Task.WhenAll(selected.Select(guildId => TestBotRetirement.ReadPresenceAsync(discord, guildId, botId, token)));
+			var present = await Task.WhenAll(selected.Select(guildId => BotRetirement.ReadPresenceAsync(discord, guildId, botId, token)));
 			if (present.Any(result => result is not true))
 				return Error(409, "Discord couldn’t verify the app is installed in every selected server. Refresh and try again.");
 		}
@@ -469,7 +469,7 @@ internal static class ActivityTestBotSelfService
 		if (servers.Any(server => !CanManageInstallation(current, server, requester)))
 			return Error(403, "The bot’s maintainers changed. Refresh and try again.");
 
-		var requests = db.Set<TestBotRegistrationRequest>();
+		var requests = db.Set<BotRegistrationRequest>();
 		var now = DateTimeOffset.UtcNow;
 		var pending = requests.Where(row => row.RequesterId == requester && row.Decision == null);
 		if (await pending.AnyAsync(row => row.BotId == bot && servers.Contains(row.GuildId), token))
@@ -478,22 +478,22 @@ internal static class ActivityTestBotSelfService
 			|| await pending.CountAsync(token) + servers.Length > 10)
 			return Error(429, "Wait a minute between submissions. You can have up to ten pending requests.");
 
-		requests.AddRange(servers.Select(server => new TestBotRegistrationRequest
+		requests.AddRange(servers.Select(server => new BotRegistrationRequest
 		{
 			GuildId = server,
 			BotId = bot,
 			RequesterId = requester,
 			Purpose = purpose,
 			CreatedAt = now,
-			Kind = TestBotRegistrationRequest.RemovalKind
+			Kind = BotRegistrationRequest.RemovalKind
 		}));
 		await db.SaveChangesAsync(token);
 		await transaction.CommitAsync(token);
 		return Results.Json(new { claimed = false, requested = servers.Length });
 	}
 
-	private static Task<TestBotRegistryEntry[]> LockBotRegistrationsAsync(TrackerDbContext db, string bot, string[] guilds, CancellationToken token)
-		=> db.Set<TestBotRegistryEntry>().FromSql($"""
+	private static Task<BotRegistryEntry[]> LockBotRegistrationsAsync(TrackerDbContext db, string bot, string[] guilds, CancellationToken token)
+		=> db.Set<BotRegistryEntry>().FromSql($"""
 			SELECT bot.*, bot.xmin FROM "TestBotRegistry" AS bot
 			WHERE bot."BotId" = {bot} AND bot."GuildId" = ANY({guilds})
 			ORDER BY bot."GuildId"
@@ -502,15 +502,15 @@ internal static class ActivityTestBotSelfService
 
 	private static async Task<IResult> ApproveRemovalAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
 		TrackerDbContext db, Guid id, string actor, bool designPreview, bool localPreview, GuildAppIntegrations integrations,
-		ILogger<TestBotRegistryService> logger, CancellationToken token)
+		ILogger<BotRegistryService> logger, CancellationToken token)
 	{
 		var channelCleanupIncomplete = false;
 		// Serialize review with registration approvals and keep ownership stable while talking to Discord.
 		await using (var transaction = await db.Database.BeginTransactionAsync(token))
 		{
 			await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
-			var request = await db.Set<TestBotRegistrationRequest>().SingleOrDefaultAsync(row => row.Id == id, token);
-			if (request is null || request.Decision is not null || request.Kind != TestBotRegistrationRequest.RemovalKind)
+			var request = await db.Set<BotRegistrationRequest>().SingleOrDefaultAsync(row => row.Id == id, token);
+			if (request is null || request.Decision is not null || request.Kind != BotRegistrationRequest.RemovalKind)
 				return Error(409, "That removal request is no longer pending.");
 			if (!DiscordSnowflake.TryParse(request.GuildId, out var guildId) || !configured.Contains(guildId)
 				|| !DiscordSnowflake.TryParse(request.BotId, out var botId) || !DiscordSnowflake.TryParse(request.RequesterId, out var requesterId)
@@ -540,8 +540,8 @@ internal static class ActivityTestBotSelfService
 						return Error(409, "The requester no longer has Testing access in that server.");
 
 					var listed = await guild.GetIntegrationsAsync(deadline.Token);
-					var matches = listed.Where(integration => TestBotRetirement.MatchesIntegration(integration, botId)).ToArray();
-					if (matches.Length > 1 || matches.Any(integration => TestBotRetirement.MatchesIntegration(integration, self.Id)))
+					var matches = listed.Where(integration => BotRetirement.MatchesIntegration(integration, botId)).ToArray();
+					if (matches.Length > 1 || matches.Any(integration => BotRetirement.MatchesIntegration(integration, self.Id)))
 						return Error(409, "Discord did not return a single safe integration match. Review it in Server Settings.");
 
 					var targetMemberId = matches is [var match] ? GuildAppIntegrations.ReadIntegrationBotId(match) ?? botId : botId;
@@ -550,7 +550,7 @@ internal static class ActivityTestBotSelfService
 					{
 						member = await guild.GetMemberAsync(targetMemberId, fetch: true, cancellationToken: deadline.Token);
 					}
-					catch (NotFoundException ex) when (TestBotRetirement.IsUnknownMember(ex.WebResponse.Response))
+					catch (NotFoundException ex) when (BotRetirement.IsUnknownMember(ex.WebResponse.Response))
 					{
 					}
 
@@ -562,15 +562,15 @@ internal static class ActivityTestBotSelfService
 					{
 						var reason = $"Testing removal approved by {actor} · request {request.Id:D}";
 						var applicationId = matches is [var integration] ? integration.Application?.Id ?? 0 : 0;
-						var cleanupPlan = await TestBotRemoval.DiscoverAppChannelsAsync(discord, guild, applicationId, logger, deadline.Token);
+						var cleanupPlan = await BotRemoval.DiscoverAppChannelsAsync(discord, guild, applicationId, logger, deadline.Token);
 						await member.RemoveAsync(reason, deadline.Token);
-						channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, applicationId, cleanupPlan, reason, logger, deadline.Token);
+						channelCleanupIncomplete = !await BotRemoval.CleanAppChannelsAsync(discord, guild, applicationId, cleanupPlan, reason, logger, deadline.Token);
 					}
 					else if (matches.Length is not 0)
 						return Error(409, "This app is installed without a bot member to kick. Remove it manually in Discord Server Settings.");
 					else if (listed.Count >= GuildAppIntegrations.SlotLimit)
 						return Error(409, "Discord’s integration list is full, so absence can’t be verified. Check Server Settings first.");
-					else if (await TestBotRetirement.ReadPresenceAsync(discord, guildId, botId, deadline.Token) is not false)
+					else if (await BotRetirement.ReadPresenceAsync(discord, guildId, botId, deadline.Token) is not false)
 						return Error(409, "Discord could not confirm the app is gone from that server.");
 
 					integrations.Invalidate(guildId);
@@ -600,9 +600,9 @@ internal static class ActivityTestBotSelfService
 		{
 			try
 			{
-				var request = await db.Set<TestBotRegistrationRequest>().AsNoTracking().SingleAsync(row => row.Id == id, token);
+				var request = await db.Set<BotRegistrationRequest>().AsNoTracking().SingleAsync(row => row.Id == id, token);
 				if (DiscordSnowflake.TryParse(request.BotId, out var botId))
-					await TestBotRetirement.ReconcileAsync(discord, db, configured, botId, actor, token);
+					await BotRetirement.ReconcileAsync(discord, db, configured, botId, actor, token);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
@@ -613,11 +613,11 @@ internal static class ActivityTestBotSelfService
 		return Results.Json(new { decision = "approved", channelCleanupIncomplete });
 	}
 
-	internal static bool CanApproveAdditionalServer(TestBotRegistryEntry[] otherEntries, string requester)
+	internal static bool CanApproveAdditionalServer(BotRegistryEntry[] otherEntries, string requester)
 		=> otherEntries.Length is 0 || otherEntries.Any(row => row.RetiredAt is null && row.MaintainerIds.Contains(requester, StringComparer.Ordinal));
 
 	internal static Task<ManagedBot[]> ListRegisteredAsync(TrackerDbContext db, string user, string[] guilds, CancellationToken token)
-		=> db.Set<TestBotRegistryEntry>().FromSql($"""
+		=> db.Set<BotRegistryEntry>().FromSql($"""
 			SELECT bot.*, bot.xmin
 			FROM "TestBotRegistry" AS bot
 			WHERE bot."GuildId" = ANY({guilds}) AND bot."RetiredAt" IS NULL AND {user} = ANY(bot."MaintainerIds")
@@ -626,7 +626,7 @@ internal static class ActivityTestBotSelfService
 			.Select(row => new ManagedBot(row.GuildId, row.BotId, row.Purpose, row.Revision)).ToArrayAsync(token);
 
 	internal static Task<ClaimableBot[]> ListClaimableAsync(TrackerDbContext db, string user, string primary, string[] eligible, string[] ids, CancellationToken token)
-		=> db.Set<TestBotJoinEvidence>().FromSql($"""
+		=> db.Set<BotJoinEvidence>().FromSql($"""
 		SELECT evidence.*
 		FROM "TestBotJoinEvidence" AS evidence
 		WHERE evidence."InstallerId" = {user}

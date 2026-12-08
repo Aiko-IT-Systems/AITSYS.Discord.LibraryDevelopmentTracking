@@ -24,7 +24,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
-internal static class TestBotRegistryRoutes
+internal static class BotRegistryRoutes
 {
 	private sealed record RegistryAppChannel(string Id, string Name, bool Preview = false);
 	private sealed record RegistryIntegrationRemoval(string? GuildId, string? BotId, string? IntegrationId);
@@ -56,9 +56,9 @@ internal static class TestBotRegistryRoutes
 	{
 		if (botId is 0 || integrationId is 0 || trackerBotId is 0 || botId == trackerBotId)
 			return null;
-		var matches = listed.Where(item => TestBotRetirement.MatchesIntegration(item, botId)).ToArray();
+		var matches = listed.Where(item => BotRetirement.MatchesIntegration(item, botId)).ToArray();
 		return matches is [var match] && match.Id == integrationId
-			&& !TestBotRetirement.MatchesIntegration(match, trackerBotId) ? match : null;
+			&& !BotRetirement.MatchesIntegration(match, trackerBotId) ? match : null;
 	}
 
 	internal static IReadOnlySet<ulong> GetRegistryGuilds(DiscordConfig config)
@@ -103,7 +103,7 @@ internal static class TestBotRegistryRoutes
 		var guildIds = GetRegistryGuilds(config);
 
 		app.MapGet(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			TestBotRegistryService registry, IMemoryCache cache, GuildAppIntegrations integrations, ActivitySystemHealth health, string? guildId, CancellationToken token) =>
+			BotRegistryService registry, IMemoryCache cache, GuildAppIntegrations integrations, ActivitySystemHealth health, string? guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -130,7 +130,7 @@ internal static class TestBotRegistryRoutes
 				: ReadRegisteredPeople(discord, guildIds, selectedGuildId, bots);
 			var registeredIds = bots.Select(bot => bot.BotId).ToArray();
 			var currentIds = visibleBotIds ?? [];
-			var evidence = db.Set<TestBotJoinEvidence>().AsNoTracking()
+			var evidence = db.Set<BotJoinEvidence>().AsNoTracking()
 				.Where(join => join.GuildId == guildId);
 			var recentInstallerHints = designPreview || guildId is null ? [] : await evidence
 				.Where(join => registeredIds.Contains(join.BotId)).ToArrayAsync(token);
@@ -223,7 +223,7 @@ internal static class TestBotRegistryRoutes
 		});
 
 		app.MapGet(ApiV1.Admin + "/bots/import", async (HttpContext context, ActivityAuthService auth,
-			TestBotRegistryService registry, ILogger<TestBotRegistryService> logger, string? guildId, CancellationToken token) =>
+			BotRegistryService registry, ILogger<BotRegistryService> logger, string? guildId, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			if (!await authorize(context, auth))
@@ -246,7 +246,7 @@ internal static class TestBotRegistryRoutes
 					return Results.Conflict(new { message = $"This server has more than {ImportLimit} missing bots. No entries were added." });
 				return Results.Json(new { guildId, bots = missing });
 			}
-			catch (TestBotRegistryException ex)
+			catch (BotRegistryException ex)
 			{
 				return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
 			}
@@ -258,7 +258,7 @@ internal static class TestBotRegistryRoutes
 		});
 
 		app.MapPost(ApiV1.Admin + "/bots/import", async (HttpContext context, ActivityAuthService auth,
-			TestBotRegistryService registry, RegistryImportRequest request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
+			BotRegistryService registry, RegistryImportRequest request, ILogger<BotRegistryService> logger, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			if (!await authorize(context, auth))
@@ -282,7 +282,7 @@ internal static class TestBotRegistryRoutes
 					eligible, DiscordSnowflake.Format(session.UserId), token);
 				return Results.Json(new { added, skipped = reviewed.Length - added });
 			}
-			catch (TestBotRegistryException ex)
+			catch (BotRegistryException ex)
 			{
 				return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
 			}
@@ -294,7 +294,7 @@ internal static class TestBotRegistryRoutes
 		});
 
 		app.MapPost(ApiV1.Admin + "/bots/remove-integration", async (HttpContext context, ActivityAuthService auth,
-			TrackerDbContext db, GuildAppIntegrations integrations, RegistryIntegrationRemoval request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
+			TrackerDbContext db, GuildAppIntegrations integrations, RegistryIntegrationRemoval request, ILogger<BotRegistryService> logger, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			if (!await authorize(context, auth))
@@ -307,7 +307,7 @@ internal static class TestBotRegistryRoutes
 				return Results.BadRequest(new { message = "Choose a valid bot integration." });
 
 			var configured = guildIds.Select(DiscordSnowflake.Format).ToArray();
-			var entries = db.Set<TestBotRegistryEntry>().AsNoTracking()
+			var entries = db.Set<BotRegistryEntry>().AsNoTracking()
 				.Where(row => row.BotId == request.BotId && configured.Contains(row.GuildId));
 			if (!await entries.AnyAsync(token))
 				return Results.NotFound(new { message = "This bot is not registered." });
@@ -346,7 +346,7 @@ internal static class TestBotRegistryRoutes
 				{
 					member = await guild.GetMemberAsync(memberId, fetch: true, cancellationToken: timeout.Token);
 				}
-				catch (NotFoundException ex) when (TestBotRetirement.IsUnknownMember(ex.WebResponse.Response))
+				catch (NotFoundException ex) when (BotRetirement.IsUnknownMember(ex.WebResponse.Response))
 				{
 					return Results.Conflict(new { message = "This app is installed without a bot member to kick. Remove it manually in Discord Server Settings." });
 				}
@@ -355,9 +355,9 @@ internal static class TestBotRegistryRoutes
 
 				var reason = $"Testing registry removal by {actor}";
 				var applicationId = match.Application?.Id ?? 0;
-				var cleanupPlan = await TestBotRemoval.DiscoverAppChannelsAsync(discord, guild, applicationId, logger, timeout.Token);
+				var cleanupPlan = await BotRemoval.DiscoverAppChannelsAsync(discord, guild, applicationId, logger, timeout.Token);
 				await member.RemoveAsync(reason, timeout.Token);
-				channelCleanupIncomplete = !await TestBotRemoval.CleanAppChannelsAsync(discord, guild, applicationId, cleanupPlan, reason, logger, timeout.Token);
+				channelCleanupIncomplete = !await BotRemoval.CleanAppChannelsAsync(discord, guild, applicationId, cleanupPlan, reason, logger, timeout.Token);
 			}
 			catch (UnauthorizedException)
 			{
@@ -377,7 +377,7 @@ internal static class TestBotRegistryRoutes
 			var retired = false;
 			try
 			{
-				retired = await TestBotRetirement.ReconcileAsync(discord, db, guildIds, botId, actor, token);
+				retired = await BotRetirement.ReconcileAsync(discord, db, guildIds, botId, actor, token);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
@@ -388,7 +388,7 @@ internal static class TestBotRegistryRoutes
 		});
 
 		app.MapPost(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth,
-			TestBotRegistryService registry, TestBotRegistryMutation request, ILogger<TestBotRegistryService> logger, CancellationToken token) =>
+			BotRegistryService registry, BotRegistryMutation request, ILogger<BotRegistryService> logger, CancellationToken token) =>
 		{
 			if (!await authorize(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -437,7 +437,7 @@ internal static class TestBotRegistryRoutes
 					botProfile
 				});
 			}
-			catch (TestBotRegistryException ex)
+			catch (BotRegistryException ex)
 			{
 				return Results.Json(new { message = ex.Message }, statusCode: ex.StatusCode);
 			}
@@ -474,7 +474,7 @@ internal static class TestBotRegistryRoutes
 	private static async Task<RegistryMember[]> FetchImportsAsync(DiscordGuild guild, CancellationToken token)
 	{
 		if (!s_activeRosterReads.TryAdd(guild.Id, 0))
-			throw new TestBotRegistryException(409, "A roster fetch is already running for this server.");
+			throw new BotRegistryException(409, "A roster fetch is already running for this server.");
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 		timeout.CancelAfter(TimeSpan.FromSeconds(30));
 		try
@@ -484,7 +484,7 @@ internal static class TestBotRegistryRoutes
 		}
 		catch (OperationCanceledException) when (!token.IsCancellationRequested)
 		{
-			throw new TestBotRegistryException(504, "The server roster took too long to load. Try again later.");
+			throw new BotRegistryException(504, "The server roster took too long to load. Try again later.");
 		}
 		finally
 		{
@@ -528,7 +528,7 @@ internal static class TestBotRegistryRoutes
 	}
 
 	private static RegistryPeople ReadRegisteredPeople(DiscordClient discord, IReadOnlySet<ulong> allowedGuilds,
-		ulong selectedGuildId, IReadOnlyList<TestBotRegistryRow> bots)
+		ulong selectedGuildId, IReadOnlyList<BotRegistryRow> bots)
 	{
 		var people = new Dictionary<string, RegistryMember>(StringComparer.Ordinal);
 		var botGuilds = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -589,7 +589,7 @@ internal static class TestBotRegistryRoutes
 		try
 		{
 			await using var scope = scopeFactory.CreateAsyncScope();
-			var registry = scope.ServiceProvider.GetRequiredService<TestBotRegistryService>();
+			var registry = scope.ServiceProvider.GetRequiredService<BotRegistryService>();
 			await registry.RecordObservedAsync(guild.Id.ToString(CultureInfo.InvariantCulture), botIds, token);
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)

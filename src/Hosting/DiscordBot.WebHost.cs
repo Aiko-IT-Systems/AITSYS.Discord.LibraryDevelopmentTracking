@@ -133,7 +133,7 @@ public sealed partial class DiscordBot
 		builder.Services.AddSingleton<TrackerUpdates>();
 		builder.Services.AddHostedService(services => services.GetRequiredService<TrackerUpdates>());
 		builder.Services.AddScoped<TrackerService>();
-		builder.Services.AddScoped<TestBotRegistryService>();
+		builder.Services.AddScoped<BotRegistryService>();
 		builder.Services.AddSingleton<GuildAppIntegrations>();
 		if (!this._designPreview)
 			builder.Services.AddHostedService<GitHubPullRequestPollingService>();

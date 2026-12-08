@@ -19,7 +19,7 @@ using Newtonsoft.Json.Linq;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
-internal static class TestBotRetirement
+internal static class BotRetirement
 {
 	internal static bool MatchesIntegration(DiscordIntegration integration, ulong botId)
 		=> GuildAppIntegrations.IsDiscordIntegration(integration) &&
@@ -96,7 +96,7 @@ internal static class TestBotRetirement
 		var bot = DiscordSnowflake.Format(botId);
 		var guilds = guildIds.Select(DiscordSnowflake.Format).ToArray();
 		var now = DateTimeOffset.UtcNow;
-		var active = database.Set<TestBotRegistryEntry>().AsNoTracking()
+		var active = database.Set<BotRegistryEntry>().AsNoTracking()
 			.Where(row => row.BotId == bot && guilds.Contains(row.GuildId) && row.RetiredAt == null);
 		var original = await active.Select(row => new { row.GuildId, row.Revision }).ToListAsync(token);
 		var results = await Task.WhenAll(guildIds.Select(guild => readPresence(guild, token)));
@@ -104,21 +104,21 @@ internal static class TestBotRetirement
 			return false;
 
 		await using var transaction = await database.Database.BeginTransactionAsync(token);
-		var audits = new List<TestBotRegistryAuditEntry>();
+		var audits = new List<BotRegistryAuditEntry>();
 		foreach (var row in original.OrderBy(row => row.GuildId, StringComparer.Ordinal))
 		{
 			// A later rejoin or registry edit means this verification is no longer
 			// a safe basis for changing the registration. Roll back the entire set.
 			var updated = await active.Where(candidate => candidate.GuildId == row.GuildId && candidate.Revision == row.Revision
-				&& !database.Set<TestBotJoinEvidence>().Any(join => join.BotId == bot && guilds.Contains(join.GuildId) && join.JoinedAt >= now)
-				&& !database.Set<TestBotRegistryObservation>().Any(observation => observation.BotId == bot
+				&& !database.Set<BotJoinEvidence>().Any(join => join.BotId == bot && guilds.Contains(join.GuildId) && join.JoinedAt >= now)
+				&& !database.Set<BotRegistryObservation>().Any(observation => observation.BotId == bot
 					&& guilds.Contains(observation.GuildId) && observation.LastSeenAt >= now))
 				.ExecuteUpdateAsync(setters => setters.SetProperty(candidate => candidate.RetiredAt, now)
 					.SetProperty(candidate => candidate.UpdatedAt, now), token);
 			if (updated is 0)
 				return false;
 
-			audits.Add(new TestBotRegistryAuditEntry
+			audits.Add(new BotRegistryAuditEntry
 			{
 				GuildId = row.GuildId,
 				BotId = bot,
@@ -155,7 +155,7 @@ internal static class TestBotRetirement
 
 			var database = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			var bot = DiscordSnowflake.Format(botId);
-			if (!await database.Set<TestBotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt == null, token))
+			if (!await database.Set<BotRegistryEntry>().AnyAsync(row => row.BotId == bot && row.RetiredAt == null, token))
 				return;
 
 			var actor = DiscordSnowflake.Format(discord.CurrentUser.Id);

@@ -105,9 +105,9 @@ public sealed partial class DiscordBot
 	{
 		if (!this._designPreview)
 		{
-			this.DiscordClient.GuildAvailable += (client, args) => TestBotRegistryRoutes.RecordCachedBotsAsync(args.Guild, TrackerScopeFactory,
+			this.DiscordClient.GuildAvailable += (client, args) => BotRegistryRoutes.RecordCachedBotsAsync(args.Guild, TrackerScopeFactory,
 				config.DiscordConfig, client.Logger, Shutdown.Token);
-			var registryGuilds = TestBotRegistryRoutes.GetRegistryGuilds(config.DiscordConfig);
+			var registryGuilds = BotRegistryRoutes.GetRegistryGuilds(config.DiscordConfig);
 			this.DiscordClient.GuildAvailable += (client, args) => TestingChannelSync.OnGuildAvailableAsync(TrackerScopeFactory,
 				registryGuilds, args.Guild, client.Logger, Shutdown.Token);
 			this.DiscordClient.ChannelCreated += (client, args) => TestingChannelSync.OnChannelAsync(client, TrackerScopeFactory,
@@ -116,14 +116,14 @@ public sealed partial class DiscordBot
 				registryGuilds, args.Guild, args.ChannelAfter, false, Shutdown.Token);
 			this.DiscordClient.ChannelDeleted += (client, args) => TestingChannelSync.OnChannelAsync(client, TrackerScopeFactory,
 				registryGuilds, args.Guild, args.Channel, true, Shutdown.Token);
-			this.DiscordClient.GuildIntegrationDeleted += (client, args) => TestBotRetirement.OnRemovalAsync(client, TrackerScopeFactory,
+			this.DiscordClient.GuildIntegrationDeleted += (client, args) => BotRetirement.OnRemovalAsync(client, TrackerScopeFactory,
 				registryGuilds, args.Guild.Id, args.ApplicationId, Shutdown.Token, args.IntegrationId);
 			this.DiscordClient.GuildMemberRemoved += (client, args) => args.Member.IsBot
-				? TestBotRetirement.OnRemovalAsync(client, TrackerScopeFactory, registryGuilds, args.Guild.Id, args.Member.Id, Shutdown.Token)
+				? BotRetirement.OnRemovalAsync(client, TrackerScopeFactory, registryGuilds, args.Guild.Id, args.Member.Id, Shutdown.Token)
 				: Task.CompletedTask;
-			this.DiscordClient.MessageCreated += (client, args) => TestBotJoinInteractions.OnJoinAsync(args.Guild, args.Message,
+			this.DiscordClient.MessageCreated += (client, args) => BotJoinInteractions.OnJoinAsync(args.Guild, args.Message,
 				registryGuilds, TrackerScopeFactory, client.Logger, Shutdown.Token);
-			this.DiscordClient.ComponentInteractionCreated += (client, args) => TestBotJoinInteractions.OnInteractionAsync(args.Interaction,
+			this.DiscordClient.ComponentInteractionCreated += (client, args) => BotJoinInteractions.OnInteractionAsync(args.Interaction,
 				registryGuilds, config.DiscordConfig.DiscordGuild, TrackerScopeFactory, client.Logger, Shutdown.Token);
 		}
 		this.DiscordClient.Ready += async (client, args) =>
@@ -147,7 +147,7 @@ public sealed partial class DiscordBot
 		this.DiscordClient.GuildMemberAdded += async (client, args) =>
 		{
 			var member = args.Member;
-			if (member is not { IsBot: true } || TrackerScopeFactory is not { } factory || !TestBotRegistryRoutes.GetRegistryGuilds(config.DiscordConfig).Contains(args.Guild.Id))
+			if (member is not { IsBot: true } || TrackerScopeFactory is not { } factory || !BotRegistryRoutes.GetRegistryGuilds(config.DiscordConfig).Contains(args.Guild.Id))
 				return;
 
 			await using var scope = factory.CreateAsyncScope();

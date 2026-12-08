@@ -16,7 +16,7 @@ using Newtonsoft.Json.Linq;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
-internal static class TestBotRemoval
+internal static class BotRemoval
 {
 	internal sealed record VerifiedChannel(ulong Id, ChannelType Type);
 

@@ -96,7 +96,7 @@ internal sealed class GuildRoleSettings
 	internal static async Task SeedLegacyAsync(TrackerDbContext db, DiscordConfig config, CancellationToken token = default)
 	{
 		await using var transaction = await db.Database.BeginTransactionAsync(token);
-		foreach (var guildId in TestBotRegistryRoutes.GetRegistryGuilds(config).Order())
+		foreach (var guildId in BotRegistryRoutes.GetRegistryGuilds(config).Order())
 		{
 			var primary = guildId == config.DiscordGuild;
 			var appRoleId = FormatOptional(config.GuildAppsMapping?.GetValueOrDefault(guildId) ?? 0);
@@ -120,7 +120,7 @@ internal sealed class GuildRoleSettings
 
 	internal static Task<GuildRoleSettings[]> ListAsync(TrackerDbContext db, DiscordConfig config, CancellationToken token = default)
 	{
-		var ids = TestBotRegistryRoutes.GetRegistryGuilds(config).Select(DiscordSnowflake.Format).ToArray();
+		var ids = BotRegistryRoutes.GetRegistryGuilds(config).Select(DiscordSnowflake.Format).ToArray();
 		return db.Set<GuildRoleSettings>().AsNoTracking().Where(row => ids.Contains(row.GuildId)).ToArrayAsync(token);
 	}
 

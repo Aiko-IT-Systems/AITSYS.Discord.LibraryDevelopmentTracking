@@ -282,7 +282,7 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			var tracker = scope.ServiceProvider.GetRequiredService<TrackerService>();
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			var config = DiscordBot.Configuration.DiscordConfig;
-			var guildId = ctx.Guild?.Id is ulong guild && TestBotRegistryRoutes.GetRegistryGuilds(config).Contains(guild) ? guild : config.DiscordGuild;
+			var guildId = ctx.Guild?.Id is ulong guild && BotRegistryRoutes.GetRegistryGuilds(config).Contains(guild) ? guild : config.DiscordGuild;
 			var mapping = (await GuildRoleSettings.FindAsync(db, guildId))?.LibraryRoles() ?? [];
 			if (!mapping.TryGetValue(libraryRoleId, out var libraryName))
 			{

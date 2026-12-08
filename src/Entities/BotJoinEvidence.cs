@@ -4,7 +4,7 @@
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
-public sealed class TestBotJoinEvidence
+public sealed class BotJoinEvidence
 {
 	public required string GuildId { get; set; }
 	public required string BotId { get; set; }

@@ -281,7 +281,7 @@ partial class _20261204104810_AddGuildRoleSettings
                 b.ToTable("TestBotRegistrationRequests");
             });
 
-        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryAuditEntry", b =>
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryAuditEntry", b =>
             {
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
@@ -317,7 +317,7 @@ partial class _20261204104810_AddGuildRoleSettings
                 b.ToTable("TestBotRegistryAudit");
             });
 
-        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", b =>
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryEntry", b =>
             {
                 b.Property<string>("GuildId")
                     .HasMaxLength(20)
@@ -357,7 +357,7 @@ partial class _20261204104810_AddGuildRoleSettings
                 b.ToTable("TestBotRegistry");
             });
 
-        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryObservation", b =>
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryObservation", b =>
             {
                 b.Property<string>("GuildId")
                     .HasMaxLength(20)
@@ -733,7 +733,7 @@ partial class _20261204104810_AddGuildRoleSettings
                 b.Navigation("Implementation");
             });
 
-        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", b =>
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryEntry", b =>
             {
                 b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackedLibrary", null)
                     .WithMany()
@@ -741,11 +741,11 @@ partial class _20261204104810_AddGuildRoleSettings
                     .OnDelete(DeleteBehavior.SetNull);
             });
 
-        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryObservation", b =>
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryObservation", b =>
             {
-                b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", null)
+                b.HasOne("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryEntry", null)
                     .WithOne("Observation")
-                    .HasForeignKey("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryObservation", "GuildId", "BotId")
+                    .HasForeignKey("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryObservation", "GuildId", "BotId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
@@ -805,7 +805,7 @@ partial class _20261204104810_AddGuildRoleSettings
                 b.Navigation("StatusEvents");
             });
 
-        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TestBotRegistryEntry", b =>
+        modelBuilder.Entity("AITSYS.Discord.LibraryDevelopmentTracking.Tracker.BotRegistryEntry", b =>
             {
                 b.Navigation("Observation");
             });

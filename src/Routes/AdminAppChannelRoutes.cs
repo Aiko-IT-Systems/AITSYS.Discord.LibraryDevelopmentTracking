@@ -59,7 +59,7 @@ internal static class AdminAppChannelRoutes
 				if (await guild.TryGetMemberAsync(session.UserId, fetch: true, cancellationToken: token) is not { IsBot: false } member)
 					return Results.StatusCode(403);
 				var all = await health.ReadGuildChannelsAsync(guild, token);
-				var registered = (await db.Set<TestBotRegistryEntry>().AsNoTracking()
+				var registered = (await db.Set<BotRegistryEntry>().AsNoTracking()
 					.Where(row => row.GuildId == guildId && row.RetiredAt == null).Select(row => row.BotId).ToArrayAsync(token))
 					.ToHashSet(StringComparer.Ordinal);
 				var categories = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Category && TestingChannelAccessOverwrites.CanView(channel, member))

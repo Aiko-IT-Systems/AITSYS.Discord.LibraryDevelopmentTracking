@@ -176,6 +176,6 @@ internal static class ActivityAdminCatalogRoutes
 			}
 		}
 
-		TestBotRegistryRoutes.Map(app, discord, config, designPreview, authorize, authorizeRead);
+		BotRegistryRoutes.Map(app, discord, config, designPreview, authorize, authorizeRead);
 	}
 }

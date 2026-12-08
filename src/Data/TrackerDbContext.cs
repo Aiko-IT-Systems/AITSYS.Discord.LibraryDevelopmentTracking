@@ -53,9 +53,9 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
-		modelBuilder.ConfigureTestBotRegistry();
-		modelBuilder.ConfigureTestBotJoinEvidence();
-		TestBotRegistrationRequest.Configure(modelBuilder);
+		modelBuilder.ConfigureBotRegistry();
+		modelBuilder.ConfigureBotJoinEvidence();
+		BotRegistrationRequest.Configure(modelBuilder);
 		GuildRoleSettings.Configure(modelBuilder);
 		ManagedTestingChannel.Configure(modelBuilder);
 		ObservedTestingChannel.Configure(modelBuilder);

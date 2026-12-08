@@ -4,7 +4,7 @@
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
-public sealed class TestBotRegistryEntry
+public sealed class BotRegistryEntry
 {
 	public required string GuildId { get; set; }
 	public required string BotId { get; set; }
@@ -14,17 +14,17 @@ public sealed class TestBotRegistryEntry
 	public DateTimeOffset UpdatedAt { get; set; }
 	public DateTimeOffset? RetiredAt { get; set; }
 	public uint Revision { get; set; }
-	public TestBotRegistryObservation? Observation { get; set; }
+	public BotRegistryObservation? Observation { get; set; }
 }
 
-public sealed class TestBotRegistryObservation
+public sealed class BotRegistryObservation
 {
 	public required string GuildId { get; set; }
 	public required string BotId { get; set; }
 	public DateTimeOffset LastSeenAt { get; set; }
 }
 
-public sealed class TestBotRegistryAuditEntry
+public sealed class BotRegistryAuditEntry
 {
 	public Guid Id { get; set; } = Guid.NewGuid();
 	public required string GuildId { get; set; }

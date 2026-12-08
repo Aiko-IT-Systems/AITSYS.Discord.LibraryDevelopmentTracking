@@ -67,7 +67,7 @@ public class DiscordLibraryListProvider : IAutocompleteProvider
 		await using var scope = factory.CreateAsyncScope();
 		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 		var config = DiscordBot.Configuration.DiscordConfig;
-		var guildId = ctx.Guild?.Id is ulong id && TestBotRegistryRoutes.GetRegistryGuilds(config).Contains(id) ? id : config.DiscordGuild;
+		var guildId = ctx.Guild?.Id is ulong id && BotRegistryRoutes.GetRegistryGuilds(config).Contains(id) ? id : config.DiscordGuild;
 		var mapping = (await GuildRoleSettings.FindAsync(db, guildId))?.LibraryRoles() ?? [];
 		var libraries = (await db.Libraries.AsNoTracking().ToArrayAsync()).ToDictionary(library => library.Id);
 		var search = ctx.FocusedOption.Value?.ToString();

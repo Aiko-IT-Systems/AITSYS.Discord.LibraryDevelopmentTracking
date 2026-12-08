@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Handlers;
 
-internal static class TestBotJoinInteractions
+internal static class BotJoinInteractions
 {
 	private const string AssignButton = "test-bot-owner:";
 	private const string SelfAssignButton = "test-bot-owner-self:";
@@ -33,7 +33,7 @@ internal static class TestBotJoinInteractions
 		IServiceScopeFactory? scopeFactory, ILogger logger, CancellationToken token)
 	{
 		if (scopeFactory is null || guild is null || !allowedGuilds.Contains(guild.Id)
-			|| TestBotJoinDiscovery.Read(guild.Id, message) is not { } join)
+			|| BotJoinDiscovery.Read(guild.Id, message) is not { } join)
 			return;
 
 		bool restored, hasMaintainers;
@@ -42,7 +42,7 @@ internal static class TestBotJoinInteractions
 			await using var scope = scopeFactory.CreateAsyncScope();
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			// Only the replica that records the new join sends the reply.
-			var (recorded, wasRestored, alreadyAssigned) = await TestBotJoinDiscovery.RecordLiveJoinAsync(db, join, token);
+			var (recorded, wasRestored, alreadyAssigned) = await BotJoinDiscovery.RecordLiveJoinAsync(db, join, token);
 			if (!recorded)
 				return;
 			restored = wasRestored;
@@ -76,7 +76,7 @@ internal static class TestBotJoinInteractions
 		}
 	}
 
-	internal static DiscordMessageBuilder BuildAnnouncement(TestBotJoinEvidence join, ulong messageId, ulong? fallbackChannelId,
+	internal static DiscordMessageBuilder BuildAnnouncement(BotJoinEvidence join, ulong messageId, ulong? fallbackChannelId,
 		bool restored, bool hasMaintainers)
 	{
 		var joinId = DiscordSnowflake.Format(messageId);
@@ -147,7 +147,7 @@ internal static class TestBotJoinInteractions
 			{
 				await using var scope = scopeFactory.CreateAsyncScope();
 				var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
-				var join = await TestBotJoinDiscovery.FindAsync(db, guildId, parts[1], joinedAt, lookup.Token);
+				var join = await BotJoinDiscovery.FindAsync(db, guildId, parts[1], joinedAt, lookup.Token);
 				if (join is null)
 					error = "This is no longer the latest join notice for that bot.";
 				else if (!CanAssign(administrator, allowSelfAssignment, actor.Id,
@@ -188,10 +188,10 @@ internal static class TestBotJoinInteractions
 					.Select(label => label.Component).OfType<DiscordUserSelectComponent>()
 					.FirstOrDefault(select => select.CustomId is OwnerSelect)?.SelectedValues;
 				if (selection is not [var owner] || !DiscordSnowflake.TryParseCanonical(owner, out ownerId))
-					throw new TestBotRegistryException(400, "Select a server member as the owner.");
+					throw new BotRegistryException(400, "Select a server member as the owner.");
 			}
 			if (!administrator && (!allowSelfAssignment || ownerId != actor.Id))
-				throw new TestBotRegistryException(403, "You can only assign yourself on a bot you installed in this server.");
+				throw new BotRegistryException(403, "You can only assign yourself on a bot you installed in this server.");
 
 			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 			timeout.CancelAfter(TimeSpan.FromSeconds(12));
@@ -199,14 +199,14 @@ internal static class TestBotJoinInteractions
 			var botLookup = guild.TryGetMemberAsync(botId, fetch: true, cancellationToken: timeout.Token);
 			await Task.WhenAll(ownerLookup, botLookup);
 			if (await ownerLookup is not { IsBot: false })
-				throw new TestBotRegistryException(400, "Choose a human member who is still in this server.");
+				throw new BotRegistryException(400, "Choose a human member who is still in this server.");
 			if (await botLookup is not { IsBot: true } currentBot)
-				throw new TestBotRegistryException(409, "That bot is no longer in this server.");
+				throw new BotRegistryException(409, "That bot is no longer in this server.");
 			if (currentBot.JoinedAt.ToUnixTimeMilliseconds() > joinedAt.ToUnixTimeMilliseconds())
-				throw new TestBotRegistryException(409, "That bot has rejoined. Use its latest join notice.");
+				throw new BotRegistryException(409, "That bot has rejoined. Use its latest join notice.");
 
 			await using var scope = scopeFactory.CreateAsyncScope();
-			var registry = scope.ServiceProvider.GetRequiredService<TestBotRegistryService>();
+			var registry = scope.ServiceProvider.GetRequiredService<BotRegistryService>();
 			await registry.AssignJoinOwnerAsync(guildId, parts[1], joinedAt, actor.Id, ownerId, administrator, allowSelfAssignment,
 				[.. allowedGuilds.Select(DiscordSnowflake.Format)], timeout.Token);
 			result = selfAssign
@@ -214,7 +214,7 @@ internal static class TestBotJoinInteractions
 				: $"Assigned <@{DiscordSnowflake.Format(ownerId)}> as the registry owner for <@{parts[1]}>.";
 			success = true;
 		}
-		catch (TestBotRegistryException ex)
+		catch (BotRegistryException ex)
 		{
 			result = ex.Message;
 		}
