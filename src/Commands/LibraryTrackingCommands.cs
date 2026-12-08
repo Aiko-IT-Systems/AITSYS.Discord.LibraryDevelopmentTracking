@@ -259,12 +259,11 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 		};
 
 	[SlashCommand("get_status", "Get the status of a library across published trackers")]
-	public async Task GetLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(DiscordLibraryListProvider)), Option("library", "The library to get the status from", true)] string library)
+	public async Task GetLibraryStatusAsync(InteractionContext ctx, [Autocomplete(typeof(DiscordLibraryListProvider)), Option("library", "The library to get the status from", true)] string library, [Option("ephemeral", "Whether to hide the output from public (only you can see it). Defaults to true.")] bool ephemeral = true)
 	{
+		await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource, ephemeral ? new DiscordInteractionResponseBuilder().AsEphemeral() : null);
 		try
 		{
-			await ctx.CreateResponseAsync(InteractionResponseType.DeferredChannelMessageWithSource);
-
 			if (!ulong.TryParse(library, out var libraryRoleId))
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithV2Components().AddComponents(new DiscordContainerComponent([new DiscordTextDisplayComponent("The selected library is not valid. Please contact a server administrator.")], accentColor: DiscordColor.DarkRed)));
@@ -283,7 +282,8 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			var config = DiscordBot.Configuration.DiscordConfig;
 			var guildId = ctx.Guild?.Id is ulong guild && BotRegistryRoutes.GetRegistryGuilds(config).Contains(guild) ? guild : config.DiscordGuild;
-			var mapping = (await GuildRoleSettings.FindAsync(db, guildId))?.LibraryRoles() ?? [];
+			var guildSettings = await GuildRoleSettings.FindAsync(db, guildId);
+			var mapping = guildSettings?.LibraryRoles() ?? [];
 			if (!mapping.TryGetValue(libraryRoleId, out var libraryName))
 			{
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("That library role is no longer configured."));
@@ -292,7 +292,13 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			var currentNames = (await tracker.ResolveLibrariesAsync(mapping, [libraryRoleId]))
 				.Select(item => item.Name).ToArray();
 			libraryName = currentNames.FirstOrDefault() ?? libraryName;
-			var statuses = currentNames.Length is 0 ? [] : await tracker.GetLibraryStatusesAsync(ctx.GuildId, libraryName);
+			// A channel reply is visible to more than the authorized caller.
+			var includeUnpublished = currentNames.Length is not 0 && ephemeral && !ctx.User.IsBot
+				&& ctx.GuildId is ulong statusGuildId && statusGuildId == guildId
+				&& (guildSettings is { LibraryDevelopersCanViewUnpublished: true } or { BotDevelopersCanViewUnpublished: true })
+				&& (ctx.User.IsStaff || ctx.UserId is 856780995629154305
+					|| await GuildRoleSettings.CanViewUnpublishedTrackersAsync(db, config, ctx.Client, ctx.UserId, [statusGuildId]));
+			var statuses = currentNames.Length is 0 ? [] : await tracker.GetLibraryStatusesAsync(libraryName, includeUnpublished);
 			var heading = $"Status for {libraryName.Bold()}".Header2();
 			List<string> statusLines = [heading];
 			if (statuses.Count is 0)

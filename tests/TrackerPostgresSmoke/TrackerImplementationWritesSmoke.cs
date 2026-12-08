@@ -34,6 +34,16 @@ internal static class TrackerImplementationWritesSmoke
 		var implementation = new FeatureImplementation { Feature = feature, Library = library };
 		db.Add(implementation);
 		await db.SaveChangesAsync(token);
+		var unpublished = new TrackedFeature { Key = "implementation-write-private", Title = "Unpublished status smoke", IsActive = true, IsPublic = false };
+		db.Add(new FeatureImplementation { Feature = unpublished, Library = library });
+		await db.SaveChangesAsync(token);
+		var publicStatuses = await tracker.GetLibraryStatusesAsync(library.Name, includeUnpublished: false, cancellationToken: token);
+		var allStatuses = await tracker.GetLibraryStatusesAsync(library.Name, includeUnpublished: true, cancellationToken: token);
+		Expect(publicStatuses.Select(row => row.FeatureTitle).SequenceEqual([feature.Title])
+			&& allStatuses.Count is 2 && allStatuses.Any(row => row.FeatureTitle == unpublished.Title),
+			"library status filters unpublished trackers unless explicitly authorized");
+		Console.WriteLine("Passed: library status visibility.");
+
 		const long actor = 123;
 		const string commit = "https://github.com/TestOrg/TrackerLib/commit/abcdef1";
 		const string pr = "https://github.com/TestOrg/TrackerLib/pull/42";
