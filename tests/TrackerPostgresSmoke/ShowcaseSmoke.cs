@@ -49,6 +49,16 @@ internal static class ShowcaseSmoke
 			var annotated = ShowcaseSources.Annotated(payload, demo.Surface);
 			Expect(JToken.DeepEquals(payload, JObject.Parse(annotated)) && annotated.Contains(" // ComponentType.", StringComparison.Ordinal),
 				$"{demo.Key} JSONC adds enum names without changing the source");
+			var pages = ShowcaseSources.InlinePages(annotated);
+			var blocks = pages.Select(container => (string)JObject.FromObject(container)["components"]![0]!["content"]!).ToArray();
+			const string openingFence = "```jsonc\n";
+			const string closingFence = "\n```";
+			Expect(blocks.Length > 0 && blocks.All(block => block.Length <= 4000
+				&& block.StartsWith(openingFence, StringComparison.Ordinal) && block.EndsWith(closingFence, StringComparison.Ordinal))
+				&& string.Concat(blocks.Select(block => block[openingFence.Length..^closingFence.Length])) == annotated.TrimEnd('\n'),
+				$"{demo.Key} renders complete inline JSONC in containers within Discord's per-message limit");
+			if (demo.Kind is ShowcaseKind.ThumbnailSizes)
+				Expect(blocks.Length > 1, "the largest source spills into another message instead of truncating");
 			var row = JObject.FromObject(ShowcaseSources.Button(demo.Surface, demo.Key, 123));
 			var button = row["components"]![0]!;
 			var customId = (string)button["custom_id"]!;

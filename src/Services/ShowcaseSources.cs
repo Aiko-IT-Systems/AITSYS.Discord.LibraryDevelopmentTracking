@@ -75,12 +75,41 @@ internal static class ShowcaseSources
 			return;
 		}
 
-		var payload = Payload(demo, page, saved);
-		using var json = new MemoryStream(Encoding.UTF8.GetBytes(payload.ToString(Formatting.Indented) + "\n"));
-		using var jsonc = new MemoryStream(Encoding.UTF8.GetBytes(Annotated(payload, demo.Surface)));
-		response.WithContent(demo.Surface is ShowcaseSurface.Modal ? "Modal source" : "Message source")
-			.AddFile($"{demo.Key}.json", json).AddFile($"{demo.Key}.jsonc", jsonc);
-		await interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, response, cancellationToken: token);
+		var pages = InlinePages(Annotated(Payload(demo, page, saved), demo.Surface));
+		await interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
+			response.WithV2Components().AddComponents(pages[0]), cancellationToken: token);
+		foreach (var pageContainer in pages.Skip(1))
+			await interaction.CreateFollowupMessageAsync(new DiscordFollowupMessageBuilder()
+				.AsEphemeral().WithV2Components().WithAllowedMentions(Mentions.None).AddComponents(pageContainer), cancellationToken: token);
+	}
+
+	internal static IReadOnlyList<DiscordContainerComponent> InlinePages(string jsonc)
+	{
+		const string opening = "```jsonc\n";
+		const string closing = "\n```";
+		const int textLimit = 4000;
+
+		// Literal Markdown fences can occur inside JSON strings. Escape the backticks as JSON characters.
+		jsonc = jsonc.TrimEnd('\n').Replace("```", "\\u0060\\u0060\\u0060", StringComparison.Ordinal);
+
+		var pages = new List<DiscordContainerComponent>();
+		var budget = textLimit - opening.Length - closing.Length;
+		for (var start = 0; start < jsonc.Length;)
+		{
+			var length = Math.Min(budget, jsonc.Length - start);
+			if (start + length < jsonc.Length)
+			{
+				var lineEnd = jsonc.LastIndexOf('\n', start + length - 1, length);
+				if (lineEnd >= start)
+					length = lineEnd - start + 1;
+				else if (char.IsHighSurrogate(jsonc[start + length - 1]))
+					length--;
+			}
+			var block = opening + jsonc.Substring(start, length) + closing;
+			pages.Add(new([new DiscordTextDisplayComponent(block)]));
+			start += length;
+		}
+		return pages;
 	}
 
 	internal static JObject Payload(ShowcaseDemo demo, int page = 0, int saved = 0)
