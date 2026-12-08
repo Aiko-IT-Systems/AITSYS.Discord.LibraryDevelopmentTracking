@@ -3,6 +3,11 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
 using Microsoft.EntityFrameworkCore;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;

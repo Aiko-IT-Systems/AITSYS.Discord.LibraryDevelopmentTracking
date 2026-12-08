@@ -2,6 +2,11 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
+using DisCatSharp;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -9,11 +14,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 
-using DisCatSharp;
 using Npgsql;
+
 using StackExchange.Redis;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 public static class PublicSiteRoutes
 {

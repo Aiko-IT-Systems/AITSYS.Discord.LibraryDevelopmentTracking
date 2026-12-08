@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.Hosting;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed class TrackerUpdates(TrackerReadCache cache) : BackgroundService
 {

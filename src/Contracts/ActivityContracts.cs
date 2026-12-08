@@ -2,9 +2,11 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+
 using DisCatSharp.Entities;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 
 internal sealed record AuthConfigResponse(
 	string AppId,

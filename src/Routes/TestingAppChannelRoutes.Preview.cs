@@ -1,16 +1,19 @@
 // Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
-// Licensed under the AGPL-3.0-or-later. See <https://www.gnu.org/licenses/> for details.
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
 
 using System.Collections.Concurrent;
 using System.Globalization;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 using DisCatSharp.Enums;
 
 using Microsoft.AspNetCore.Http;
 
-using static AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackerHttpResults;
+using static AITSYS.Discord.LibraryDevelopmentTracking.Helpers.TrackerHttpResults;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
@@ -111,8 +114,13 @@ internal static partial class TestingAppChannelRoutes
 				{
 					if (i != current && (!row.IsCategory || rows[i].ParentId != row.Id))
 						continue;
-					rows[i] = rows[i] with { Name = i == current && newName is not null ? newName : rows[i].Name,
-						IsPrivate = input.Private, GuestIds = guestIds, Revision = Guid.NewGuid().ToString("N") };
+					rows[i] = rows[i] with
+					{
+						Name = i == current && newName is not null ? newName : rows[i].Name,
+						IsPrivate = input.Private,
+						GuestIds = guestIds,
+						Revision = Guid.NewGuid().ToString("N")
+					};
 					updated++;
 				}
 				return Results.Json(new { updated });
@@ -155,7 +163,9 @@ internal static partial class TestingAppChannelRoutes
 				var rowId = Interlocked.Increment(ref s_previewId).ToString(CultureInfo.InvariantCulture);
 				rows.Add(new(rowId, rowName, appId, category ? null : parent, isPrivate, guestIds, category || !input.Category && existingCategoryIndex < 0, category)
 				{
-					Revision = Guid.NewGuid().ToString("N"), Deletable = true, CanAddChannel = category
+					Revision = Guid.NewGuid().ToString("N"),
+					Deletable = true,
+					CanAddChannel = category
 				});
 				created.Add(rowId);
 			}

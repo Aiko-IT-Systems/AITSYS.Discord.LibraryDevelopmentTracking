@@ -3,19 +3,26 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
 using DisCatSharp;
 using DisCatSharp.Entities;
 using DisCatSharp.Exceptions;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
-using static AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackerHttpResults;
+using static AITSYS.Discord.LibraryDevelopmentTracking.Helpers.TrackerHttpResults;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 internal static class ActivityTestBotSelfService
 {
@@ -84,9 +91,21 @@ internal static class ActivityTestBotSelfService
 
 			return Results.Json(new
 			{
-				guilds, requests = requests.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.CreatedAt, row.ReviewedAt,
+				guilds,
+				requests = requests.Select(row => new
+				{
+					row.Id,
+					row.GuildId,
+					row.BotId,
+					row.Kind,
+					row.Purpose,
+					row.Decision,
+					row.CreatedAt,
+					row.ReviewedAt,
 					botAvatarHash = designPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
-					botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId) }), claims = claimRows,
+					botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId)
+				}),
+				claims = claimRows,
 				registered = registered.Select(row =>
 				{
 					var parsed = DiscordSnowflake.TryParse(row.BotId, out var botId);
@@ -102,7 +121,11 @@ internal static class ActivityTestBotSelfService
 					var installed = eligible.Where(id => presentIn.Any(server => server.id == id)).ToArray();
 					return new
 					{
-						row.GuildId, row.BotId, row.Purpose, row.Revision, presentIn,
+						row.GuildId,
+						row.BotId,
+						row.Purpose,
+						row.Revision,
+						presentIn,
 						botAvatarHash = localPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
 						botName = localPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId),
 						removalGuildIds = !parsed || discord.CurrentUser?.Id == botId ? [] : installed
@@ -257,7 +280,11 @@ internal static class ActivityTestBotSelfService
 
 				requests.Add(new()
 				{
-					GuildId = server, BotId = bot, RequesterId = requester, Purpose = purpose, CreatedAt = now,
+					GuildId = server,
+					BotId = bot,
+					RequesterId = requester,
+					Purpose = purpose,
+					CreatedAt = now,
 					Kind = TestBotRegistrationRequest.RegistrationKind
 				});
 				await db.SaveChangesAsync(token);
@@ -294,7 +321,13 @@ internal static class ActivityTestBotSelfService
 				.Select(row => new { row.Id, row.GuildId, row.BotId, row.RequesterId, row.Kind, row.Purpose, row.CreatedAt }).ToArrayAsync(token);
 			return Results.Json(entries.Select(row => new
 			{
-				row.Id, row.GuildId, row.BotId, row.RequesterId, row.Kind, row.Purpose, row.CreatedAt,
+				row.Id,
+				row.GuildId,
+				row.BotId,
+				row.RequesterId,
+				row.Kind,
+				row.Purpose,
+				row.CreatedAt,
 				botAvatarHash = designPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
 				botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId),
 				requesterName = MemberName(discord, row.GuildId, row.RequesterId) ?? CachedUser(discord, row.RequesterId)?.Username,
@@ -447,7 +480,12 @@ internal static class ActivityTestBotSelfService
 
 		requests.AddRange(servers.Select(server => new TestBotRegistrationRequest
 		{
-			GuildId = server, BotId = bot, RequesterId = requester, Purpose = purpose, CreatedAt = now, Kind = TestBotRegistrationRequest.RemovalKind
+			GuildId = server,
+			BotId = bot,
+			RequesterId = requester,
+			Purpose = purpose,
+			CreatedAt = now,
+			Kind = TestBotRegistrationRequest.RemovalKind
 		}));
 		await db.SaveChangesAsync(token);
 		await transaction.CommitAsync(token);

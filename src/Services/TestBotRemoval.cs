@@ -1,5 +1,8 @@
 // Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
-// Licensed under the AGPL-3.0-or-later. See <https://www.gnu.org/licenses/> for details.
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
@@ -11,7 +14,7 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 internal static class TestBotRemoval
 {

@@ -4,6 +4,12 @@
 
 using System.Globalization;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
 using DisCatSharp;
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
@@ -13,7 +19,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Handlers;
 
 internal static class TestBotJoinInteractions
 {

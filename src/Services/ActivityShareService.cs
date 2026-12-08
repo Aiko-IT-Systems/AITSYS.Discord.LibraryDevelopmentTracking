@@ -9,7 +9,7 @@ using DisCatSharp;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 /// <summary>
 /// Uploads and caches Discord Activity attachments. Tokens stay server-side;

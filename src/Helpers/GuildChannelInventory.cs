@@ -1,9 +1,10 @@
 // Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
-// Licensed under the AGPL-3.0-or-later. See <https://www.gnu.org/licenses/> for details.
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
 
 using DisCatSharp.Entities;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 // Index a single Discord read. Mutation handlers still take fresh snapshots/checks where needed.
 internal sealed class GuildChannelInventory

@@ -3,9 +3,15 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
-using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
 using DisCatSharp.Exceptions;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -123,7 +129,8 @@ public sealed partial class DiscordBot
 				var session = sessions.CreateSession(exchange.User, exchange.Authorization, exchange.Guilds.Select(g => g.Id), exchange.Token, ttl, exchange.LaunchContext, exchange.Type, exchange.Libraries);
 				var libraryNames = await auth.ResolveLibraryNamesAsync(session.Libraries, context.RequestAborted);
 				var sessionResponse = session.ToResponse(session.Authorization, session.Type, libraryNames)
-					with { CanViewAdmin = await auth.HasAdminViewerRoleAsync(session, context.RequestAborted) };
+					with
+				{ CanViewAdmin = await auth.HasAdminViewerRoleAsync(session, context.RequestAborted) };
 				context.Response.Cookies.Append(
 					ActivityAuthService.SessionCookieName,
 					session.SessionId,

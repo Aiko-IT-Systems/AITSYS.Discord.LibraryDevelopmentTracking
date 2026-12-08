@@ -3,6 +3,7 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 using Npgsql;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed class GitHubPullRequestPollingService(IServiceScopeFactory scopeFactory, GitHubPullRequestClient gitHub, Config config, ILogger<GitHubPullRequestPollingService> logger) : BackgroundService
 {

@@ -2,9 +2,13 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
 using Microsoft.EntityFrameworkCore;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 internal static class GitHubSyncOverview
 {

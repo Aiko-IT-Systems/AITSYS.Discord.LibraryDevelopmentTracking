@@ -4,11 +4,12 @@
 
 using System.Security.Cryptography;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 using DisCatSharp.Entities;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 internal sealed class ActivitySessionStore
 {

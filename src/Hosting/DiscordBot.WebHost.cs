@@ -3,12 +3,16 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
-using System.Net;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 using AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
 using DisCatSharp;
@@ -18,11 +22,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 using StackExchange.Redis;

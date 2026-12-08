@@ -4,7 +4,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 
 public enum PublicImplementationStatus { NotStarted, InProgress, InReview, ReadyForRelease, Released }
 public sealed record PublicCatalogueOverviewDto(IReadOnlyList<PublicFeatureSummaryDto> Features, IReadOnlyList<PublicFeatureStatsDto> Stats, int FeatureCount, int LibraryCount, int ImplementationCount);

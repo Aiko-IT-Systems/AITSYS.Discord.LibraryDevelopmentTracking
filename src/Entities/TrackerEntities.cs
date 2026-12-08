@@ -2,7 +2,9 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
+
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 public enum ImplementationStatus
 {

@@ -2,6 +2,8 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+
 using DisCatSharp.Entities.OAuth2;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;

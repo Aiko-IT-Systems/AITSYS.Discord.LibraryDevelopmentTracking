@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 using StackExchange.Redis;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 internal sealed class TrackerEditPresence(string connectionString, ILogger<TrackerEditPresence> logger, TimeSpan? lifetime = null) : IAsyncDisposable
 {

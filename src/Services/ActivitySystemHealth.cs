@@ -6,6 +6,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+
 using DisCatSharp;
 using DisCatSharp.Entities;
 using DisCatSharp.Enums.Core;
@@ -17,7 +19,7 @@ using Microsoft.Extensions.Logging;
 
 using StackExchange.Redis;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 internal sealed class ActivitySystemHealth
 {

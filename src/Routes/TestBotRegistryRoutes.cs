@@ -4,7 +4,11 @@
 
 using System.Globalization;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
@@ -18,7 +22,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 internal static class TestBotRegistryRoutes
 {
@@ -183,8 +187,20 @@ internal static class TestBotRegistryRoutes
 					&& discord.Guilds.TryGetValue(selectedGuildId, out var channelGuild) && !channelGuild.IsUnavailable)
 					appChannels = await ReadRegistryAppChannelsAsync(channelGuild, session.UserId, registeredIds, health, token);
 			}
-			return Results.Json(new { guilds, libraries, bots, people, directory.BotGuilds, suggestions, recentInstallerHints, integrationInstallers, integrationRemovalTargets, appChannels,
-				importAvailable = !designPreview && guildId is not null });
+			return Results.Json(new
+			{
+				guilds,
+				libraries,
+				bots,
+				people,
+				directory.BotGuilds,
+				suggestions,
+				recentInstallerHints,
+				integrationInstallers,
+				integrationRemovalTargets,
+				appChannels,
+				importAvailable = !designPreview && guildId is not null
+			});
 		});
 
 		app.MapGet(ApiV1.Admin + "/bots/members", async (HttpContext context, ActivityAuthService auth, string? guildId) =>
@@ -409,8 +425,16 @@ internal static class TestBotRegistryRoutes
 				}
 				return Results.Json(new
 				{
-					row.BotId, row.MaintainerIds, row.Purpose, row.LibraryId, row.UpdatedAt,
-					row.RetiredAt, row.LastSeenAt, row.Revision, row.RegistrationGuildId, botProfile
+					row.BotId,
+					row.MaintainerIds,
+					row.Purpose,
+					row.LibraryId,
+					row.UpdatedAt,
+					row.RetiredAt,
+					row.LastSeenAt,
+					row.Revision,
+					row.RegistrationGuildId,
+					botProfile
 				});
 			}
 			catch (TestBotRegistryException ex)

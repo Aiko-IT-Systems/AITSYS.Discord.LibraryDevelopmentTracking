@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 using Octokit;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed class GitHubPullRequestClient(GitHubClient client, Config config, ILogger<GitHubPullRequestClient> logger)
 {

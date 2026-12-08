@@ -1,7 +1,12 @@
 // Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
-// Licensed under the AGPL-3.0-or-later. See <https://www.gnu.org/licenses/> for details.
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
 
 using System.Collections.Concurrent;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
@@ -12,7 +17,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 internal static class TestingChannelSync
 {

@@ -4,7 +4,6 @@
 
 using DisCatSharp;
 using DisCatSharp.Entities;
-using DisCatSharp.Enums;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 

@@ -4,6 +4,8 @@
 
 using System.Collections.Concurrent;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+
 using DisCatSharp.Entities;
 using DisCatSharp.Exceptions;
 
@@ -13,7 +15,7 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 internal sealed class GuildAppIntegrations(IMemoryCache cache, ILogger<GuildAppIntegrations> logger)
 {

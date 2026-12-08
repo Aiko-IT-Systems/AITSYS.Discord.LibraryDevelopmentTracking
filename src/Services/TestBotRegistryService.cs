@@ -3,10 +3,18 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
+
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Handlers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+
 using Microsoft.EntityFrameworkCore;
+
 using Npgsql;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 public sealed class TestBotRegistryService(TrackerDbContext database)
 {

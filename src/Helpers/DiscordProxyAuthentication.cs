@@ -4,12 +4,14 @@
 
 using System.Text.Json;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+
 using Microsoft.AspNetCore.Http;
 
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
 internal static class DiscordProxyAuthentication
 {

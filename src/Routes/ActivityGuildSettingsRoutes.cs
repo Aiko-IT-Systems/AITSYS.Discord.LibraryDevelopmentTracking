@@ -5,7 +5,10 @@
 using System.Globalization;
 using System.Text.Json;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
@@ -16,9 +19,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
-using static AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackerHttpResults;
+using static AITSYS.Discord.LibraryDevelopmentTracking.Helpers.TrackerHttpResults;
 
-namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
+namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 internal static class ActivityGuildSettingsRoutes
 {
@@ -67,10 +70,23 @@ internal static class ActivityGuildSettingsRoutes
 				.Select(library => new LibraryChoice(library.Id, library.Name, library.IsActive, library.DiscordRoleId, library.Language)).ToArrayAsync(token);
 			return Results.Json(new
 			{
-				row.Revision, row.ApplicationRoleId, row.AutoAssignApplicationRole, row.LibraryDeveloperRoleId, row.LibraryDevelopersCanViewUnpublished,
-				row.BotDeveloperRoleId, row.BotDevelopersCanViewUnpublished, row.UserRoleId,
-				row.LibraryRoleMappingsEnabled, row.AllowAppChannelCreation, row.AllowAppChannelCategories,
-				row.AppChannelCategoryId, row.AppChannelBeforeCategoryId, categories = await GetCategoriesAsync(id, designPreview, discord, token, health), libraryMappings = row.ReadMappings(), roles, libraries
+				row.Revision,
+				row.ApplicationRoleId,
+				row.AutoAssignApplicationRole,
+				row.LibraryDeveloperRoleId,
+				row.LibraryDevelopersCanViewUnpublished,
+				row.BotDeveloperRoleId,
+				row.BotDevelopersCanViewUnpublished,
+				row.UserRoleId,
+				row.LibraryRoleMappingsEnabled,
+				row.AllowAppChannelCreation,
+				row.AllowAppChannelCategories,
+				row.AppChannelCategoryId,
+				row.AppChannelBeforeCategoryId,
+				categories = await GetCategoriesAsync(id, designPreview, discord, token, health),
+				libraryMappings = row.ReadMappings(),
+				roles,
+				libraries
 			});
 		});
 

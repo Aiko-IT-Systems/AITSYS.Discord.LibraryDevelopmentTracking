@@ -1,10 +1,15 @@
 // Copyright (C) 2025 Lala Sabathil <aiko@aitsys.dev>
-// Licensed under the AGPL-3.0-or-later. See <https://www.gnu.org/licenses/> for details.
+// Licensed under the AGPL-3.0-or-later
+// See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
 using System.Text.RegularExpressions;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
+using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
@@ -16,7 +21,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
-using static AITSYS.Discord.LibraryDevelopmentTracking.Tracker.TrackerHttpResults;
+using static AITSYS.Discord.LibraryDevelopmentTracking.Helpers.TrackerHttpResults;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Tracker;
 
@@ -409,7 +414,9 @@ internal static partial class TestingAppChannelRoutes
 	{
 		db.Add(new ManagedTestingChannel
 		{
-			GuildId = DiscordSnowflake.Format(access.Guild.Id), ChannelId = DiscordSnowflake.Format(channel.Id), CreatorId = DiscordSnowflake.Format(access.Member.Id),
+			GuildId = DiscordSnowflake.Format(access.Guild.Id),
+			ChannelId = DiscordSnowflake.Format(channel.Id),
+			CreatorId = DiscordSnowflake.Format(access.Member.Id),
 			ApplicationId = channel.ApplicationId is { } app ? DiscordSnowflake.Format(app) : null
 		});
 		await db.SaveChangesAsync(token);
