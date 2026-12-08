@@ -136,13 +136,14 @@ internal static class ShowcaseSources
 		payload["components"] = JArray.Parse(DiscordJson.SerializeObject(new[] { container }));
 		payload["flags"] = (long)MessageFlags.IsComponentsV2;
 
-		foreach (var file in payload.Descendants().OfType<JObject>().Where(obj => (int?)obj["type"] == (int)ComponentType.File && obj["file"] is JObject).ToArray())
+		foreach (var item in payload.Descendants().OfType<JProperty>()
+			.Where(property => property.Name is "media" or "file").Select(property => property.Value).OfType<JObject>().ToArray())
 		{
-			if ((int?)file["size"] is 0)
-				file.Remove("size");
-			((JObject)file["file"]!).Remove("flags");
-			((JObject)file["file"]!).Remove("loading_state");
+			item.Remove("flags");
+			item.Remove("loading_state");
 		}
+		foreach (var file in payload.Descendants().OfType<JObject>().Where(obj => (int?)obj["type"] == (int)ComponentType.File && (int?)obj["size"] is 0).ToArray())
+			file.Remove("size");
 		return payload;
 	}
 
@@ -213,8 +214,6 @@ internal static class ShowcaseSources
 			"size" when type is ComponentType.Thumbnail => Describe<ThumbnailSize>(number),
 			"spacing" when type is ComponentType.Separator => Describe<SeparatorSpacingSize>(number),
 			"flags" when owner.Parent is null && number == (int)MessageFlags.IsComponentsV2 => "MessageFlags.IsComponentsV2",
-			"flags" when number is 0 && owner.Parent is JProperty { Name: "media" } => "UnfurledMediaFlags.None",
-			"loading_state" => Describe<LoadingState>(number),
 			"default" when type is ComponentType.ColorPicker => $"RGB #{number:X6}",
 			_ => null
 		};

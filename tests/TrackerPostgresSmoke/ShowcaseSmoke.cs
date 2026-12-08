@@ -57,8 +57,10 @@ internal static class ShowcaseSmoke
 				&& block.StartsWith(openingFence, StringComparison.Ordinal) && block.EndsWith(closingFence, StringComparison.Ordinal))
 				&& string.Concat(blocks.Select(block => block[openingFence.Length..^closingFence.Length])) == annotated.TrimEnd('\n'),
 				$"{demo.Key} renders complete inline JSONC in containers within Discord's per-message limit");
-			if (demo.Kind is ShowcaseKind.ThumbnailSizes)
-				Expect(blocks.Length > 1, "the largest source spills into another message instead of truncating");
+			var media = payload.Descendants().OfType<JProperty>()
+				.Where(property => property.Name is "media" or "file").Select(property => property.Value).OfType<JObject>().ToArray();
+			Expect(media.All(item => item["url"] is not null && item["loading_state"] is null && item["flags"] is null),
+				$"{demo.Key} keeps media URLs but omits receive-only media fields");
 			var row = JObject.FromObject(ShowcaseSources.Button(demo.Surface, demo.Key, 123));
 			var button = row["components"]![0]!;
 			var customId = (string)button["custom_id"]!;
@@ -75,6 +77,9 @@ internal static class ShowcaseSmoke
 					&& (payload["attachments"]?.Select(x => (string)x["filename"]!) ?? [])
 						.SequenceEqual(ShowcaseMessages.AttachmentNames(demo.Kind)), "message source keeps the PATCH flags and upload order");
 		}
+
+		var longSource = string.Join("\n", Enumerable.Repeat("  // Sample source line", 200));
+		Expect(ShowcaseSources.InlinePages(longSource).Count > 1, "source exceeding the limit spills into another message instead of truncating");
 
 		var cafeSource = ShowcaseSources.Payload(Available(ShowcaseSurface.Message, 100).Single(x => x.Kind is ShowcaseKind.ComponentsV2));
 		var sourceFile = cafeSource["components"]![0]!["components"]!.Single(x => (int)x["type"]! == (int)ComponentType.File);
