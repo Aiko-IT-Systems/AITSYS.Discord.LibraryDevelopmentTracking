@@ -7,6 +7,7 @@ services:
       tracker-docs: {}
 
   tracker-docs:
+    image: ghcr.io/aiko-it-systems/discord-libdev-tracking-docs:dev
     container_name: tracker-git-docs
     build:
       context: ./src
