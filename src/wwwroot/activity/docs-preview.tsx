@@ -12,6 +12,7 @@ import {
 } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { ActivityPageHeading } from "./activity-heading";
+import { openActivityLink } from "./discord-actions";
 
 export type DocsPreviewView = "docs" | "docs-changes";
 const modePanelIds = { docs: "docs-rendered-panel", "docs-changes": "docs-diff-panel" } as const;
@@ -77,11 +78,31 @@ async function loadPreview<T>(route: string, signal: AbortSignal, authenticated:
 	return result;
 }
 
+function scrollToDocsAnchor(target: Element) {
+	const main = target.closest<HTMLElement>("main");
+	const shell = target.closest<HTMLElement>(".activity-shell");
+	const scroller = main && /^(auto|scroll)$/.test(getComputedStyle(main).overflowY)
+		? main
+		: shell ?? main;
+	if (!scroller) {
+		target.scrollIntoView({ block: "start", inline: "nearest" });
+		return;
+	}
+	const viewport = scroller.getBoundingClientRect();
+	const stickyHeader = scroller === shell ? shell.querySelector(".sidebar") : null;
+	const headerInset = stickyHeader ? Math.max(0, stickyHeader.getBoundingClientRect().bottom - viewport.top) : 0;
+	scroller.scrollTo({
+		top: scroller.scrollTop + target.getBoundingClientRect().top - viewport.top - headerInset - 18,
+		behavior: "instant",
+	});
+}
+
 export function DocsPreview({
 	view,
 	setView,
 	trackerTitle,
 	trackerSha,
+	onLinkError,
 	authenticated = false,
 }: {
 	authenticated?: boolean;
@@ -89,6 +110,7 @@ export function DocsPreview({
 	setView: (view: DocsPreviewView) => void;
 	trackerTitle?: string;
 	trackerSha: string | null;
+	onLinkError: (cause: unknown) => void;
 }) {
 	const [bundle, setBundle] = useState<Bundle | null>(null);
 	const [error, setError] = useState("");
@@ -264,7 +286,8 @@ export function DocsPreview({
 		)
 			if (element instanceof HTMLDetailsElement) element.open = true;
 		if (target && lastFocusTarget.current !== focusTarget) {
-			target.scrollIntoView({ block: "center", inline: "nearest" });
+			if ("anchor" in focusTarget) scrollToDocsAnchor(target);
+			else target.scrollIntoView({ block: "center", inline: "nearest" });
 			lastFocusTarget.current = focusTarget;
 		}
 		if (!target || "anchor" in focusTarget) return;
@@ -277,7 +300,10 @@ export function DocsPreview({
 		setView("docs");
 		setActiveChange(null);
 		setFocusTarget(id ? { anchor: id } : null);
-		if (!id) article.current?.closest("main")?.scrollTo(0, 0);
+		if (!id) {
+			article.current?.closest("main")?.scrollTo(0, 0);
+			article.current?.closest(".activity-shell")?.scrollTo(0, 0);
+		}
 	}
 
 	function focusChange(slug: string, highlight: Highlight) {
@@ -311,8 +337,13 @@ export function DocsPreview({
 		const link =
 			event.target instanceof Element ? event.target.closest("a") : null;
 		const href = link?.getAttribute("href");
-		if (!href || (!href.startsWith("#") && !href.startsWith("?docsPage=")))
+		if (!href) return;
+		if (/^https?:\/\//i.test(href)) {
+			event.preventDefault();
+			void openActivityLink(href).catch(onLinkError);
 			return;
+		}
+		if (!href.startsWith("#") && !href.startsWith("?docsPage=")) return;
 		event.preventDefault();
 		const [route, encodedId] = href.split("#", 2);
 		let id = encodedId;

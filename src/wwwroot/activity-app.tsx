@@ -298,6 +298,7 @@ export function App() {
 					<main className="main-content" ref={mainContentRef}>
 
 						{docsView ? <DocsPreview authenticated={docsAccess?.read === true} view={docsView} setView={selectActivityView} trackerTitle={currentTracker?.title}
+							onLinkError={(cause) => showError(cause, "Could not open link.")}
 							trackerSha={gremlinCommitSha(currentTracker?.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url)} /> : adminView ? (
 							<AdminWorkspace showDocsBundles={docsAccess?.manage === true} readOnly={!canManageTrackers} featureAdmin={featureAdmin} fetchActivityJson={fetchActivityJson}
 								showError={showError} clearError={clearError} loadTrackers={loadTrackers}

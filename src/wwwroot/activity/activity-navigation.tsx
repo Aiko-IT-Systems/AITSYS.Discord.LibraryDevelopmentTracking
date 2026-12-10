@@ -107,7 +107,6 @@ export function ActivityNavigation({
 			<div
 				className="navigation-primary"
 				data-tracker-view={!adminView && !testingView}
-				data-docs-available={canPreviewDocs}
 			>
 				<header className="sidebar-header">
 					<AppBrandingIcon className="small" />
@@ -137,7 +136,21 @@ export function ActivityNavigation({
 					</TabBar>
 				</header>
 				{!adminView && !testingView && (
-					<div className="topbar-tracker-controls">
+					<div className="topbar-tracker-controls" onKeyDownCapture={(event) => {
+						const input = event.target;
+						if (
+							input instanceof HTMLInputElement &&
+							input.type === "text" &&
+							(event.ctrlKey || event.metaKey) &&
+							!event.altKey && !event.shiftKey &&
+							!event.nativeEvent.isComposing &&
+							event.key.toLowerCase() === "a"
+						) {
+							event.preventDefault();
+							event.stopPropagation();
+							input.select();
+						}
+					}}>
 						<Combobox
 							options={trackerOptions}
 							value={selectedId ?? ""}
