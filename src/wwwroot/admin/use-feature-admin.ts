@@ -112,6 +112,29 @@ export function useFeatureAdmin({
 		}
 	}
 
+	async function assignGremlinCommit(feature: FeatureVisibility, sha: string) {
+		if (feature.revision === undefined) throw new Error("Reload the tracker list before assigning a commit.");
+		const link: FeatureReference = { kind: "GremlinDocumentationCommit", url: gremlinCommitUrl(sha) };
+		const previousLink = feature.references.find((reference) => reference.kind === link.kind);
+		if (previousLink?.url === link.url) return;
+		const references = previousLink
+			? feature.references.map((reference) => reference.kind === link.kind ? link : reference)
+			: [...feature.references, link];
+		try {
+			const { id, title, description, discordReleaseDate, isActive, isPublic, revision } = feature;
+			await fetchActivityJson(`/api/v1/admin/trackers/${encodeURIComponent(id)}`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ title, description, discordReleaseDate, isActive, isPublic, references, revision }),
+			});
+		} catch (cause) {
+			if (cause instanceof HttpError && (cause.status === 409 || cause.status === 404))
+				await loadFeatureVisibility(true);
+			throw cause;
+		}
+		await Promise.allSettled([loadFeatureVisibility(true), loadTrackers(true)]);
+	}
+
 	function beginFeatureEdit(feature: FeatureVisibility) {
 		featureEditRevision.current = feature.revision;
 		savedFeaturePayload.current = null;
@@ -355,6 +378,7 @@ export function useFeatureAdmin({
 		deleteFeature,
 		publicationLoading,
 		loadFeatureVisibility,
+		assignGremlinCommit,
 		beginFeatureEdit,
 		beginFeatureCreate,
 		saveFeatureMetadata,

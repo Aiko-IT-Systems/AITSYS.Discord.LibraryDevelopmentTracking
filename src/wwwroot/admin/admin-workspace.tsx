@@ -80,11 +80,7 @@ export function AdminWorkspace({ readOnly, showDocsBundles, featureAdmin, fetchA
 			<DocsBundlesPanel readOnly={readOnly} active={selected === "admin-docs-bundles"} trackers={featureAdmin.featureVisibility}
 				fetchActivityJson={fetchActivityJson} canAssign={!featureAdmin.featureEditId && !featureAdmin.featureEditIsNew}
 				onError={showError} onSuccess={(message) => { clearError(); featureAdmin.setAdminStatus(message); }}
-				onAssign={(tracker, sha) => {
-					featureAdmin.beginFeatureEdit(tracker);
-					featureAdmin.setFeatureEditGremlinCommit(sha);
-					setSelected("admin-trackers");
-				}} />
+				onAssign={featureAdmin.assignGremlinCommit} />
 		) }] : []),
 		{ id: "admin-servers", label: "Servers", content: <ServerSettingsPanel readOnly={readOnly} fetchActivityJson={fetchActivityJson} onSaved={() => {
 			clearError();

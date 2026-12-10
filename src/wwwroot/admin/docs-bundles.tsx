@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Text, UploadIcon } from "@discord/mana";
+import { Button, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, Text, UploadIcon } from "@discord/mana";
 import { ActivitySectionHeading } from "../activity/activity-heading";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { gremlinCommitSha } from "../tracker/gremlin-commit";
@@ -7,6 +7,8 @@ import type { FeatureVisibility } from "../tracker/model";
 
 const endpoint = "/api/v1/admin/docs-bundles";
 const maxUpload = 16 * 1024 * 1024;
+// Discord API Docs #8124 moved the rendered pages into developers/.
+const docsReworkDate = "2026-02-10";
 type Commit = { sha: string; author: string; title: string; date: string };
 type Import = Commit & { id: string };
 type LinkStatus = "current" | "archived" | "missing";
@@ -40,7 +42,7 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 	active: boolean;
 	trackers: FeatureVisibility[];
 	fetchActivityJson: ActivityJsonFetcher;
-	onAssign: (tracker: FeatureVisibility, sha: string) => void;
+	onAssign: (tracker: FeatureVisibility, sha: string) => Promise<void>;
 	canAssign: boolean;
 	onSuccess: (message: string) => void;
 	onError: (cause: unknown, title?: string) => void;
@@ -51,15 +53,23 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 	const [historyAttempt, setHistoryAttempt] = useState(0);
 	const [commit, setCommit] = useState<Commit | null>(null);
 	const [targetId, setTargetId] = useState("");
+	const [assigning, setAssigning] = useState(false);
+	const assignmentInFlight = useRef(false);
 	const input = useRef<HTMLInputElement>(null);
 	const fetchJson = useRef(fetchActivityJson);
 	fetchJson.current = fetchActivityJson;
 	const links = trackers.flatMap((tracker) => {
+		if (tracker.discordReleaseDate && tracker.discordReleaseDate < docsReworkDate) return [];
 		const sha = gremlinCommitSha(tracker.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url);
 		return sha ? [{ tracker, sha }] : [];
 	});
 	const query = new URLSearchParams(links.map(({ sha }) => ["sha", sha])).toString();
 	const tracker = trackers.find((candidate) => candidate.id === targetId);
+	const trackerOptions = [...trackers]
+		.sort((left, right) => Number(right.isActive) - Number(left.isActive))
+		.map(({ id, title, isActive }) => ({ value: id, label: isActive ? title : title + " (Disabled)" }));
+	const previousLink = tracker?.references.find((reference) => reference.kind === "GremlinDocumentationCommit");
+	const previousSha = gremlinCommitSha(previousLink?.url);
 	const showError = useRef(onError);
 	showError.current = onError;
 	const load = async (signal?: AbortSignal) => {
@@ -81,6 +91,22 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 		});
 		return () => abort.abort();
 	}, [active, query, historyAttempt]);
+
+	async function assign() {
+		if (assignmentInFlight.current || tracker?.revision === undefined || !commit || !canAssign || readOnly) return;
+		assignmentInFlight.current = true;
+		setAssigning(true);
+		try {
+			await onAssign(tracker, commit.sha);
+			setCommit(null);
+			onSuccess("Assigned " + commit.sha.slice(0, 8) + " to " + tracker.title + ".");
+		} catch (cause) {
+			onError(cause, "Could not assign commit.");
+		} finally {
+			assignmentInFlight.current = false;
+			setAssigning(false);
+		}
+	}
 
 	async function upload(file: File) {
 		if (busy || readOnly) return;
@@ -113,7 +139,7 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 		{historyFailed && <Button text="Retry loading history" size="sm" variant="secondary" onClick={() => setHistoryAttempt((attempt) => attempt + 1)} />}
 		{!history && !historyFailed && <Text variant="text-sm/normal" role="status">Loading Docs history…</Text>}
 		{history && <div className="docs-bundle-history">
-			{needsReview.length > 0 && <HistorySection variant="links" title="Tracker links to review" description="Archived diffs still work. Missing commits are not in the published history.">
+			{needsReview.length > 0 && <HistorySection variant="links" title="Tracker links to review" description="Archived diffs still work. Missing commits are not in the published history. Trackers released before the docs rework are skipped.">
 				{needsReview.map(({ tracker: item, sha }) => <div key={item.id} className="docs-bundle-row">
 					<Text variant="text-md/semibold">{item.title}</Text>
 					<Text variant="text-sm/normal" color="text-subtle"><code>{sha.slice(0, 8)}</code> · {history.links[sha] === "archived" ? "Archived" : "Missing"}</Text>
@@ -136,18 +162,18 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 				</div>)}
 			</HistorySection>
 		</div>}
-		<Modal open={commit !== null} onClose={() => setCommit(null)} size="sm">
+		<Modal open={commit !== null} onClose={() => { if (!assignmentInFlight.current) setCommit(null); }} size="sm">
 			<ModalHeader title="Assign commit to tracker" subtitle={commit?.title} />
 			<ModalBody className="docs-bundle-assignment">
-				<Select<string> label="Tracker" placeholder="Choose a tracker" fullWidth value={targetId} onChange={setTargetId}
-					options={[...trackers].sort((a, b) => a.title.localeCompare(b.title)).map(({ id, title }) => ({ value: id, label: title }))} />
-				<Text variant="text-sm/normal" color="text-subtle">Review and save the new Gremlin commit link in the tracker editor.</Text>
+				<Combobox aria-label="Search and select a tracker" placeholder="Search for a tracker" value={targetId}
+					options={trackerOptions} disabled={assigning} onChange={(value) => { if (typeof value === "string") setTargetId(value); }} />
+				<Text variant="text-sm/normal" color="text-subtle">{previousSha
+					? <>Current Gremlin commit: <code>{previousSha.slice(0, 8)}</code>.</>
+					: "This saves the Gremlin commit link on the selected tracker."}</Text>
 			</ModalBody>
 			<ModalActionBar actions={[
-				{ text: "Cancel", variant: "secondary", onClick: () => setCommit(null) },
-				{ text: "Open tracker editor", variant: "primary", disabled: !tracker || !commit || !canAssign, onClick: () => {
-					if (tracker && commit && canAssign) { onAssign(tracker, commit.sha); setCommit(null); }
-				} },
+				{ text: "Cancel", variant: "secondary", disabled: assigning, onClick: () => setCommit(null) },
+				{ text: "Assign commit", variant: "primary", disabled: tracker?.revision === undefined || !commit || !canAssign || readOnly || assigning, onClick: () => void assign() },
 			]} />
 		</Modal>
 	</section>;
