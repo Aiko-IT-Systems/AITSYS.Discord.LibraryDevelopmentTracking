@@ -186,7 +186,7 @@ export function TrackerAdminPanel({
 						<Button
 							text="Add attachments"
 							type="button"
-							size="md"
+							size="sm"
 							variant="secondary"
 							icon={FileUpIcon}
 							disabled={!canAddFeatureMedia}

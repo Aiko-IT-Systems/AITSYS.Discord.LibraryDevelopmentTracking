@@ -1038,6 +1038,7 @@ export function ServerSettingsPanel({
 							<Button
 								text="Review changes"
 								variant="primary"
+								size="sm"
 								disabled={!dirty || busy}
 								onClick={() => {
 									setSaveError("");

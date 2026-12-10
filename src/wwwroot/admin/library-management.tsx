@@ -485,6 +485,7 @@ export function LibraryManagementPanel({
 								icon={RefreshIcon}
 								variant="secondary"
 								loading={pending}
+								size="md"
 							/>
 							<Button
 								type="button"
@@ -492,6 +493,7 @@ export function LibraryManagementPanel({
 								text="Add library"
 								disabled={readOnly || pending}
 								onClick={() => setMode("create")}
+								size="md"
 							/>
 						</form>
 						<Switch

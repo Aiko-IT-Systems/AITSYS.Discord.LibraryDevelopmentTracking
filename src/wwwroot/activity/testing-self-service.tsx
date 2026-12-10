@@ -521,7 +521,7 @@ export function TestingSelfServicePanel({
 								<Button
 									text="Request registration"
 									variant="primary"
-									size="md"
+									size="sm"
 									disabled={busy}
 									onClick={() => {
 										setRegistrationError("");

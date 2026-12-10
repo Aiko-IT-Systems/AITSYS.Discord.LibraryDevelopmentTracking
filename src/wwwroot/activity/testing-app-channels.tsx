@@ -557,7 +557,7 @@ function ChannelManager({
 									tooltip="Refresh app channels"
 									icon={RefreshIcon}
 									variant="secondary"
-									size="md"
+									size="sm"
 									loading={refreshing}
 									aria-busy={refreshing}
 									disabled={
@@ -576,7 +576,7 @@ function ChannelManager({
 									<Button
 										text="Create category"
 										variant="secondary"
-										size="md"
+										size="sm"
 										disabled={
 											!hasEligibleBot ||
 											serverFull ||
@@ -589,7 +589,7 @@ function ChannelManager({
 									<Button
 										text="Create app channel"
 										variant="primary"
-										size="md"
+										size="sm"
 										disabled={
 											!hasEligibleBot ||
 											serverFull ||

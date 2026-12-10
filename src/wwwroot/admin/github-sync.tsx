@@ -185,7 +185,7 @@ export function GitHubSyncPanel({
 					<div className="admin-feature-search">
 						<SearchBar
 							query={search}
-							size="md"
+							size="sm"
 							placeholder="Search pull requests"
 							aria-label="Search GitHub Sync by tracker, library or repository"
 							onChange={setSearch}
@@ -195,7 +195,7 @@ export function GitHubSyncPanel({
 						aria-label="Apply search or refresh GitHub Sync"
 						title="Apply search or refresh GitHub Sync"
 						type="submit"
-						size="md"
+						size="sm"
 						icon={RefreshIcon}
 						variant="secondary"
 						loading={loading}

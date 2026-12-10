@@ -276,7 +276,7 @@ export function DocsBundlesPanel({
 								text="Upload bundle"
 								icon={UploadIcon}
 								variant="primary"
-								size="md"
+								size="sm"
 								disabled={busy}
 								loading={busy}
 								onClick={() => input.current?.click()}
