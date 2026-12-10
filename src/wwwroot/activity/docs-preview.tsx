@@ -6,6 +6,7 @@ import {
 	Button,
 	Card,
 	ChevronSmallDownIcon,
+	Select,
 	TabBar,
 	Tooltip,
 	type IconComponent,
@@ -31,7 +32,7 @@ type DiffLine = {
 	oldLine?: number;
 	newLine?: number;
 };
-type Highlight = { id: number; hunkIndex: number; lines: number[] };
+type Highlight = { id: number; hunkIndex: number; lines: number[]; cells?: number[] };
 type DiffFile = {
 	path: string;
 	highlights?: Highlight[];
@@ -45,6 +46,39 @@ type ChangeResult = { trackerSha: string; head: string; version: number } & (
 
 const endpoint = "/__local-docs-preview";
 const reference = "developers/components/reference";
+
+async function copyExample(button: HTMLButtonElement) {
+	const figure = button.closest("figure");
+	const code = figure?.querySelector("pre code");
+	if (!code) return;
+	let copied = false;
+	try {
+		await navigator.clipboard.writeText(code.textContent ?? "");
+		copied = true;
+	} catch {
+		// Embedded clients can deny clipboard access. Preserve a manual-copy
+		// selection if the browser also declines the legacy Copy command.
+		const selection = window.getSelection();
+		if (selection && code.isConnected) {
+			const range = document.createRange();
+			range.selectNodeContents(code);
+			selection.removeAllRanges();
+			selection.addRange(range);
+			try { copied = document.execCommand("copy"); } catch { /* selection remains available */ }
+			if (copied) selection.removeAllRanges();
+		}
+	}
+	if (!button.isConnected) return;
+	const status = figure?.querySelector('[role="status"]');
+	const label = copied ? "Copied" : "Copy manually";
+	button.textContent = label;
+	if (status) status.textContent = copied ? "Code copied." : "Clipboard unavailable. Select or copy the example manually.";
+	window.setTimeout(() => {
+		if (button.textContent !== label) return;
+		button.textContent = "Copy";
+		if (status) status.textContent = "";
+	}, 2500);
+}
 
 const JumpToTopIcon: IconComponent = ({
 	size = 20,
@@ -124,7 +158,7 @@ export function DocsPreview({
 	const [version, setVersion] = useState(0);
 	const [pageSlug, setPageSlug] = useState(reference);
 	const [focusTarget, setFocusTarget] = useState<
-		{ anchor: string } | { block: number; line?: number } | null
+		{ anchor: string } | { block: number; line?: number; cell?: number } | null
 	>(null);
 	const [activeChange, setActiveChange] = useState<{
 		sha: string;
@@ -247,17 +281,17 @@ export function DocsPreview({
 		const content = article.current;
 		if (!content || !highlights) return;
 		const marked: Element[] = [];
-		for (const { id, lines } of highlights) {
+		for (const { id, lines, cells } of highlights) {
 			const block = content.querySelector(
 				'[data-docs-block="' + id + '"]',
 			);
 			if (!block) continue;
-			const changedLines = lines
-				.map((line) =>
-					block.querySelector('[data-docs-line="' + line + '"]'),
-				)
+			const changedParts = [
+				...(cells ?? []).map((cell) => block.querySelector(`[data-docs-cell="${cell}"]`)),
+				...lines.map((line) => block.querySelector(`[data-docs-line="${line}"]`)),
+			]
 				.filter((item) => item !== null);
-			marked.push(...(changedLines.length ? changedLines : [block]));
+			marked.push(...(changedParts.length ? changedParts : [block]));
 		}
 		marked.forEach((element) =>
 			element.classList.add("docs-preview-changed"),
@@ -280,11 +314,9 @@ export function DocsPreview({
 			const block = content.querySelector(
 				'[data-docs-block="' + focusTarget.block + '"]',
 			);
-			target = focusTarget.line
-				? (block?.querySelector(
-						'[data-docs-line="' + focusTarget.line + '"]',
-					) ?? block)
-				: block;
+			const selector = focusTarget.cell !== undefined ? `[data-docs-cell="${focusTarget.cell}"]`
+				: focusTarget.line !== undefined ? `[data-docs-line="${focusTarget.line}"]` : null;
+			target = (selector && block?.querySelector(selector)) || block;
 		}
 		for (
 			let element = target?.parentElement;
@@ -318,7 +350,7 @@ export function DocsPreview({
 		setPageSlug(slug);
 		setView("docs");
 		setActiveChange({ sha: change.sha, slug, id: highlight.id });
-		setFocusTarget({ block: highlight.id, line: highlight.lines[0] });
+		setFocusTarget({ block: highlight.id, line: highlight.lines[0], cell: highlight.cells?.[0] });
 	}
 
 	function stepChange(direction: -1 | 1) {
@@ -332,7 +364,12 @@ export function DocsPreview({
 		if (stop) focusChange(stop.slug, stop);
 	}
 
-	function handleLink(event: MouseEvent<HTMLElement>) {
+	function handleArticleClick(event: MouseEvent<HTMLElement>) {
+		const copy = event.target instanceof Element ? event.target.closest("button.docs-preview-copy") : null;
+		if (copy instanceof HTMLButtonElement) {
+			void copyExample(copy);
+			return;
+		}
 		if (
 			event.button !== 0 ||
 			event.metaKey ||
@@ -380,6 +417,23 @@ export function DocsPreview({
 								: "Review documentation changes for the selected tracker."
 						}
 					/>
+					{view === "docs" && bundle && (
+						<div className="docs-preview-picker">
+							<Select<string>
+								label="Documentation page"
+								placeholder="Choose a page"
+								fullWidth
+								maxOptionsVisible={7}
+								value={pageSlug}
+								onChange={(slug) => openPage(slug)}
+								options={bundle.pages.map((item) => ({
+									value: item.slug,
+									label: item.title,
+									description: item.slug.startsWith("developers/components/") ? "Components" : "Interactions",
+								}))}
+							/>
+						</div>
+					)}
 				</div>
 				{error ? <DocsStatus error onRetry={retry}>{error}</DocsStatus>
 					: !bundle && <DocsStatus loading>Loading documentation…</DocsStatus>}
@@ -387,28 +441,11 @@ export function DocsPreview({
 					<>
 						<TabBar.Panel id={modePanelIds[view]} aria-label={view === "docs" ? "Rendered" : "Diff"}>
 							<div className="docs-preview-layout" data-view={view}>
-								{view === "docs" && <nav className="docs-preview-nav" aria-label="Docs pages">
-									{["components", "interactions"].map((group) => (
-										<div key={group}>
-											<h2>{group === "components" ? "Components" : "Interactions"}</h2>
-											{bundle.pages.filter((item) => item.slug.split("/")[1] === group).map((item) => (
-												<button
-													type="button"
-													key={item.slug}
-													aria-current={pageSlug === item.slug ? "page" : undefined}
-													onClick={() => openPage(item.slug)}
-												>
-													{item.title}
-												</button>
-											))}
-										</div>
-									))}
-								</nav>}
 								<div className="docs-preview-content">
 									{view === "docs" ? page && (
 										<Card type="custom" padding={16} className="docs-preview-page">
 											<h1>{page.title}</h1>
-											<article ref={article} onClick={handleLink} dangerouslySetInnerHTML={{ __html: page.html }} />
+											<article ref={article} onClick={handleArticleClick} dangerouslySetInnerHTML={{ __html: page.html }} />
 										</Card>
 									) : (
 										<>

@@ -6,6 +6,43 @@ import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 
 import { createDocsReader, docsArchivePrefix, publishedDocsRef } from "../../src/scripts/docs-repository.mjs";
+import { renderPreviewPage } from "../../src/scripts/docs-preview-render.mjs";
+
+test("Docs callouts use type-specific icons and preserve highlightable Markdown", () => {
+	const kinds = ["Info", "Tip", "Warning", "Note", "Check", "Danger"];
+	const source = kinds.map((kind) => `<${kind}>\n\nRead **this**.\n\n</${kind}>`).join("\n\n");
+	const { html, blocks } = renderPreviewPage(source, "reference", new Set());
+	const icons = [...html.matchAll(/<aside class="docs-preview-callout" data-kind="(\w+)" role="note" aria-label="(\w+)" data-docs-block="\d+"><svg aria-hidden="true"[^>]+><path fill-rule="evenodd" d="([^"]+)"/g)];
+	assert.deepEqual(icons.map(([, kind, label]) => [kind, label]), kinds.map((kind) => [kind.toLowerCase(), kind]));
+	assert.equal(new Set(icons.map(([, , , icon]) => icon)).size, kinds.length);
+	assert.equal(blocks.filter((entry) => entry.kind === "callout").length, kinds.length);
+	assert.equal(html.match(/<p data-docs-block="\d+">Read <strong>this<\/strong>\.<\/p>/g)?.length, kinds.length);
+});
+
+test("Docs code stays on its source lines even inside a multiline syntax token", () => {
+	const source = [
+		'<Accordion title="Example &amp; details" description="Useful context">',
+		"",
+		"```jsonc",
+		"/* first",
+		"   second */",
+		'{ "label": "<tag>&" }',
+		"```",
+		"",
+		"</Accordion>",
+		"",
+		"```unrecognized",
+		"<tag>&",
+		"```",
+	].join("\n");
+	const { html, blocks } = renderPreviewPage(source, "reference", new Set());
+	assert.match(html, /<summary data-docs-block="1"><span>Example &amp; details<small>Useful context<\/small>/);
+	assert.match(html, /<figcaption><span>JSONC<\/span><button[^>]+aria-label="Copy code">Copy<\/button>/);
+	assert.match(html, /data-docs-line="4"><span class="hljs-comment">\/\* first<\/span><\/span>\n<span data-docs-line="5"><span class="hljs-comment"> {3}second \*\//);
+	assert.match(html, /data-docs-line="6">.*hljs-attr.*&lt;tag&gt;&amp;/);
+	assert.match(html, /data-docs-line="12">&lt;tag&gt;&amp;<\/span>/);
+	assert.deepEqual(blocks.map(({ kind, start }) => [kind, start]), [["accordion-title", 1], ["code", 3], ["code", 11]]);
+});
 
 test("Docs highlights stay on their open revision after a bundle update", async () => {
 	const scratch = resolve(tmpdir());
@@ -81,6 +118,19 @@ test("Docs highlights stay on their open revision after a bundle update", async 
 		const rewritten = await reader.readerPolicy([initial], [replacement]);
 		assert.equal(rewritten.head, null);
 		assert.deepEqual(rewritten.stale, [replacement]);
+
+		await writeFile(join(repo, page), "# Docs\n\n| Field | Description |\n| --- | --- |\n| stable | A \\| B |\n| changed | Before |\n");
+		git("commit", "--quiet", "-am", "Add field table");
+		await writeFile(join(repo, page), "# Docs\n\n| Field   | Description  |\n| ------- | ------------ |\n| stable  | A \\| B      |\n| changed | After        |\n| added   | New field    |\n");
+		git("commit", "--quiet", "-am", "Update and align the field table");
+		const tableEdit = git("rev-parse", "HEAD");
+		git("update-ref", publishedDocsRef, tableEdit);
+		const tableBundle = await reader.readBundle();
+		const tablePage = tableBundle.pages.find((entry) => entry.slug + ".mdx" === page);
+		const tableChange = await reader.readChange(tableEdit, tableEdit);
+		assert.match(tablePage.html, /<td data-docs-cell="1">After<\/td>/);
+		assert.deepEqual(tableChange.files[0].highlights.map(({ id, cells }) =>
+			[tablePage.blocks.find((block) => block.id === id).start, cells]), [[6, [1]], [7, undefined]]);
 	} finally {
 		await rm(repo, { recursive: true, force: true });
 	}

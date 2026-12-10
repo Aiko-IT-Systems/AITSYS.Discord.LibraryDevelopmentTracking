@@ -17,11 +17,12 @@ const shaPattern = /^[0-9a-f]{7,40}$/i;
 
 // Translate unchanged source lines to their positions at HEAD. If a later edit
 // replaced one, leave it in Changes instead of marking unrelated rendered text.
-function findRenderedChanges(blocks, addedLines, laterDiff) {
+function findRenderedChanges(blocks, addedLines, laterDiff, readTableCells) {
 	const edits = Array.from(laterDiff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm), ([, oldStart, oldCount, , newCount]) =>
 		({ start: Number(oldStart), removed: Number(oldCount ?? 1), added: Number(newCount ?? 1) }));
 	const highlights = new Map();
-	for (const { sourceLine, hunkIndex } of addedLines) {
+	const oldRowsByGroup = new Map();
+	for (const { sourceLine, hunkIndex, text, removedRows } of addedLines) {
 		let shift = 0;
 		let removed = false;
 		for (const edit of edits) {
@@ -35,10 +36,44 @@ function findRenderedChanges(blocks, addedLines, laterDiff) {
 			.sort((left, right) => (left.end - left.start) - (right.end - right.start))[0];
 		if (!block) continue;
 		const highlight = highlights.get(block.id) ?? { id: block.id, hunkIndex, lines: [] };
+		if (block.kind === "tableRow" && removedRows.length) {
+			const row = readTableCells(text);
+			if (row?.[0]) {
+				if (!oldRowsByGroup.has(removedRows))
+					oldRowsByGroup.set(removedRows, removedRows.map(readTableCells).filter(Boolean));
+				const oldRows = oldRowsByGroup.get(removedRows);
+				const matches = oldRows.filter((old) => old[0] === row[0]);
+				const same = (old) => old.length === row.length && row.every((cell, index) => cell === old[index]);
+				// Column alignment rewrites otherwise identical Markdown rows.
+				const identical = matches.find(same);
+				if (identical) {
+					oldRows.splice(oldRows.indexOf(identical), 1);
+					continue;
+				}
+				if (matches.length === 1 && matches[0].length === row.length) {
+					highlight.cells = row.flatMap((cell, index) => cell !== matches[0][index] ? [index] : []);
+					oldRows.splice(oldRows.indexOf(matches[0]), 1);
+				}
+			}
+		}
 		if (block.kind === "code" && line > block.start && line < block.end) highlight.lines.push(line);
 		highlights.set(block.id, highlight);
 	}
 	return [...highlights.values()].sort((left, right) => left.id - right.id);
+}
+
+function changedSourceLines(hunks) {
+	const added = [];
+	for (const [hunkIndex, { lines }] of hunks.entries()) {
+		let removedRows = [];
+		for (const line of lines) {
+			if (line.kind === "context") removedRows = [];
+			else if (line.kind === "remove") removedRows.push(line.text.slice(1));
+			else if (line.kind === "add")
+				added.push({ sourceLine: line.newLine, hunkIndex, text: line.text.slice(1), removedRows });
+		}
+	}
+	return added;
 }
 
 export const publishedDocsRef = "refs/heads/cap/feature-stack";
@@ -120,14 +155,14 @@ export function createDocsReader(repo, { ref = "HEAD", publishedOnly = false, re
 		}
 
 		const bundle = await readBundle(snapshotHead);
+		const { readTableCells } = await getRenderer();
 		for (const file of files) {
 			const current = bundle.pages.find((page) => page.slug + ".mdx" === file.path);
 			if (!current) continue;
-			const addedLines = file.hunks.flatMap((hunk, hunkIndex) => hunk.lines.filter((line) => line.kind === "add")
-				.map((line) => ({ sourceLine: line.newLine, hunkIndex })));
+			const addedLines = changedSourceLines(file.hunks);
 			if (!addedLines.length) continue;
 			const laterDiff = sha === bundle.head ? "" : await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "-U0", sha, bundle.head, "--", file.path);
-			file.highlights = findRenderedChanges(current.blocks, addedLines, laterDiff);
+			file.highlights = findRenderedChanges(current.blocks, addedLines, laterDiff, readTableCells);
 		}
 		return { sha, title, head: bundle.head, files };
 	}
