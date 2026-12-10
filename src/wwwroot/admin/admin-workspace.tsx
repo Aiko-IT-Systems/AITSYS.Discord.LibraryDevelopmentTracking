@@ -9,11 +9,13 @@ import { ServerSettingsPanel } from "./server-settings";
 import { AdminAppChannels } from "./app-channels";
 import { SystemHealthPanel } from "./system-health";
 import { TestBotRegistryPanel } from "./test-bots/registry-panel";
+import { DocsBundlesPanel } from "./docs-bundles";
 import { TrackerAdminPanel } from "./tracker-admin-panel";
 import type { FeatureAdminController } from "./use-feature-admin";
 
-export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, showError, clearError, loadTrackers, openRequestsVersion, onRequestsChanged }: {
+export function AdminWorkspace({ readOnly, showDocsBundles, featureAdmin, fetchActivityJson, showError, clearError, loadTrackers, openRequestsVersion, onRequestsChanged }: {
 	readOnly: boolean;
+	showDocsBundles: boolean;
 	featureAdmin: FeatureAdminController;
 	fetchActivityJson: ActivityJsonFetcher;
 	showError: (cause: unknown, title?: string) => void;
@@ -74,6 +76,16 @@ export function AdminWorkspace({ readOnly, featureAdmin, fetchActivityJson, show
 		</> },
 		{ id: "admin-app-channels", label: "App Channels", content: <AdminAppChannels readOnly={readOnly} fetchActivityJson={fetchActivityJson}
 			onError={showError} onSuccess={(message) => { clearError(); featureAdmin.setAdminStatus(message); }} /> },
+		...(showDocsBundles ? [{ id: "admin-docs-bundles", label: "Docs Bundles", content: (
+			<DocsBundlesPanel readOnly={readOnly} active={selected === "admin-docs-bundles"} trackers={featureAdmin.featureVisibility}
+				fetchActivityJson={fetchActivityJson} canAssign={!featureAdmin.featureEditId && !featureAdmin.featureEditIsNew}
+				onError={showError} onSuccess={(message) => { clearError(); featureAdmin.setAdminStatus(message); }}
+				onAssign={(tracker, sha) => {
+					featureAdmin.beginFeatureEdit(tracker);
+					featureAdmin.setFeatureEditGremlinCommit(sha);
+					setSelected("admin-trackers");
+				}} />
+		) }] : []),
 		{ id: "admin-servers", label: "Servers", content: <ServerSettingsPanel readOnly={readOnly} fetchActivityJson={fetchActivityJson} onSaved={() => {
 			clearError();
 			featureAdmin.setAdminStatus("Server settings saved.");

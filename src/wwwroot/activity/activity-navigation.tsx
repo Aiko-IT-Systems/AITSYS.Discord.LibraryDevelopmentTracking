@@ -1,19 +1,83 @@
-import { Combobox, TabBar, RefreshIcon } from "@discord/mana";
-import { ActionTooltipButton } from "../action-tooltip-button";
-import { AppBrandingIcon } from "../icons";
+import {
+	AppsIcon,
+	BookIcon,
+	ClipboardListIcon,
+	Combobox,
+	TabBar,
+	Tooltip,
+	type IconComponent,
+} from "@discord/mana";
+import { AppBrandingIcon, StaffBadgeIcon } from "../icons";
 import type { TrackerListItem } from "../tracker/model";
-import type { TrackerLoader } from "./request-types";
 import type { ViewerIdentity } from "./session";
 import type { TestingSelfServiceSnapshot } from "./testing-self-service";
 import { ActivityInbox } from "./activity-inbox";
 import { ViewerAvatar } from "./viewer-avatar";
+import type { DocsPreviewView } from "./docs-preview";
+
+function ActivityViewTab({
+	id,
+	label,
+	icon: Icon,
+	iconOnly = false,
+	button = false,
+}: {
+	id: string;
+	label: string;
+	icon: IconComponent;
+	iconOnly?: boolean;
+	button?: boolean;
+}) {
+	const tab = (
+		<TabBar.Item
+			id={id}
+			aria-label={label}
+			className={
+				iconOnly
+					? "activity-view-tab activity-view-icon"
+					: "activity-view-tab"
+			}
+			role={button ? "button" : "tab"}
+		>
+			<Icon size={20} />
+			{!iconOnly && <span className="mana-text-md-medium">{label}</span>}
+		</TabBar.Item>
+	);
+	return iconOnly ? (
+		<Tooltip asContainer ariaHidden text={label} position="bottom">
+			{tab}
+		</Tooltip>
+	) : (
+		tab
+	);
+}
 
 export function ActivityNavigation({
-	adminView, testingView, canUseTesting, canViewAdmin, selectActivityView, trackers, selectedId, loadingTrackers, selectTracker,
-	inboxOpen, setInboxOpen, localPendingPreview, pendingWorkByFeature, refreshing, loadTrackers, viewer, showError, botSnapshot, staffPending, onOpenStaffRequests,
+	adminView,
+	testingView,
+	docsView,
+	canPreviewDocs,
+	canUseTesting,
+	canViewAdmin,
+	selectActivityView,
+	trackers,
+	selectedId,
+	loadingTrackers,
+	selectTracker,
+	inboxOpen,
+	setInboxOpen,
+	localPendingPreview,
+	pendingWorkByFeature,
+	viewer,
+	showError,
+	botSnapshot,
+	staffPending,
+	onOpenStaffRequests,
 }: {
 	adminView: boolean;
 	testingView: boolean;
+	docsView: DocsPreviewView | null;
+	canPreviewDocs: boolean;
 	canUseTesting: boolean;
 	canViewAdmin: boolean;
 	selectActivityView: (view: string | number) => void;
@@ -25,8 +89,6 @@ export function ActivityNavigation({
 	setInboxOpen: (open: boolean) => void;
 	localPendingPreview: boolean;
 	pendingWorkByFeature: Record<string, string[]>;
-	refreshing: boolean;
-	loadTrackers: TrackerLoader;
 	viewer?: ViewerIdentity;
 	botSnapshot: TestingSelfServiceSnapshot | null;
 	staffPending: number;
@@ -42,47 +104,107 @@ export function ActivityNavigation({
 			className="sidebar sticky-navigation"
 			aria-label="Activity navigation"
 		>
-			<div className="navigation-primary" data-tracker-view={!adminView && !testingView}>
+			<div
+				className="navigation-primary"
+				data-tracker-view={!adminView && !testingView}
+				data-docs-available={canPreviewDocs}
+			>
 				<header className="sidebar-header">
 					<AppBrandingIcon className="small" />
-					{(canViewAdmin || canUseTesting) && (
-						<TabBar
-							type="top-pill"
-							selectedItem={adminView ? "admin" : testingView ? "test-bots" : "trackers"}
-							onItemSelect={selectActivityView}
-							aria-label="Activity view"
-							className="activity-view-tabs"
-						>
-							<TabBar.Item id="trackers">Trackers</TabBar.Item>
-							{canUseTesting && <TabBar.Item id="test-bots">Testing</TabBar.Item>}
-							{canViewAdmin && <TabBar.Item id="admin">Admin</TabBar.Item>}
-						</TabBar>
-					)}
+					<TabBar
+						type="top-pill"
+						selectedItem={
+							adminView || testingView
+								? null
+								: (docsView ? "docs" : "trackers")
+						}
+						onItemSelect={selectActivityView}
+						aria-label="Activity view"
+						className="activity-view-tabs"
+					>
+						<ActivityViewTab
+							id="trackers"
+							label="Tracker"
+							icon={ClipboardListIcon}
+						/>
+						{canPreviewDocs && (
+							<ActivityViewTab
+								id="docs"
+								label="Docs"
+								icon={BookIcon}
+							/>
+						)}
+					</TabBar>
 				</header>
 				{!adminView && !testingView && (
 					<div className="topbar-tracker-controls">
-						<Combobox options={trackerOptions} value={selectedId ?? ""}
-							placeholder={loadingTrackers ? "Loading trackers…" : "Select a tracker"}
-							aria-label="Search and select a tracker" className="topbar-tracker-select"
-							disabled={!trackers.length} onChange={(value) => { if (typeof value === "string") void selectTracker(value); }} />
-						<ActionTooltipButton aria-label="Refresh tracker list" tooltip="Refresh tracker list"
-							size="md" icon={RefreshIcon} variant="secondary" loading={refreshing}
-							onClick={() => void loadTrackers(true, undefined, false)} />
+						<Combobox
+							options={trackerOptions}
+							value={selectedId ?? ""}
+							placeholder={
+								loadingTrackers
+									? "Loading trackers…"
+									: "Select a tracker"
+							}
+							aria-label="Search and select a tracker"
+							className="topbar-tracker-select"
+							disabled={!trackers.length}
+							onChange={(value) => {
+								if (typeof value === "string")
+									void selectTracker(value);
+							}}
+						/>
 					</div>
 				)}
 				<div className="sidebar-tools">
-					<ActivityInbox open={inboxOpen} onOpenChange={setInboxOpen} trackers={trackers} pendingWork={pendingWorkByFeature}
-						localPreview={localPendingPreview} viewerId={viewer?.id} botSnapshot={botSnapshot} staffPending={staffPending}
-						onOpenTesting={() => selectActivityView("test-bots")} onOpenStaffRequests={onOpenStaffRequests}
+					{(canUseTesting || canViewAdmin) && (
+						<TabBar
+							type="top-pill"
+							selectedItem={
+								adminView
+									? "admin"
+									: testingView
+										? "test-bots"
+										: null
+							}
+							onItemSelect={selectActivityView}
+							aria-label="Management view"
+							className="activity-view-tabs activity-management-tabs"
+						>
+							{canUseTesting && (
+								<ActivityViewTab
+									id="test-bots"
+									label="Manage Apps"
+									icon={AppsIcon}
+								/>
+							)}
+							{canViewAdmin && (
+								<ActivityViewTab
+									id="admin"
+									label="Admin"
+									icon={StaffBadgeIcon}
+								/>
+							)}
+						</TabBar>
+					)}
+					<ActivityInbox
+						open={inboxOpen}
+						onOpenChange={setInboxOpen}
+						trackers={trackers}
+						pendingWork={pendingWorkByFeature}
+						localPreview={localPendingPreview}
+						viewerId={viewer?.id}
+						botSnapshot={botSnapshot}
+						staffPending={staffPending}
+						onOpenTesting={() => selectActivityView("test-bots")}
+						onOpenStaffRequests={onOpenStaffRequests}
 						onOpenTracker={(id) => {
 							selectActivityView("trackers");
 							void selectTracker(id);
-						}} />
+						}}
+					/>
 					{viewer && (
-						<ViewerAvatar
-							viewer={viewer}
-							onError={showError}
-						/>
+						<ViewerAvatar viewer={viewer} onError={showError} />
 					)}
 				</div>
 			</div>

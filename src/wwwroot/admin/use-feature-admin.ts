@@ -1,6 +1,7 @@
 import type { ActivityJsonFetcher, TrackerLoader } from "../activity/request-types";
 import { useState, useRef, type SubmitEvent, useMemo } from "react";
 import type { FeatureVisibility, FeatureMedia, FeatureReference } from "../tracker/model";
+import { gremlinCommitInput, gremlinCommitUrl } from "../tracker/gremlin-commit";
 import { HttpError, describeActivityError } from "../activity/http";
 
 type PendingFeatureMedia = { id: string; file: File; description: string; isPublic: boolean };
@@ -32,7 +33,7 @@ export function useFeatureAdmin({
 	const [featureEditDate, setFeatureEditDate] = useState("");
 	const [featureEditIsActive, setFeatureEditIsActive] = useState(false);
 	const [featureEditIsPublic, setFeatureEditIsPublic] = useState(false);
-	const [featureEditGremlinDocumentationCommitUrl, setFeatureEditGremlinDocumentationCommitUrl] = useState("");
+	const [featureEditGremlinCommit, setFeatureEditGremlinCommit] = useState("");
 	const [featureEditDocumentationPullRequestUrl, setFeatureEditDocumentationPullRequestUrl] = useState("");
 	const [featureEditAnnouncementUrl, setFeatureEditAnnouncementUrl] = useState("");
 	const [featureEditMedia, setFeatureEditMedia] = useState<FeatureMedia[]>([]);
@@ -121,7 +122,7 @@ export function useFeatureAdmin({
 		setFeatureEditDate(feature.discordReleaseDate ?? "");
 		setFeatureEditIsActive(feature.isActive);
 		setFeatureEditIsPublic(feature.isPublic);
-		setFeatureEditGremlinDocumentationCommitUrl(feature.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url ?? "");
+		setFeatureEditGremlinCommit(gremlinCommitInput(feature.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url));
 		setFeatureEditDocumentationPullRequestUrl(feature.references.find((reference) => reference.kind === "DocumentationPullRequest")?.url ?? "");
 		setFeatureEditAnnouncementUrl(feature.references.find((reference) => reference.kind === "Announcement")?.url ?? "");
 		setFeatureEditMedia(feature.media);
@@ -140,7 +141,7 @@ export function useFeatureAdmin({
 		setFeatureEditDate("");
 		setFeatureEditIsActive(false);
 		setFeatureEditIsPublic(false);
-		setFeatureEditGremlinDocumentationCommitUrl("");
+		setFeatureEditGremlinCommit("");
 		setFeatureEditDocumentationPullRequestUrl("");
 		setFeatureEditAnnouncementUrl("");
 		setFeatureEditMedia([]);
@@ -158,8 +159,9 @@ export function useFeatureAdmin({
 		setFeatureEditBusy(true);
 		let metadataSaved = false;
 		try {
+			const commitUrl = gremlinCommitUrl(featureEditGremlinCommit);
 			const references: FeatureReference[] = [
-				...(featureEditGremlinDocumentationCommitUrl.trim() ? [{ kind: "GremlinDocumentationCommit" as const, url: featureEditGremlinDocumentationCommitUrl.trim() }] : []),
+				...(commitUrl ? [{ kind: "GremlinDocumentationCommit" as const, url: commitUrl }] : []),
 				...(featureEditDocumentationPullRequestUrl.trim() ? [{ kind: "DocumentationPullRequest" as const, url: featureEditDocumentationPullRequestUrl.trim() }] : []),
 				...(featureEditAnnouncementUrl.trim() ? [{ kind: "Announcement" as const, url: featureEditAnnouncementUrl.trim() }] : []),
 			];
@@ -329,8 +331,8 @@ export function useFeatureAdmin({
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
-		featureEditGremlinDocumentationCommitUrl,
-		setFeatureEditGremlinDocumentationCommitUrl,
+		featureEditGremlinCommit,
+		setFeatureEditGremlinCommit,
 		featureEditDocumentationPullRequestUrl,
 		setFeatureEditDocumentationPullRequestUrl,
 		featureEditAnnouncementUrl,

@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Modal, ModalActionBar, ModalBody, ModalHeader, Select, Text, UploadIcon } from "@discord/mana";
+import { ActivitySectionHeading } from "../activity/activity-heading";
+import type { ActivityJsonFetcher } from "../activity/request-types";
+import { gremlinCommitSha } from "../tracker/gremlin-commit";
+import type { FeatureVisibility } from "../tracker/model";
+
+const endpoint = "/api/v1/admin/docs-bundles";
+const maxUpload = 16 * 1024 * 1024;
+type Commit = { sha: string; author: string; title: string; date: string };
+type Import = Commit & { id: string };
+type LinkStatus = "current" | "archived" | "missing";
+type History = { tip: string | null; commits: Commit[]; imports: Import[]; links: Record<string, LinkStatus> };
+
+function CommitSummary({ commit }: { commit: Commit }) {
+	return <div className="docs-bundle-commit">
+		<Text variant="text-md/semibold">{commit.title}</Text>
+		<Text variant="text-sm/normal" color="text-subtle">
+			{commit.author} · <time dateTime={commit.date}>{new Date(commit.date).toLocaleDateString()}</time> · <code>{commit.sha.slice(0, 8)}</code>
+		</Text>
+	</div>;
+}
+
+function HistorySection({ title, description, variant, children }: {
+	title: string;
+	description: string;
+	variant: "links" | "imports" | "commits";
+	children: ReactNode;
+}) {
+	return <section className="docs-bundle-list">
+		<ActivitySectionHeading title={title} description={description} />
+		<div className="docs-bundle-scroll" data-variant={variant} role="region" aria-label={title} tabIndex={0}>
+			{children}
+		</div>
+	</section>;
+}
+
+export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson, onAssign, canAssign, onSuccess, onError }: {
+	readOnly: boolean;
+	active: boolean;
+	trackers: FeatureVisibility[];
+	fetchActivityJson: ActivityJsonFetcher;
+	onAssign: (tracker: FeatureVisibility, sha: string) => void;
+	canAssign: boolean;
+	onSuccess: (message: string) => void;
+	onError: (cause: unknown, title?: string) => void;
+}) {
+	const [history, setHistory] = useState<History | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [historyFailed, setHistoryFailed] = useState(false);
+	const [historyAttempt, setHistoryAttempt] = useState(0);
+	const [commit, setCommit] = useState<Commit | null>(null);
+	const [targetId, setTargetId] = useState("");
+	const input = useRef<HTMLInputElement>(null);
+	const fetchJson = useRef(fetchActivityJson);
+	fetchJson.current = fetchActivityJson;
+	const links = trackers.flatMap((tracker) => {
+		const sha = gremlinCommitSha(tracker.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url);
+		return sha ? [{ tracker, sha }] : [];
+	});
+	const query = new URLSearchParams(links.map(({ sha }) => ["sha", sha])).toString();
+	const tracker = trackers.find((candidate) => candidate.id === targetId);
+	const showError = useRef(onError);
+	showError.current = onError;
+	const load = async (signal?: AbortSignal) => {
+		const params = new URLSearchParams(query);
+		const shas = [...new Set(params.getAll("sha"))];
+		const requests = Array.from({ length: Math.max(1, Math.ceil(shas.length / 100)) }, (_, index) =>
+			fetchJson.current<History>(endpoint + "?" + new URLSearchParams(shas.slice(index * 100, (index + 1) * 100).map((sha) => ["sha", sha])), { signal }));
+		const [first, ...rest] = await Promise.all(requests);
+		if (!signal?.aborted) setHistory({ ...first, links: Object.assign({}, first.links, ...rest.map((part) => part.links)) });
+	};
+	useEffect(() => {
+		if (!active) return;
+		const abort = new AbortController();
+		setHistoryFailed(false);
+		void load(abort.signal).catch((cause) => {
+			if (abort.signal.aborted) return;
+			setHistoryFailed(true);
+			showError.current(cause, "Could not load Docs history.");
+		});
+		return () => abort.abort();
+	}, [active, query, historyAttempt]);
+
+	async function upload(file: File) {
+		if (busy || readOnly) return;
+		if (!file.size || file.size > maxUpload) { onError("Choose a bundle up to 16 MiB.", "Could not upload bundle."); return; }
+		setBusy(true);
+		try {
+			const result = await fetchJson.current<{ tip: string }>(endpoint, {
+				method: "POST",
+				headers: { "Content-Type": "application/octet-stream", "X-Tracker-Docs-Upload": "1" },
+				body: file,
+			});
+			onSuccess("Bundle validated at " + result.tip.slice(0, 8) + ".");
+			setHistoryAttempt((attempt) => attempt + 1);
+		} catch (cause) { onError(cause, "Could not upload bundle."); }
+		finally { setBusy(false); }
+	}
+
+	const needsReview = links.filter(({ sha }) => history?.links[sha] === "archived" || history?.links[sha] === "missing");
+	return <section className="admin-content-section" aria-label="Docs bundles">
+		<ActivitySectionHeading title="Docs bundles" description="Update the Docs branch and review linked tracker commits."
+			actions={!readOnly && <>
+				<input ref={input} type="file" accept=".bundle" hidden disabled={busy} onChange={(event) => {
+					const file = event.currentTarget.files?.[0];
+					event.currentTarget.value = "";
+					if (file) void upload(file);
+				}} />
+				<Button text="Upload bundle" icon={UploadIcon} variant="primary" size="md"
+					disabled={busy} loading={busy} onClick={() => input.current?.click()} />
+			</>} />
+		{historyFailed && <Button text="Retry loading history" size="sm" variant="secondary" onClick={() => setHistoryAttempt((attempt) => attempt + 1)} />}
+		{!history && !historyFailed && <Text variant="text-sm/normal" role="status">Loading Docs history…</Text>}
+		{history && <div className="docs-bundle-history">
+			{needsReview.length > 0 && <HistorySection variant="links" title="Tracker links to review" description="Archived diffs still work. Missing commits are not in the published history.">
+				{needsReview.map(({ tracker: item, sha }) => <div key={item.id} className="docs-bundle-row">
+					<Text variant="text-md/semibold">{item.title}</Text>
+					<Text variant="text-sm/normal" color="text-subtle"><code>{sha.slice(0, 8)}</code> · {history.links[sha] === "archived" ? "Archived" : "Missing"}</Text>
+				</div>)}
+			</HistorySection>}
+			<HistorySection variant="imports" title="Bundle history" description="Successfully imported revisions, newest first.">
+				{!history.imports.length && <Text variant="text-sm/normal" color="text-subtle">No bundle uploads recorded yet.</Text>}
+				{history.imports.map((item) => <div key={item.id} className="docs-bundle-row">
+					<CommitSummary commit={item} />
+					{item.sha === history.tip && <Text variant="text-sm/medium">Current</Text>}
+				</div>)}
+			</HistorySection>
+			<HistorySection variant="commits" title="Docs commits" description="Recent commits that changed the previewed pages.">
+				{!history.commits.length && <Text variant="text-sm/normal" color="text-subtle">No published docs commits yet.</Text>}
+				{history.commits.map((item) => <div key={item.sha} className="docs-bundle-row">
+					<CommitSummary commit={item} />
+					{!readOnly && <Button text="Assign to tracker" size="sm" variant="secondary" disabled={!canAssign} onClick={() => {
+						setTargetId(""); setCommit(item);
+					}} />}
+				</div>)}
+			</HistorySection>
+		</div>}
+		<Modal open={commit !== null} onClose={() => setCommit(null)} size="sm">
+			<ModalHeader title="Assign commit to tracker" subtitle={commit?.title} />
+			<ModalBody className="docs-bundle-assignment">
+				<Select<string> label="Tracker" placeholder="Choose a tracker" fullWidth value={targetId} onChange={setTargetId}
+					options={[...trackers].sort((a, b) => a.title.localeCompare(b.title)).map(({ id, title }) => ({ value: id, label: title }))} />
+				<Text variant="text-sm/normal" color="text-subtle">Review and save the new Gremlin commit link in the tracker editor.</Text>
+			</ModalBody>
+			<ModalActionBar actions={[
+				{ text: "Cancel", variant: "secondary", onClick: () => setCommit(null) },
+				{ text: "Open tracker editor", variant: "primary", disabled: !tracker || !commit || !canAssign, onClick: () => {
+					if (tracker && commit && canAssign) { onAssign(tracker, commit.sha); setCommit(null); }
+				} },
+			]} />
+		</Modal>
+	</section>;
+}

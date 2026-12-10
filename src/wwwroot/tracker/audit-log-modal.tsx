@@ -18,7 +18,7 @@ export function AuditLogModal({
 	onError,
 }: AuditLogModalProps) {
 	return (
-		<Modal open={library !== null} onClose={onClose} size="lg">
+		<Modal open={library !== null} onClose={onClose} size="lg" className="audit-log-dialog">
 			<ModalHeader
 				title={
 					<span className="audit-modal-title">

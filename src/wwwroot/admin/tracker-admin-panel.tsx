@@ -1,3 +1,4 @@
+import { ActivitySectionHeading } from "../activity/activity-heading";
 import type { FeatureAdminController } from "./use-feature-admin";
 import { useState, useRef } from "react";
 import {
@@ -21,6 +22,7 @@ import {
 	LockIcon,
 	PencilIcon,
 	RefreshIcon,
+	XIcon,
 } from "@discord/mana";
 import { parseDateOnly, formatDateOnly } from "../tracker/field-values";
 import { TrackerDescriptionEditor } from "./tracker-description-editor";
@@ -65,8 +67,8 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 		setFeatureEditIsActive,
 		featureEditIsPublic,
 		setFeatureEditIsPublic,
-		featureEditGremlinDocumentationCommitUrl,
-		setFeatureEditGremlinDocumentationCommitUrl,
+		featureEditGremlinCommit,
+		setFeatureEditGremlinCommit,
 		featureEditDocumentationPullRequestUrl,
 		setFeatureEditDocumentationPullRequestUrl,
 		featureEditAnnouncementUrl,
@@ -139,10 +141,11 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 					}
 				/>
 				<TextInput
-					label="Gremlin documentation commit URL (optional)"
+					label="Gremlin documentation commit (optional)"
+					description="Paste a SHA to link to the docs fork, or paste a commit URL."
 					maxLength={500}
-					value={featureEditGremlinDocumentationCommitUrl}
-					onChange={setFeatureEditGremlinDocumentationCommitUrl}
+					value={featureEditGremlinCommit}
+					onChange={setFeatureEditGremlinCommit}
 				/>
 				<TextInput
 					label="Documentation pull request URL (optional)"
@@ -335,13 +338,7 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 	return (
 		<section className="admin-tracker-settings" aria-label="Tracker settings">
 			<section className="admin-content-section" aria-label="Tracker access">
-				<header className="admin-content-section-heading">					<span className="tracker-media-summary-copy">
-						<Text variant="heading-lg/semibold" tag="h2">Tracker access</Text>
-						<Text variant="text-sm/normal" color="text-subtle" tag="span" aria-live="polite">
-							{publicationLoading ? "Refreshing trackers…" : `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
-						</Text>
-					</span>
-				</header>
+				<ActivitySectionHeading title="Tracker access" description="Manage trackers and choose which ones are public." />
 				<div className="admin-access-content">
 					<div className="admin-list-tools">
 						<div className="admin-feature-search">
@@ -372,13 +369,23 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 							onClick={() => void loadFeatureVisibility()}
 						/>
 						<Button
-							text="Add tracker"
-							icon={PlusIcon}
+							text={featureEditIsNew ? "Cancel" : "Add tracker"}
+							aria-label={featureEditIsNew ? "Cancel new tracker" : "Add tracker"}
+							aria-expanded={featureEditIsNew}
+							aria-controls={featureEditIsNew ? "tracker-edit-form" : undefined}
+							icon={featureEditIsNew ? XIcon : PlusIcon}
 							size="md"
 							variant={editing ? "secondary" : "primary"}
-							disabled={readOnly || featureEditBusy || editing}
-							onClick={beginFeatureCreate}
+							disabled={readOnly || featureEditBusy || (editing && !featureEditIsNew)}
+							onClick={featureEditIsNew ? cancelFeatureEdit : beginFeatureCreate}
 						/>
+					</div>
+					<div className="test-bot-list-tools">
+						<div className="test-bot-counts" role="status">
+							<Text variant="text-sm/semibold" tag="span">
+								{publicationLoading ? "Refreshing trackers…" : `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
+							</Text>
+						</div>
 					</div>
 					<div className="publication-list" role="region" aria-label="Tracker list" aria-busy={publicationLoading} tabIndex={0}>
 						{featureEditIsNew && (
@@ -448,20 +455,15 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 											variant="grayDark"
 										/>
 										<IconButton
-											aria-label={`Edit ${feature.title}`}
+											aria-label={isEditing ? `Cancel editing ${feature.title}` : `Edit ${feature.title}`}
 											aria-expanded={isEditing}
 											aria-controls={isEditing ? "tracker-edit-form" : undefined}
-											title={`Edit ${feature.title}`}
+											title={isEditing ? `Cancel editing ${feature.title}` : `Edit ${feature.title}`}
 											size="sm"
 											variant="secondary"
-											icon={PencilIcon}
-											disabled={
-												readOnly || featureEditBusy ||
-												editing
-											}
-											onClick={() =>
-												beginFeatureEdit(feature)
-											}
+											icon={isEditing ? XIcon : PencilIcon}
+											disabled={readOnly || featureEditBusy || (editing && !isEditing)}
+											onClick={() => isEditing ? cancelFeatureEdit() : beginFeatureEdit(feature)}
 										/>
 										<IconButton
 											aria-label={`Delete ${feature.title}`}

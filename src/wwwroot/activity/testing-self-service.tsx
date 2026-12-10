@@ -34,7 +34,7 @@ type TestingServer = Guild & { appSlotLimit?: number; freeAppSlots?: number | nu
 type BotReference = { guildId: string; botId: string; botName?: string | null; botAvatarHash?: string | null };
 type EditableInstallation = { guildId: string; purpose?: string | null; revision?: number | null };
 type ManagedBot = BotReference & EditableInstallation & { presentIn?: Guild[]; removalGuildIds?: string[]; editableInstallations?: EditableInstallation[] };
-type BotRequest = BotReference & { id: string; kind?: "registration" | "removal"; purpose?: string | null; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
+type BotRequest = BotReference & { id: string; kind?: "registration" | "removal"; purpose?: string | null; reviewReason?: string | null; decision: "approved" | "declined" | null; createdAt: string; reviewedAt?: string | null };
 type StaffRequest = BotRequest & { serverName: string; requesterId: string; requesterName?: string | null; requesterAvatarHash?: string | null };
 export type TestingSelfServiceSnapshot = { guilds: TestingServer[]; claims: BotReference[]; registered?: ManagedBot[]; requests: BotRequest[] };
 
@@ -222,8 +222,8 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 	if (!snapshot?.guilds.length)
 		return (
 			<TabBar.Panel id="test-bots" aria-label="Testing">
-				<div className="activity-page">
-					<ActivityPageHeading title="Testing" description="Register bots and manage where you test them." />
+				<div className="activity-page testing-page">
+					<ActivityPageHeading title="Manage Apps" description="Manage your test bots and app channels, and view your request history." />
 					<Card padding={16}>
 						<div className="form-stack">
 							<Text variant="text-sm/normal">
@@ -239,8 +239,8 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 
 	return (
 		<TabBar.Panel id="test-bots" aria-label="Testing">
-			<div className="activity-page">
-				<ActivityPageHeading title="Testing" description="Register bots and manage where you test them." />
+			<div className="activity-page testing-page">
+				<ActivityPageHeading title="Manage Apps" description="Manage your test bots and app channels, and view your request history." />
 				{snapshot.claims.length > 0 && <Card padding={16}>
 					<div className="form-stack">
 						<ActivitySectionHeading title="Ready to claim" />
@@ -253,7 +253,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				</Card>}
 				<Card padding={16}>
 					<div className="form-stack">
-						<ActivitySectionHeading title="Your registered bots" actions={
+						<ActivitySectionHeading title="Your registered bots" description="Manage the test bots you maintain and request new registrations." actions={
 							<Button text="Request registration" variant="primary" size="md" disabled={busy}
 								onClick={() => { setRegistrationError(""); setRegistrationOpen(true); }} />
 						} />
@@ -321,7 +321,7 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 				<TestingAppChannels servers={snapshot.guilds} fetchActivityJson={fetchActivityJson} onError={onError} onSuccess={onSuccess} />
 				{snapshot.requests.length > 0 && <Card padding={16}>
 					<div className="form-stack">
-						<ActivitySectionHeading title="Your requests" />
+						<ActivitySectionHeading title="Your requests" description="Check the status of your bot registration and removal requests." />
 						{snapshot.requests.length >= 100 && <Text variant="text-sm/normal" color="text-secondary">Showing the latest 100 requests.</Text>}
 						<div ref={requestList} className="test-bot-list testing-request-list" role="region" aria-label="Your request history" tabIndex={0}>
 							{snapshot.requests.map((request) => <article className="activity-list-item testing-request" key={request.id}>
@@ -334,6 +334,10 @@ export function TestingSelfServicePanel({ snapshot, loadFailed, refresh, fetchAc
 								{request.purpose && <dl className="testing-request-reason">
 									<dt>{request.kind === "removal" ? "Removal reason" : "Testing purpose"}</dt>
 									<dd>{request.purpose}</dd>
+								</dl>}
+								{request.decision && request.reviewReason && <dl className="testing-request-reason">
+									<dt>Reviewer feedback</dt>
+									<dd>{request.reviewReason}</dd>
 								</dl>}
 							</article>)}
 						</div>
@@ -461,12 +465,21 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 }) {
 	const [requests, setRequests] = useState<StaffRequest[] | null>(null);
 	const requestRefresh = useRef(0);
-	const [review, setReview] = useState<{ request: StaffRequest; decision: "approved" | "declined" } | null>(null);
-	const [busy, setBusy] = useState(false);
+	const [review, setReview] = useState<StaffRequest | null>(null);
+	const [reviewReason, setReviewReason] = useState("");
+	const [confirmRemoval, setConfirmRemoval] = useState(false);
+	const [decisionInFlight, setDecisionInFlight] = useState<"approved" | "declined" | null>(null);
+	const busy = decisionInFlight !== null;
 	const [reviewError, setReviewError] = useState("");
 	const [reviewNotice, setReviewNotice] = useState("");
-	const approvingRemoval = review?.decision === "approved" && review.request.kind === "removal";
-	const approvingRegistration = review?.decision === "approved" && !approvingRemoval;
+	const reviewingRemoval = review?.kind === "removal";
+
+	function openReview(request: StaffRequest) {
+		setReviewError("");
+		setReviewReason("");
+		setConfirmRemoval(false);
+		setReview(request);
+	}
 
 	async function load(signal?: AbortSignal) {
 		const refresh = ++requestRefresh.current;
@@ -478,29 +491,30 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 		if (!review && !busy) await load(signal);
 	});
 
-	async function decide() {
-		if (!review || busy) return;
-		setBusy(true);
+	async function decide(decision: "approved" | "declined") {
+		if (!review || busy || readOnly) return;
+		setDecisionInFlight(decision);
 		setReviewError("");
 		setReviewNotice("");
 		try {
-			const result = await fetchActivityJson<{ channelCleanupIncomplete?: boolean }>(adminRequests + "/" + encodeURIComponent(review.request.id), postJson({ decision: review.decision }));
+			const result = await fetchActivityJson<{ channelCleanupIncomplete?: boolean }>(adminRequests + "/" + encodeURIComponent(review.id), postJson({ decision, reason: reviewReason.trim() || null }));
 			if (result.channelCleanupIncomplete) setReviewNotice("Bot kicked, but channel cleanup was incomplete. Check the selected server in Discord.");
 			++requestRefresh.current;
-			setRequests((existing) => existing?.filter((item) => item.id !== review.request.id) ?? []);
+			setRequests((existing) => existing?.filter((item) => item.id !== review.id) ?? []);
 			setReview(null);
 			onReviewed?.();
 			void load().catch(() => {});
 		} catch (cause) {
 			setReviewError(describeActivityError(cause));
 		} finally {
-			setBusy(false);
+			setDecisionInFlight(null);
 		}
 	}
 
 	return (
 		<section className="admin-content-section" aria-label="Bot Requests">
-			<ActivitySectionHeading title={requests ? `Bot Requests (${requests.length})` : "Bot Requests"} />
+			<ActivitySectionHeading title={requests ? `Bot Requests (${requests.length})` : "Bot Requests"}
+			description="Review requests to register or remove test bots." />
 			<div className="admin-access-content test-bot-registry">
 				{reviewNotice && <Text variant="text-sm/medium" tag="p" role="status">{reviewNotice}</Text>}
 				{requests === null ? <Text variant="text-sm/normal">Loading requests…</Text> : !requests.length
@@ -520,30 +534,41 @@ export function TestBotRequestQueue({ readOnly, active = true, onReviewed, fetch
 									{request.kind !== "removal" && <Button text="Add to server" icon={LinkExternalSmallIcon} iconPosition="end" size="sm" variant="primary" disabled={readOnly || !isDiscordSnowflake(request.botId) || !isDiscordSnowflake(request.guildId)}
 										onClick={() => void openActivityLink(botAuthorizationUrl(request))
 											.catch((cause) => onError(cause, "Couldn’t open Discord bot authorization"))} />}
-									<Button text={request.kind === "removal" ? "Review removal" : "Review approval"} size="sm" variant="secondary" disabled={readOnly} onClick={() => { setReviewError(""); setReview({ request, decision: "approved" }); }} />
-									<Button text="Decline" size="sm" variant="critical-primary" disabled={readOnly} onClick={() => { setReviewError(""); setReview({ request, decision: "declined" }); }} />
+									<Button text="Review" size="sm" variant="secondary" disabled={readOnly} onClick={() => openReview(request)} />
 								</div>
 							</div>
 						</Card>
 					))}
 			</div>
 			<Modal open={review !== null} onClose={() => { if (!busy) setReview(null); }} dismissable={!busy}
-				role={approvingRegistration ? "dialog" : "alertdialog"} size="sm">
-				<ModalHeader title={approvingRemoval ? "Approve bot removal?" : approvingRegistration ? "Approve bot registration?" : "Decline bot request?"} subtitle={review?.request.serverName} />
+				role={confirmRemoval ? "alertdialog" : "dialog"} size="sm">
+				<ModalHeader title={confirmRemoval ? "Approve bot removal?" : reviewingRemoval ? "Review bot removal" : "Review bot registration"} subtitle={review?.serverName} />
 				<ModalBody>
 					{review && <div className="form-stack">
-						<BotIdentity bot={review.request} onError={onError} />
-						<RequesterProfile request={review.request} onError={onError} />
-						<Text variant="text-sm/normal">{approvingRemoval
-							? `Remove this app from ${review.request.serverName}. This kicks the bot and deletes channels Discord links to its app. The registry only retires the app once it’s verified absent from all managed servers.`
-							: approvingRegistration ? "Register this bot in the requested server with the requester as maintainer. The bot must already be there. Any existing registration in another server stays unchanged."
-								: "Close this request without changing the registry."}</Text>
+						<BotIdentity bot={review} onError={onError} />
+						<RequesterProfile request={review} onError={onError} />
+						{(confirmRemoval || !reviewingRemoval) && <Text variant="text-sm/normal">{confirmRemoval
+							? `This kicks the bot from ${review.serverName} and deletes its linked app channels. The app is only retired once it’s verified absent from all managed servers.`
+							: "Approving registers the bot with the requester as maintainer. The bot must already be in this server. Registrations in other servers stay unchanged."}</Text>}
+						{!confirmRemoval && <>
+							<TextInput label="Reason (optional)" value={reviewReason} maxLength={500} onChange={setReviewReason} disabled={busy || readOnly} />
+							<Text variant="text-sm/normal" color="text-subtle">The requester will see this in their request history.</Text>
+						</>}
 						{reviewError && <Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{reviewError}</Text>}
 					</div>}
 				</ModalBody>
 				<ModalActionBar actions={[
-					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setReview(null) },
-					{ text: approvingRemoval ? "Approve and remove" : approvingRegistration ? "Approve registration" : "Decline request", variant: approvingRegistration ? "primary" : "critical-primary", disabled: busy || readOnly, loading: busy, onClick: () => void decide() },
+					{ text: confirmRemoval ? "Back" : "Cancel", variant: "secondary", disabled: busy, onClick: () => {
+						if (confirmRemoval) { setConfirmRemoval(false); setReviewError(""); }
+						else setReview(null);
+					} },
+					...(!confirmRemoval ? [{ text: "Decline", variant: "critical-primary" as const, disabled: busy || readOnly,
+						loading: decisionInFlight === "declined", onClick: () => void decide("declined") }] : []),
+					{ text: confirmRemoval ? "Approve and remove" : "Approve", variant: confirmRemoval ? "critical-primary" : "primary",
+						disabled: busy || readOnly, loading: decisionInFlight === "approved", onClick: () => {
+							if (reviewingRemoval && !confirmRemoval) { setReviewError(""); setConfirmRemoval(true); }
+							else void decide("approved");
+						} },
 				]} />
 			</Modal>
 		</section>
