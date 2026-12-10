@@ -78,7 +78,7 @@ internal static class ActivityTestBotSelfService
 			var requests = await db.Set<BotRegistrationRequest>().AsNoTracking()
 				.Where(row => row.RequesterId == user && eligible.Contains(row.GuildId))
 				.OrderByDescending(row => row.CreatedAt).Take(100)
-				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
+				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.ReviewReason, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
 			var registered = await ListRegisteredAsync(db, user, eligible, token);
 			var registeredIds = registered.Select(row => row.BotId).Distinct().ToArray();
 			var registryEntries = await bots.AsNoTracking().Where(row => registeredIds.Contains(row.BotId) && eligible.Contains(row.GuildId))
@@ -100,6 +100,7 @@ internal static class ActivityTestBotSelfService
 					row.Kind,
 					row.Purpose,
 					row.Decision,
+					row.ReviewReason,
 					row.CreatedAt,
 					row.ReviewedAt,
 					botAvatarHash = designPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
@@ -344,6 +345,11 @@ internal static class ActivityTestBotSelfService
 				return Results.StatusCode(403);
 			if (input.Decision is not ("approved" or "declined"))
 				return Error(400, "Approve or decline the request.");
+			var reviewReason = input.Reason?.Trim();
+			if (reviewReason is { Length: > 500 } || reviewReason?.Any(char.IsControl) == true)
+				return Error(400, "Keep the review reason to 500 characters, without control characters.");
+			if (string.IsNullOrEmpty(reviewReason))
+				reviewReason = null;
 
 			var requests = db.Set<BotRegistrationRequest>();
 			var pending = await requests.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && ids.Contains(row.GuildId), token);
@@ -351,7 +357,7 @@ internal static class ActivityTestBotSelfService
 				return Error(409, "That request is no longer pending.");
 
 			if (input.Decision == "approved" && pending.Kind == BotRegistrationRequest.RemovalKind)
-				return await ApproveRemovalAsync(discord, configured, db, pending.Id, actor, designPreview, localPreview, integrations, logger, token);
+				return await ApproveRemovalAsync(discord, configured, db, pending.Id, actor, reviewReason, designPreview, localPreview, integrations, logger, token);
 
 			if (input.Decision == "approved" && !localPreview)
 			{
@@ -373,6 +379,7 @@ internal static class ActivityTestBotSelfService
 				return Error(409, "That request has already been reviewed.");
 
 			request.Decision = input.Decision;
+			request.ReviewReason = reviewReason;
 			request.ReviewerId = actor;
 			request.ReviewedAt = DateTimeOffset.UtcNow;
 			try
@@ -499,7 +506,7 @@ internal static class ActivityTestBotSelfService
 			""").AsNoTracking().ToArrayAsync(token);
 
 	private static async Task<IResult> ApproveRemovalAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
-		TrackerDbContext db, Guid id, string actor, bool designPreview, bool localPreview, GuildAppIntegrations integrations,
+		TrackerDbContext db, Guid id, string actor, string? reviewReason, bool designPreview, bool localPreview, GuildAppIntegrations integrations,
 		ILogger<BotRegistryService> logger, CancellationToken token)
 	{
 		var channelCleanupIncomplete = false;
@@ -586,6 +593,7 @@ internal static class ActivityTestBotSelfService
 			}
 
 			request.Decision = "approved";
+			request.ReviewReason = reviewReason;
 			request.ReviewerId = actor;
 			request.ReviewedAt = DateTimeOffset.UtcNow;
 			await db.SaveChangesAsync(CancellationToken.None);
@@ -697,5 +705,5 @@ internal static class ActivityTestBotSelfService
 
 	private sealed record TestingServer(string Id, string Name, int AppSlotLimit, int? FreeAppSlots, bool AllowAppChannelCreation);
 	private sealed record BotSubmission(string? Action, string? GuildId, string? BotId, string? Purpose, uint? ExpectedRevision, string[]? GuildIds = null);
-	private sealed record BotReview(string? Decision);
+	private sealed record BotReview(string? Decision, string? Reason);
 }

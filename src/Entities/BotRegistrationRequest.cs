@@ -18,6 +18,7 @@ public sealed class BotRegistrationRequest
 	public string Kind { get; set; } = RegistrationKind;
 	public DateTimeOffset CreatedAt { get; set; }
 	public string? Decision { get; set; }
+	public string? ReviewReason { get; set; }
 	public DateTimeOffset? ReviewedAt { get; set; }
 	public string? ReviewerId { get; set; }
 
@@ -32,6 +33,7 @@ public sealed class BotRegistrationRequest
 		requests.Property(row => row.Purpose).HasMaxLength(500);
 		requests.Property(row => row.Kind).HasMaxLength(12).HasDefaultValue(RegistrationKind);
 		requests.Property(row => row.Decision).HasMaxLength(12);
+		requests.Property(row => row.ReviewReason).HasMaxLength(500);
 		requests.Property(row => row.ReviewerId).HasMaxLength(20);
 		requests.HasIndex(row => new { row.GuildId, row.BotId, row.RequesterId }).IsUnique().HasFilter("\"Decision\" IS NULL");
 		requests.HasIndex(row => new { row.Decision, row.CreatedAt });
