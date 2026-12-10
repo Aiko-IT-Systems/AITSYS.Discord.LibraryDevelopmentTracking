@@ -18,6 +18,33 @@ using Npgsql;
 
 using StackExchange.Redis;
 
+if (args is ["--activity-access"])
+{
+	var config = new DiscordConfig { DiscordGuild = 10, DiscordGuilds = [0, 10, 20] };
+	var checkedServers = new List<ulong>();
+	var memberships = new HashSet<ulong> { 30 };
+	Task<bool> VerifyMembership(ulong guild, CancellationToken _)
+	{
+		checkedServers.Add(guild);
+		return Task.FromResult(memberships.Contains(guild));
+	}
+
+	Expect(!await ActivityAuthService.HasManagedServerMembershipAsync(config, VerifyMembership, default)
+		&& checkedServers.Count is 2 && checkedServers.ToHashSet().SetEquals([10UL, 20UL]),
+		"staff in an unrelated server do not get write access");
+	memberships.Add(20);
+	Expect(await ActivityAuthService.HasManagedServerMembershipAsync(config, VerifyMembership, default),
+		"staff in a secondary managed server get write access without a launch context");
+	memberships.Remove(20);
+	Expect(!await ActivityAuthService.HasManagedServerMembershipAsync(config, VerifyMembership, default),
+		"leaving a managed server revokes write access on the next check");
+	memberships.Add(10);
+	Expect(await ActivityAuthService.HasManagedServerMembershipAsync(config, VerifyMembership, default),
+		"staff in the primary managed server get write access");
+	Console.WriteLine("Passed: Activity staff membership uses managed servers and rechecks on each write.");
+	return;
+}
+
 ShowcaseSmoke.Verify();
 if (args is ["--showcases"])
 	return;

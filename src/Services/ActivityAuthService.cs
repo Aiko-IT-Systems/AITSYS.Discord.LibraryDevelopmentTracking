@@ -8,6 +8,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 using DisCatSharp;
 using DisCatSharp.Entities;
@@ -329,12 +330,12 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	internal async Task<bool> CanEditTrackerLibraryAsync(ActivitySession session, Guid libraryId, CancellationToken cancellationToken = default)
 	{
-		if (this.IsDesignModeAdmin)
+		if (this.HasFullAdminOverride(session))
 			return true;
 
-		var user = await this._discordClient.GetUserAsync(session.UserId, cancellationToken: cancellationToken);
-		if (user.IsStaff || session.UserId is 856780995629154305)
-			return true;
+		if (session.Type is "Employee")
+			return await this.CanManageTrackersAsync(session, cancellationToken);
+
 		var access = await this.ResolveMemberRolesAsync(session.UserId, session.GuildIds, cancellationToken);
 		return access.Type is "Library Developer" && access.Libraries?.Contains(libraryId.ToString("D")) == true;
 	}
@@ -358,8 +359,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	internal async Task<bool> CanViewUnpublishedTrackersAsync(ActivitySession session, CancellationToken token)
 	{
-		if (this.IsDesignModeAdmin || session.UserId is 856780995629154305
-			|| (session.Type is "Employee" && await this.CanManageTrackersAsync(session)))
+		if (this.HasFullAdminOverride(session) || await this.IsVerifiedStaffAsync(session, token))
 			return true;
 
 		await using var scope = trackerScopeFactory.CreateAsyncScope();
@@ -387,16 +387,67 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		}
 	}
 
-	public async Task<bool> CanManageTrackersAsync(ActivitySession session)
+	private bool HasFullAdminOverride(ActivitySession session)
+		=> this.IsDesignModeAdmin || session.UserId is 856780995629154305;
+
+	private async Task<bool> IsVerifiedStaffAsync(ActivitySession session, CancellationToken token)
 	{
-		if (this.IsDesignModeAdmin)
-			return true;
+		if (session.Type is not "Employee")
+			return false;
+		try
+		{
+			return (await this._discordClient.GetUserAsync(session.UserId, cancellationToken: token)).IsStaff;
+		}
+		catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
+		{
+			this._logger.LogWarning(ex, "Unable to verify Discord staff status for Activity user {UserId}.", session.UserId);
+			return false;
+		}
+	}
 
-		if (session.UserId is 856780995629154305)
-			return true;
+	internal async Task<bool> CanReadTrackerAdminAsync(ActivitySession session, CancellationToken token)
+		=> this.HasFullAdminOverride(session) || await this.IsVerifiedStaffAsync(session, token)
+			|| await this.HasAdminViewerRoleAsync(session, token);
 
-		var user = await this._discordClient.GetUserAsync(session.UserId);
-		return user.IsStaff;
+	public async Task<bool> CanManageTrackersAsync(ActivitySession session, CancellationToken token)
+		=> this.HasFullAdminOverride(session) || (await this.IsVerifiedStaffAsync(session, token)
+			&& await this.HasManagedServerMembershipAsync(session.UserId, token));
+
+	internal async Task<SessionResponse> WithTrackerAdminAccessAsync(ActivitySession session, SessionResponse response, CancellationToken token)
+	{
+		if (this.HasFullAdminOverride(session))
+			return response with { CanViewAdmin = true, CanManageTrackers = true };
+		if (await this.IsVerifiedStaffAsync(session, token))
+			return response with { CanViewAdmin = true, CanManageTrackers = await this.HasManagedServerMembershipAsync(session.UserId, token) };
+		return response with { CanViewAdmin = await this.HasAdminViewerRoleAsync(session, token), CanManageTrackers = false };
+	}
+
+	private Task<bool> HasManagedServerMembershipAsync(ulong userId, CancellationToken token)
+		=> HasManagedServerMembershipAsync(this._config.DiscordConfig, async (guildId, cancellationToken) =>
+		{
+			if (!this._discordClient.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
+				return false;
+			try
+			{
+				return await guild.TryGetMemberAsync(userId, fetch: true, cancellationToken: cancellationToken) is { IsBot: false };
+			}
+			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
+			{
+				this._logger.LogWarning(ex, "Unable to verify Activity membership for user {UserId} in server {GuildId}.", userId, guildId);
+				return false;
+			}
+		}, token);
+
+	internal static async Task<bool> HasManagedServerMembershipAsync(DiscordConfig config,
+		Func<ulong, CancellationToken, Task<bool>> verifyMembership, CancellationToken token)
+	{
+		foreach (var guildId in BotRegistryRoutes.GetRegistryGuilds(config))
+		{
+			token.ThrowIfCancellationRequested();
+			if (await verifyMembership(guildId, token))
+				return true;
+		}
+		return false;
 	}
 
 	private DiscordOAuth2Client GetOrCreateOAuthClient(ulong applicationId)

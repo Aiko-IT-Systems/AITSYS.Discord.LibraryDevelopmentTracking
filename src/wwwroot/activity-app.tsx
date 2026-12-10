@@ -71,11 +71,7 @@ export function App() {
 	const [view, setView] = useState<"trackers" | "test-bots" | "admin" | "docs" | "docs-changes">("trackers");
 	const mainContentRef = useRef<HTMLElement>(null);
 	const activityShellRef = useRef<HTMLDivElement>(null);
-	const canManageTrackers =
-		!!session &&
-		(session.localDev ||
-			session.user.type === "Admin" ||
-			session.user.type === "Employee");
+	const canManageTrackers = session?.localDev === true || session?.canManageTrackers === true;
 	const sessionUserId = session?.user.id;
 	const [testingSnapshot, setTestingSnapshot] = useState<TestingSelfServiceSnapshot | null>(null);
 	const [testingLoadFailed, setTestingLoadFailed] = useState(false);
@@ -250,7 +246,7 @@ export function App() {
 	const viewer = session?.user;
 	const seesOwnLibrary = (library: Library) => isOwnLibrary(library, viewer?.libraries);
 	const observesLibraryPresence = !!viewer && !adminView && !trackerDisabled
-		&& ["Admin", "Employee", "Library Developer"].includes(viewer.type)
+		&& (canManageTrackers || viewer.type === "Library Developer")
 		&& !!currentTracker?.libraries.some((library) => library.isLibraryActive !== false && seesOwnLibrary(library));
 	const editPresence = useLibraryEditPresence(currentTracker?.id ?? null, observesLibraryPresence, fetchActivityJson);
 	const libraryEditor = useLibraryEditor({
@@ -271,9 +267,7 @@ export function App() {
 	const canEditLibrary = (library: Library) =>
 		library.isLibraryActive !== false &&
 		!!viewer &&
-		["Admin", "Library Developer", "Employee"].includes(viewer.type) &&
-		(viewer.type !== "Library Developer" ||
-			seesOwnLibrary(library));
+		(canManageTrackers || (viewer.type === "Library Developer" && seesOwnLibrary(library)));
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
 			{!session ? (
