@@ -3355,13 +3355,11 @@ tr.docs-preview-changed > :first-child { box-shadow: inset 3px 0 var(--docs-chan
 .docs-preview-code [data-docs-line] {
 	display: inline-block; vertical-align: top; min-width: 100%; box-sizing: border-box; padding-inline: 7px;
 }
-.docs-preview-current-change { outline: 2px solid var(--docs-change-marker); outline-offset: -2px; }
-tr.docs-preview-current-change { outline-offset: -2px; }
-.docs-preview-page article :is(p, h1, h2, h3, h4, h5, h6):is(.docs-preview-changed, .docs-preview-current-change) {
+.docs-preview-page article :is(p, h1, h2, h3, h4, h5, h6).docs-preview-changed {
 	margin-inline: calc(-1 * var(--docs-highlight-inset));
 	padding-inline: var(--docs-highlight-inset);
 }
-.docs-preview-page article :is(ul, ol) > li > p:is(.docs-preview-changed, .docs-preview-current-change) {
+.docs-preview-page article :is(ul, ol) > li > p.docs-preview-changed {
 	/* Reach the same edge as prose without moving list text or markers. */
 	--docs-item-highlight-inset: calc(var(--docs-list-indent) + var(--docs-highlight-inset));
 	margin-inline-start: calc(-1 * var(--docs-item-highlight-inset));

@@ -329,9 +329,6 @@ export function DocsPreview({
 			else target.scrollIntoView({ block: "center", inline: "nearest" });
 			lastFocusTarget.current = focusTarget;
 		}
-		if (!target || "anchor" in focusTarget) return;
-		target.classList.add("docs-preview-current-change");
-		return () => target.classList.remove("docs-preview-current-change");
 	}, [view, page, focusTarget]);
 
 	function openPage(slug: string, id?: string) {
