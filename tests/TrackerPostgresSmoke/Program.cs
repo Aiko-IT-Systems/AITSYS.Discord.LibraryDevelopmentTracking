@@ -157,6 +157,7 @@ try
 	await BotJoinDiscoverySmoke.VerifyAsync(setup, options, cancellationToken);
 	await TestBotRetirementSmoke.VerifyAsync(setup, cancellationToken);
 	await VerifyTestBotSelfServiceQueriesAsync(setup, cancellationToken);
+	await VerifyRequestUpdateReadsAsync(setup, options, cancellationToken);
 	await VerifyGuildRoleSettingsAsync(setup, options, cancellationToken);
 	await TestingAppChannelSmoke.VerifySyncStorageAsync(setup, cancellationToken);
 	await TestingAppChannelSmoke.VerifyCrossServerMaintainersAsync(setup, cancellationToken);
@@ -410,4 +411,36 @@ static void Expect(bool condition, string message)
 {
 	if (!condition)
 		throw new InvalidOperationException($"Failed: {message}.");
+}
+
+
+static async Task VerifyRequestUpdateReadsAsync(TrackerDbContext db, DbContextOptions<TrackerDbContext> options, CancellationToken token)
+{
+	const string requester = "995110", otherRequester = "995111", guild = "995120", otherGuild = "995121";
+	var now = DateTimeOffset.UtcNow;
+	var read = new BotRegistrationRequest { GuildId = guild, BotId = "995130", RequesterId = requester, CreatedAt = now, Decision = "approved", ReviewedAt = now };
+	var another = new BotRegistrationRequest { GuildId = guild, BotId = "995131", RequesterId = requester, CreatedAt = now, Decision = "declined", ReviewedAt = now };
+	var pending = new BotRegistrationRequest { GuildId = guild, BotId = "995132", RequesterId = requester, CreatedAt = now };
+	var otherUser = new BotRegistrationRequest { GuildId = guild, BotId = "995133", RequesterId = otherRequester, CreatedAt = now, Decision = "approved", ReviewedAt = now };
+	var unrelatedGuild = new BotRegistrationRequest { GuildId = otherGuild, BotId = "995134", RequesterId = requester, CreatedAt = now, Decision = "approved", ReviewedAt = now };
+	db.AddRange(read, another, pending, otherUser, unrelatedGuild);
+	await db.SaveChangesAsync(token);
+
+	Expect(await ActivityTestBotSelfService.MarkRequestUpdatesReadAsync(db, requester, [guild],
+		[read.Id, pending.Id, otherUser.Id, unrelatedGuild.Id], token) is 1,
+		"only decided requests owned by the viewer in a configured server can be marked read");
+	await using var reconnected = new TrackerDbContext(options);
+	var rows = await reconnected.Set<BotRegistrationRequest>().AsNoTracking()
+		.Where(row => row.RequesterId == requester || row.RequesterId == otherRequester)
+		.ToDictionaryAsync(row => row.Id, token);
+	Expect(rows.Count is 5 && rows[read.Id].UpdateReadAt is not null &&
+		rows[read.Id].Decision == "approved" && rows[another.Id].UpdateReadAt is null &&
+		rows[pending.Id].UpdateReadAt is null && rows[otherUser.Id].UpdateReadAt is null &&
+		rows[unrelatedGuild.Id].UpdateReadAt is null,
+		"reads survive reconnecting without deleting history or clearing another user's or later updates");
+	Expect(await ActivityTestBotSelfService.MarkRequestUpdatesReadAsync(reconnected, requester, [guild], [read.Id], token) is 0,
+		"marking an already read update is idempotent");
+	Expect(await ActivityTestBotSelfService.MarkRequestUpdatesReadAsync(reconnected, requester, [guild], [read.Id, another.Id], token) is 1,
+		"mark all read clears the remaining seen decision");
+	Console.WriteLine("Passed: bot request updates stay read after reconnecting, with ownership, pending and history preserved.");
 }

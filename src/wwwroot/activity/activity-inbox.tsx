@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { TestingSelfServiceSnapshot } from "./testing-self-service";
 import {
 	AnalyticsIcon,
@@ -117,6 +117,8 @@ export function ActivityInbox({
 	onOpenTracker,
 	viewerId,
 	botSnapshot,
+	onReadUpdates,
+	onReadError,
 	staffPending,
 	onOpenTesting,
 	onOpenStaffRequests,
@@ -128,6 +130,8 @@ export function ActivityInbox({
 	localPreview: boolean;
 	viewerId?: string;
 	botSnapshot: TestingSelfServiceSnapshot | null;
+	onReadUpdates: (ids: string[]) => Promise<void>;
+	onReadError: (cause: unknown, title?: string) => void;
 	staffPending: number;
 	onOpenTesting: () => void;
 	onOpenStaffRequests: () => void;
@@ -144,43 +148,55 @@ export function ActivityInbox({
 		key: null,
 		ids: [],
 	});
-	useEffect(() => {
+	const importLegacyReads = useEffectEvent(async (key: string, value: string, ids: string[]) => {
 		try {
-			const stored: unknown =
-				readKey && JSON.parse(localStorage.getItem(readKey) ?? "[]");
-			setSeen({
-				key: readKey,
-				ids: Array.isArray(stored)
-					? stored
-							.filter((id) => typeof id === "string")
-							.slice(0, 100)
-					: [],
-			});
+			await onReadUpdates(ids);
+			if (localStorage.getItem(key) === value) localStorage.removeItem(key);
 		} catch {
-			setSeen({ key: readKey, ids: [] });
+			// Keep the old record and retry on the next launch.
 		}
+	});
+	useEffect(() => {
+		let ids: string[] = [];
+		try {
+			const value = readKey && localStorage.getItem(readKey);
+			const stored: unknown = value ? JSON.parse(value) : [];
+			if (Array.isArray(stored))
+				ids = stored.filter((id): id is string =>
+					typeof id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
+					id !== "00000000-0000-0000-0000-000000000000").slice(0, 100);
+			if (readKey && value && ids.length)
+				void importLegacyReads(readKey, value, ids);
+		} catch {
+			/* Storage is optional. */
+		}
+		setSeen({ key: readKey, ids });
 	}, [readKey]);
 	const readIds = seen.key === readKey ? seen.ids : [];
 	const updates = (botSnapshot?.requests ?? [])
-		.filter((item) => item.decision !== null)
+		.filter((item) => item.decision !== null && !item.updateReadAt && !readIds.includes(item.id))
 		.sort((left, right) =>
 			(right.reviewedAt ?? right.createdAt).localeCompare(
 				left.reviewedAt ?? left.createdAt,
 			),
 		);
-	const unread = updates.filter((item) => !readIds.includes(item.id)).length;
+	const unread = updates.length;
+	const [savingReads, setSavingReads] = useState(false);
 	const count = items.length + staffPending + unread;
 	const [selectedTab, setSelectedTab] = useState<
 		"inbox-attention" | "inbox-updates"
 	>("inbox-attention");
 
-	function markRead(ids: string[]) {
-		const next = [...new Set([...ids, ...readIds])].slice(0, 100);
-		setSeen({ key: readKey, ids: next });
+	async function markRead(ids: string[], afterRead?: () => void) {
+		if (savingReads) return;
+		setSavingReads(true);
 		try {
-			if (readKey) localStorage.setItem(readKey, JSON.stringify(next));
-		} catch {
-			/* Storage is optional. */
+			await onReadUpdates(ids);
+			afterRead?.();
+		} catch (error) {
+			onReadError(error, "Couldn’t mark updates as read");
+		} finally {
+			setSavingReads(false);
 		}
 	}
 
@@ -253,8 +269,9 @@ export function ActivityInbox({
 							icon={DoubleCheckmarkIcon}
 							size="sm"
 							variant="icon-only"
+							disabled={savingReads}
 							onClick={() =>
-								markRead(updates.map((item) => item.id))
+								void markRead(updates.map((item) => item.id))
 							}
 						/>
 					)}
@@ -333,20 +350,19 @@ export function ActivityInbox({
 												item.reviewedAt ??
 												item.createdAt
 											}
-											unread={!readIds.includes(item.id)}
-											action="Open Testing"
-											onClick={() => {
-												markRead([item.id]);
+											unread
+											action="Open Manage Apps"
+											onClick={() => void markRead([item.id], () => {
 												onOpenChange(false);
 												onOpenTesting();
-											}}
+											})}
 										/>
 									);
 								})}
 							</ul>
 						) : (
 							<InboxEmpty
-								title="No updates yet"
+								title="No unread updates"
 								detail="Decisions on your bot requests will show up here."
 							/>
 						)}

@@ -26,6 +26,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 
 internal static class ActivityTestBotSelfService
 {
+	private const int MaxReadUpdateIds = 100;
 	private const long RosterAssignmentLock = 6983950242685933741L;
 	private const string PreviewClaimBot = "900000000000000101";
 	private const string PreviewRemovalBot = "900000000000000102";
@@ -78,7 +79,7 @@ internal static class ActivityTestBotSelfService
 			var requests = await db.Set<BotRegistrationRequest>().AsNoTracking()
 				.Where(row => row.RequesterId == user && eligible.Contains(row.GuildId))
 				.OrderByDescending(row => row.CreatedAt).Take(100)
-				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.ReviewReason, row.CreatedAt, row.ReviewedAt }).ToArrayAsync(token);
+				.Select(row => new { row.Id, row.GuildId, row.BotId, row.Kind, row.Purpose, row.Decision, row.ReviewReason, row.CreatedAt, row.ReviewedAt, row.UpdateReadAt }).ToArrayAsync(token);
 			var registered = await ListRegisteredAsync(db, user, eligible, token);
 			var registeredIds = registered.Select(row => row.BotId).Distinct().ToArray();
 			var registryEntries = await bots.AsNoTracking().Where(row => registeredIds.Contains(row.BotId) && eligible.Contains(row.GuildId))
@@ -103,6 +104,7 @@ internal static class ActivityTestBotSelfService
 					row.ReviewReason,
 					row.CreatedAt,
 					row.ReviewedAt,
+					row.UpdateReadAt,
 					botAvatarHash = designPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
 					botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId)
 				}),
@@ -139,6 +141,19 @@ internal static class ActivityTestBotSelfService
 					};
 				})
 			});
+		});
+
+		members.MapPut("/request-updates/read", async (HttpContext context, ReadRequestUpdates input,
+			TrackerDbContext db, CancellationToken token) =>
+		{
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
+				return Results.StatusCode(403);
+
+			if (input.Ids is not { Length: > 0 and <= MaxReadUpdateIds } || input.Ids.Contains(Guid.Empty))
+				return Error(400, $"Send between 1 and {MaxReadUpdateIds} valid request IDs.");
+
+			await MarkRequestUpdatesReadAsync(db, DiscordSnowflake.Format(session.UserId), ids, input.Ids, token);
+			return Results.NoContent();
 		});
 
 		members.MapGet("/registration-visibility", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
@@ -704,6 +719,18 @@ internal static class ActivityTestBotSelfService
 		=> DiscordSnowflake.TryParse(userId, out var user) ? discord.UserCache.GetValueOrDefault(user) : null;
 
 	private sealed record TestingServer(string Id, string Name, int AppSlotLimit, int? FreeAppSlots, bool AllowAppChannelCreation);
+	internal static Task<int> MarkRequestUpdatesReadAsync(TrackerDbContext db, string requester, string[] guildIds,
+		Guid[] requestIds, CancellationToken token)
+	{
+		var now = DateTimeOffset.UtcNow;
+		return db.Set<BotRegistrationRequest>()
+			.Where(row => row.RequesterId == requester && guildIds.Contains(row.GuildId)
+				&& row.Decision != null && row.UpdateReadAt == null && requestIds.Contains(row.Id))
+			.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.UpdateReadAt, now), token);
+	}
+
+	private sealed record ReadRequestUpdates(Guid[]? Ids);
+
 	private sealed record BotSubmission(string? Action, string? GuildId, string? BotId, string? Purpose, uint? ExpectedRevision, string[]? GuildIds = null);
 	private sealed record BotReview(string? Decision, string? Reason);
 }

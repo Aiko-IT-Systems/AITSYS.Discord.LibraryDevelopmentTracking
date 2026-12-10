@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210131022_AddGuildHideTrackerTab";
+    public override string LastMigrationId => "20261210211700_PersistBotRequestUpdateReads";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -99,6 +99,9 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ReviewerId")
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)");
+
+                b.Property<DateTimeOffset?>("UpdateReadAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
 

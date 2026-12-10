@@ -127,6 +127,31 @@ export function App() {
 		setTestingSnapshot(null);
 		setTestingLoadFailed(false);
 	}, [sessionUserId]);
+	async function persistInboxReads(ids: string[]) {
+		const viewerId = sessionUserId;
+		if (!viewerId) return;
+		await fetchActivityJson<void>(`${testingSelfServiceEndpoint}/request-updates/read`, {
+			method: "PUT",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ ids }),
+		});
+		if (testingViewer.current !== viewerId) return;
+		// A poll started before the write must not bring these rows back.
+		++testBotRefresh.current;
+		const readIds = new Set(ids);
+		const readAt = new Date().toISOString();
+		setTestingSnapshot((snapshot) =>
+			snapshot && {
+				...snapshot,
+				requests: snapshot.requests.map((request) =>
+					request.decision && readIds.has(request.id)
+						? { ...request, updateReadAt: request.updateReadAt ?? readAt }
+						: request,
+				),
+			},
+		);
+		void refreshTesting().catch(() => { /* The next poll can retry. */ });
+	}
 	const canUseTesting = canManageTrackers || !!testingSnapshot?.guilds.length;
 	const canViewAdmin = canManageTrackers || session?.canViewAdmin === true;
 	const canViewTracker = session?.hideTrackerTab !== true;
@@ -485,6 +510,7 @@ export function App() {
 						viewer={viewer}
 						showError={showError}
 						botSnapshot={testingSnapshot}
+						onReadUpdates={persistInboxReads}
 						staffPending={canManageTrackers ? staffPending : 0}
 						onOpenStaffRequests={() => {
 							if (!canManageTrackers) return;

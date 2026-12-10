@@ -69,6 +69,7 @@ type BotRequest = BotReference & {
 	decision: "approved" | "declined" | null;
 	createdAt: string;
 	reviewedAt?: string | null;
+	updateReadAt?: string | null;
 };
 type StaffRequest = BotRequest & {
 	serverName: string;

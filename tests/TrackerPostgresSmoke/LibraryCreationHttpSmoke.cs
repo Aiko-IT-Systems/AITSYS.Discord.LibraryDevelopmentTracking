@@ -213,6 +213,42 @@ internal static class LibraryCreationHttpSmoke
 
 		Console.WriteLine("Passed: real self-service HTTP can add a second server without changing the existing registration.");
 
+		using var signedOutRead = await MarkUpdatesReadAsync(null, [ownerRequest]);
+		using var otherRead = await MarkUpdatesReadAsync(stranger, [ownerRequest]);
+		using var invalidRead = await MarkUpdatesReadAsync(owner, []);
+		if (signedOutRead.StatusCode is not HttpStatusCode.Forbidden || otherRead.StatusCode is not HttpStatusCode.NoContent
+			|| invalidRead.StatusCode is not HttpStatusCode.BadRequest
+			|| (await ReadOwnerHistoryAsync()).GetProperty("updateReadAt").ValueKind is not JsonValueKind.Null)
+			throw new InvalidOperationException("Request updates are read only by their owner and require a valid session and request IDs.");
+
+		using var ownRead = await MarkUpdatesReadAsync(owner, [ownerRequest]);
+		var readHistory = await ReadOwnerHistoryAsync();
+		if (ownRead.StatusCode is not HttpStatusCode.NoContent || readHistory.GetProperty("decision").GetString() != "approved"
+			|| readHistory.GetProperty("updateReadAt").ValueKind is not JsonValueKind.String)
+			throw new InvalidOperationException("A fresh history response must show the saved read state without removing the reviewed request.");
+		Console.WriteLine("Passed: Inbox HTTP reads persist, are owner-scoped, and preserve request history.");
+
+		async Task<HttpResponseMessage> MarkUpdatesReadAsync(string? viewer, Guid[] ids)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Put, memberPath + "request-updates/read")
+			{
+				Content = JsonContent.Create(new { ids })
+			};
+			if (viewer is not null)
+				request.Headers.Add("X-Smoke-User", viewer);
+			return await client.SendAsync(request, token);
+		}
+
+		async Task<JsonElement> ReadOwnerHistoryAsync()
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Get, memberPath);
+			request.Headers.Add("X-Smoke-User", owner);
+			using var response = await client.SendAsync(request, token);
+			response.EnsureSuccessStatusCode();
+			var snapshot = await response.Content.ReadFromJsonAsync<JsonElement>(token);
+			return snapshot.GetProperty("requests").EnumerateArray().Single(row => row.GetProperty("id").GetGuid() == ownerRequest);
+		}
+
 		using var removeAsViewer = await RemoveIntegrationAsync(secondary, bot, "tracker-viewer.invalid");
 		using var unconfiguredRemoval = await RemoveIntegrationAsync("123456789012345680", bot);
 		using var incorrectIntegration = await RemoveIntegrationAsync(secondary, stranger);

@@ -73,6 +73,7 @@ export function ActivityNavigation({
 	viewer,
 	showError,
 	botSnapshot,
+	onReadUpdates,
 	staffPending,
 	onOpenStaffRequests,
 }: {
@@ -95,6 +96,7 @@ export function ActivityNavigation({
 	pendingWorkByFeature: Record<string, string[]>;
 	viewer?: ViewerIdentity;
 	botSnapshot: TestingSelfServiceSnapshot | null;
+	onReadUpdates: (ids: string[]) => Promise<void>;
 	staffPending: number;
 	onOpenStaffRequests: () => void;
 	showError: (cause: unknown, title?: string) => void;
@@ -219,6 +221,8 @@ export function ActivityNavigation({
 						localPreview={localPendingPreview}
 						viewerId={viewer?.id}
 						botSnapshot={botSnapshot}
+						onReadUpdates={onReadUpdates}
+						onReadError={showError}
 						staffPending={staffPending}
 						onOpenTesting={() => selectActivityView("test-bots")}
 						onOpenStaffRequests={onOpenStaffRequests}

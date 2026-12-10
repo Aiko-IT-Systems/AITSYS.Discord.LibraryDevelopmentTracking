@@ -20,6 +20,7 @@ public sealed class BotRegistrationRequest
 	public string? Decision { get; set; }
 	public string? ReviewReason { get; set; }
 	public DateTimeOffset? ReviewedAt { get; set; }
+	public DateTimeOffset? UpdateReadAt { get; set; }
 	public string? ReviewerId { get; set; }
 
 	internal static void Configure(ModelBuilder modelBuilder)
