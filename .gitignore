@@ -110,6 +110,7 @@ $RECYCLE.BIN/
 config.json
 .env
 .npmrc.private
+/docker-compose.storage.yml
 .local-preview/
 *.lscache
 **/node_modules/**

@@ -7,6 +7,7 @@ services:
       tracker-docs: {}
 
   tracker-docs:
+    container_name: tracker-git-docs
     build:
       context: ./src
       dockerfile: Dockerfile

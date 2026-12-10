@@ -1,0 +1,19 @@
+# Copy to docker-compose.storage.yml only when migrating the original project.
+# Verify the existing names before starting the new project.
+volumes:
+  tracker-database:
+    external: true
+    name: aitsysdiscordlibrarydevelopmenttracking_tracker-database
+  tracker-cache:
+    external: true
+    name: aitsysdiscordlibrarydevelopmenttracking_tracker-cache
+  tracker-oauth-key:
+    external: true
+    name: aitsysdiscordlibrarydevelopmenttracking_tracker-oauth-key
+  tracker-feature-media:
+    external: true
+    name: aitsysdiscordlibrarydevelopmenttracking_tracker-feature-media
+
+networks:
+  discord-tools-network:
+    external: true

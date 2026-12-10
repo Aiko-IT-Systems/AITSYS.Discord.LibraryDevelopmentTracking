@@ -1,3 +1,5 @@
+name: discord-library-development-tracking
+
 services:
   activity:
     image: ghcr.io/aiko-it-systems/aitsys.discord.librarydevelopmenttracking:dev
@@ -8,7 +10,7 @@ services:
         BUILD_CONFIGURATION: Release
       secrets:
         - tracker_npmrc
-    container_name: discord-libdev-tracking
+    container_name: tracker-bot-activity
     init: true
     restart: unless-stopped
     security_opt:
@@ -56,6 +58,7 @@ services:
         max-file: "3"
 
   tracker-db:
+    container_name: tracker-database
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -78,6 +81,7 @@ services:
         max-file: "3"
 
   tracker-public-reader-provision:
+    container_name: tracker-db-provision
     image: postgres:17-alpine
     restart: "no"
     depends_on:
@@ -97,6 +101,7 @@ services:
       - tracker-data
 
   tracker-redis:
+    container_name: tracker-cache
     image: redis:8-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
@@ -117,7 +122,6 @@ services:
 
 networks:
   discord-tools-network:
-    driver: bridge
     name: discord-tools-network
   tracker-data:
     driver: bridge
