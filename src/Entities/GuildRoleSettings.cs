@@ -17,6 +17,9 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 internal sealed class GuildRoleSettings
 {
+	internal const string TrackerStartingPage = "trackers";
+	internal const string ManageAppsStartingPage = "test-bots";
+
 	public required string GuildId { get; set; }
 	public string? ApplicationRoleId { get; set; }
 	public bool AutoAssignApplicationRole { get; set; }
@@ -27,6 +30,8 @@ internal sealed class GuildRoleSettings
 	public bool BotDevelopersCanViewUnpublished { get; set; }
 	public string? UserRoleId { get; set; }
 	public bool AllowTestingShowcases { get; set; }
+	public string StartingPage { get; set; } = TrackerStartingPage;
+	public bool HideDocsTab { get; set; }
 	public bool AllowAppChannelCreation { get; set; }
 	public bool AllowAppChannelCategories { get; set; }
 	public string? AppChannelCategoryId { get; set; }
@@ -87,6 +92,8 @@ internal sealed class GuildRoleSettings
 		settings.Property(row => row.BotDeveloperRoleId).HasMaxLength(20);
 		settings.Property(row => row.UserRoleId).HasMaxLength(20);
 		settings.Property(row => row.AllowTestingShowcases).HasDefaultValue(false);
+		settings.Property(row => row.StartingPage).HasMaxLength(16).HasDefaultValue(TrackerStartingPage);
+		settings.Property(row => row.HideDocsTab).HasDefaultValue(false);
 		settings.Property(row => row.AllowAppChannelCreation).HasDefaultValue(false);
 		settings.Property(row => row.AllowAppChannelCategories).HasDefaultValue(false);
 		settings.Property(row => row.AppChannelCategoryId).HasMaxLength(20);

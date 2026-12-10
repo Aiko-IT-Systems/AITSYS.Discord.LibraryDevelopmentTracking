@@ -72,7 +72,7 @@ public sealed partial class DiscordBot
 				var updatedSession = sessions.UpdateLibraryRoles(session.SessionId, refreshedRoles.Type, refreshedRoles.Libraries) ?? session;
 				var libraryNames = await auth.ResolveLibraryNamesAsync(refreshedRoles.Libraries, cancellationToken);
 				var response = updatedSession.ToResponse(refreshedAuthorization, refreshedRoles.Type, libraryNames);
-				return Results.Json(await auth.WithTrackerAdminAccessAsync(updatedSession, response, context.RequestAborted));
+				return Results.Json(await auth.CompleteSessionResponseAsync(updatedSession, response, context.RequestAborted));
 			}
 
 			return session is null
@@ -128,7 +128,7 @@ public sealed partial class DiscordBot
 				var ttl = TimeSpan.FromMinutes(Math.Max(5, config.DiscordConfig.SessionTtlMinutes));
 				var session = sessions.CreateSession(exchange.User, exchange.Authorization, exchange.Guilds.Select(g => g.Id), exchange.Token, ttl, exchange.LaunchContext, exchange.Type, exchange.Libraries);
 				var libraryNames = await auth.ResolveLibraryNamesAsync(session.Libraries, context.RequestAborted);
-				var sessionResponse = await auth.WithTrackerAdminAccessAsync(session,
+				var sessionResponse = await auth.CompleteSessionResponseAsync(session,
 					session.ToResponse(session.Authorization, session.Type, libraryNames), context.RequestAborted);
 				context.Response.Cookies.Append(
 					ActivityAuthService.SessionCookieName,
@@ -178,6 +178,14 @@ public sealed partial class DiscordBot
 			|| context.Items[typeof(ActivitySession)] is ActivitySession { Type: "Admin" or "Employee" }
 			? CanManageTrackersAsync(context, auth)
 			: Task.FromResult(false);
+
+	internal static async Task<bool> CanReadActivityDocsAsync(HttpContext context, ActivityAuthService auth)
+	{
+		if (context.Items[typeof(ActivitySession)] is ActivitySession session
+			&& await auth.HidesDocsForLaunchAsync(session, context.RequestAborted))
+			return false;
+		return await CanViewUnpublishedActivityFeaturesAsync(context, auth);
+	}
 
 	internal static Task<bool> CanViewUnpublishedActivityFeaturesAsync(HttpContext context, ActivityAuthService auth)
 	{

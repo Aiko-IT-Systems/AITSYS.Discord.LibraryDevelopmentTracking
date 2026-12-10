@@ -413,8 +413,27 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		=> this.HasFullAdminOverride(session) || (await this.IsVerifiedStaffAsync(session, token)
 			&& await this.HasManagedServerMembershipAsync(session.UserId, token));
 
-	internal async Task<SessionResponse> WithTrackerAdminAccessAsync(ActivitySession session, SessionResponse response, CancellationToken token)
+	internal async Task<bool> HidesDocsForLaunchAsync(ActivitySession session, CancellationToken token)
 	{
+		if (session.LaunchContext?.GuildId is not { } guildId || !BotRegistryRoutes.GetRegistryGuilds(this._config.DiscordConfig).Contains(guildId))
+			return false;
+
+		await using var scope = trackerScopeFactory.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		return await GuildRoleSettings.FindAsync(db, guildId, token) is { HideDocsTab: true };
+	}
+
+	internal async Task<SessionResponse> CompleteSessionResponseAsync(ActivitySession session, SessionResponse response, CancellationToken token)
+	{
+		if (session.LaunchContext?.GuildId is { } guildId && BotRegistryRoutes.GetRegistryGuilds(this._config.DiscordConfig).Contains(guildId))
+		{
+			await using var scope = trackerScopeFactory.CreateAsyncScope();
+			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+			var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
+			if (settings?.StartingPage is GuildRoleSettings.ManageAppsStartingPage)
+				response = response with { StartingPage = GuildRoleSettings.ManageAppsStartingPage };
+		}
+
 		if (this.HasFullAdminOverride(session))
 			return response with { CanViewAdmin = true, CanManageTrackers = true };
 		if (await this.IsVerifiedStaffAsync(session, token))

@@ -142,8 +142,9 @@ try
 		&& await GuildRoleSettings.FindAsync(setup, 995020, cancellationToken) is { AutoAssignApplicationRole: false, LibraryRoleMappingsEnabled: false },
 		"the role settings upgrades preserve existing automatic application assignments and library mappings");
 	Expect(await GuildRoleSettings.FindAsync(setup, 995010, cancellationToken) is
-		{ AllowAppChannelCreation: false, AllowAppChannelCategories: false, AppChannelCategoryId: null, AppChannelBeforeCategoryId: null },
-		"App-channel creation and categories stay off after migration.");
+		{ AllowAppChannelCreation: false, AllowAppChannelCategories: false, AppChannelCategoryId: null, AppChannelBeforeCategoryId: null,
+			StartingPage: GuildRoleSettings.TrackerStartingPage, HideDocsTab: false },
+		"App-channel creation and categories stay off, and legacy servers keep Tracker and Docs after migration.");
 	var migratedBot = await setup.Set<BotRegistryEntry>().AsNoTracking()
 		.SingleAsync(row => row.GuildId == "401" && row.BotId == "402", cancellationToken);
 	Expect(migratedBot.MaintainerIds.SequenceEqual(["403"]) && migratedBot.Purpose == "Keep registry metadata" && migratedBot.RetiredAt is not null,
@@ -222,6 +223,8 @@ static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOpt
 	var current = await admin.Set<GuildRoleSettings>().SingleAsync(row => row.GuildId == "994200", token);
 	var outdated = await stale.Set<GuildRoleSettings>().SingleAsync(row => row.GuildId == "994200", token);
 	current.UserRoleId = "994202";
+	current.StartingPage = GuildRoleSettings.ManageAppsStartingPage;
+	current.HideDocsTab = true;
 	current.BotDeveloperRoleId = "994203";
 	current.BotDevelopersCanViewUnpublished = true;
 	await admin.SaveChangesAsync(token);
@@ -241,6 +244,9 @@ static async Task VerifyGuildRoleSettingsAsync(TrackerDbContext db, DbContextOpt
 	Expect(first is { BotDeveloperRoleId: "994103" } && second is { ApplicationRoleId: "994201", UserRoleId: "994202", BotDeveloperRoleId: "994203" }
 		&& second.AllowsTestBots([994202]) && second.AllowsTestBots([994203]) && !second.AllowsTestBots([994103, 994201]),
 		"restarting with legacy config preserves edits, either human role grants local access, and other-server or Application roles never do");
+	Expect(first is { StartingPage: GuildRoleSettings.TrackerStartingPage, HideDocsTab: false }
+		&& second is { StartingPage: GuildRoleSettings.ManageAppsStartingPage, HideDocsTab: true },
+		"Activity settings are isolated per guild and survive reseeding.");
 	Expect(second is not null && second.AllowsUnpublishedTrackers([994203]) && !second.AllowsUnpublishedTrackers([994202, 994103, 994201]),
 		"an explicit Bot Developer grant is limited to that configured role and does not flow to User, Application, or another server role");
 	first!.LibraryRoleMappingsEnabled = false;

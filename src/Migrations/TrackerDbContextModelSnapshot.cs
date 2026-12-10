@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210031946_AddBotRequestReviewReason";
+    public override string LastMigrationId => "20261210064802_AddGuildActivityStartingPage";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -304,6 +304,11 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("BotDevelopersCanViewUnpublished")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("HideDocsTab")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
                 b.Property<string>("LibraryDeveloperRoleId")
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)");
@@ -323,6 +328,13 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("xid")
                     .HasColumnName("xmin");
+
+                b.Property<string>("StartingPage")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasDefaultValue("trackers");
 
                 b.Property<string>("UserRoleId")
                     .HasMaxLength(20)

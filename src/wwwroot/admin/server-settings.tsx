@@ -20,7 +20,9 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 const endpoint = "/api/v1/admin/servers";
 const none = "none";
 type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
-type Draft = Record<RoleField, string | null> & { libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean; allowTestingShowcases: boolean; allowAppChannelCreation: boolean; allowAppChannelCategories: boolean; appChannelCategoryId: string | null; appChannelBeforeCategoryId: string | null };
+const startingPages = [{ value: "trackers", label: "Tracker" }, { value: "test-bots", label: "Manage Apps" }] as const;
+type StartingPage = typeof startingPages[number]["value"];
+type Draft = Record<RoleField, string | null> & { startingPage: StartingPage; hideDocsTab: boolean; libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean; allowTestingShowcases: boolean; allowAppChannelCreation: boolean; allowAppChannelCategories: boolean; appChannelCategoryId: string | null; appChannelBeforeCategoryId: string | null };
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
 type Library = { id: string; name: string; isActive: boolean; discordRoleId?: string | null; language?: string | null };
@@ -28,6 +30,7 @@ type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[];
 type Editor = { snapshot: Snapshot; draft: Draft };
 const settingsTabs = [
 	{ id: "server-roles", label: "Roles" },
+	{ id: "server-activity", label: "Activity" },
 	{ id: "server-library", label: "Library access" },
 	{ id: "server-channels", label: "App channels" },
 ] as const;
@@ -117,6 +120,8 @@ function draftOf(value: Snapshot): Draft {
 		botDevelopersCanViewUnpublished: value.botDevelopersCanViewUnpublished ?? false,
 		libraryRoleMappingsEnabled: value.libraryRoleMappingsEnabled ?? false,
 		allowTestingShowcases: value.allowTestingShowcases ?? false,
+		startingPage: value.startingPage === "test-bots" ? "test-bots" : "trackers",
+		hideDocsTab: value.hideDocsTab ?? false,
 		allowAppChannelCreation: value.allowAppChannelCreation ?? false,
 		allowAppChannelCategories: value.allowAppChannelCategories ?? false,
 		appChannelCategoryId: value.appChannelCategoryId ?? null,
@@ -225,7 +230,7 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 	}
 
 	return <section className="server-settings-panel" aria-label="Server settings">
-		<ActivitySectionHeading title="Server settings" description="Manage roles, library access, and testing for this server."
+		<ActivitySectionHeading title="Server settings" description="Manage roles, library access, and Activity settings for this server."
 			actions={!!guilds?.length && <div className="activity-server-controls">
 				<Select<string> label="Server" fullWidth value={guildId} disabled={busy}
 					options={guilds.map(({ id, name, isPrimary }) => ({ value: id, label: isPrimary ? name + " (Primary)" : name }))}
@@ -255,6 +260,20 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 					{renderRoleField("botDeveloperRoleId")}
 					{renderRoleField("userRoleId")}
 					{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-subtle">Bot registration is off for this server.</Text>}
+				</section>
+			</TabBar.Panel>
+			<TabBar.Panel id="server-activity" aria-label="Activity" hidden={section !== "server-activity"} className="server-settings-fields">
+				<section className="server-setting-group" aria-labelledby="server-activity-heading">
+					<Text id="server-activity-heading" tag="h3" variant="heading-sm/semibold">Activity</Text>
+					<SettingRow label="Starting page" description="Choose what opens when members launch the Activity in this server. Tracker links and existing permissions still apply.">
+						<Select<StartingPage> label="Starting page" fullWidth disabled={busy || readOnly} value={draft.startingPage}
+							options={startingPages.map((page) => ({ ...page }))}
+							onChange={(startingPage) => updateDraft((previous) => ({ ...previous, startingPage }))} />
+					</SettingRow>
+					<SettingRow label="Docs tab" description="Hide the tracker Docs and Diff views when the Activity launches in this server. This doesn’t change who can see unpublished trackers.">
+						<Switch label="Hide Docs tab" checked={draft.hideDocsTab} disabled={busy || readOnly}
+							onChange={(hideDocsTab) => updateDraft((previous) => ({ ...previous, hideDocsTab }))} />
+					</SettingRow>
 				</section>
 			</TabBar.Panel>
 			<TabBar.Panel id="server-library" aria-label="Library access" hidden={section !== "server-library"} className="server-settings-fields">
@@ -337,6 +356,12 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 						{draft.libraryDevelopersCanViewUnpublished || draft.botDevelopersCanViewUnpublished
 							? " will be able to view unpublished trackers." : " will grant access to unpublished trackers."}</Text>
 					{editor.snapshot.libraryRoleMappingsEnabled && !draft.libraryRoleMappingsEnabled && <Text tag="p" variant="text-sm/normal">Library role mappings will stop granting edit access. Saved mappings will be kept.</Text>}
+					{draft.startingPage !== draftOf(editor.snapshot).startingPage && <Text tag="p" variant="text-sm/normal">
+						New Activity launches in this server will open {startingPages.find((page) => page.value === draft.startingPage)?.label}. Members without access will open Tracker.
+					</Text>}
+					{draft.hideDocsTab !== draftOf(editor.snapshot).hideDocsTab && <Text tag="p" variant="text-sm/normal">
+						{draft.hideDocsTab ? "Docs and Diff will be unavailable when the Activity launches in this server." : "Members with Docs access can open Docs and Diff in this server again."}
+					</Text>}
 					{draft.allowTestingShowcases !== editor.snapshot.allowTestingShowcases && <Text tag="p" variant="text-sm/normal">
 						{draft.allowTestingShowcases ? "Members will be able to run private showcases for features in testing." : "Showcases for features in testing will be disabled in this server."}
 					</Text>}

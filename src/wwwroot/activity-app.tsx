@@ -26,7 +26,7 @@ import {
 import { useState, useRef, useEffect, useEffectEvent } from "react";
 import { ActivityReloadRequiredError, ensureActivitySession, getIncomingCustomId } from "./activity/session";
 import type { Library } from "./tracker/model";
-import { describeActivityError } from "./activity/http";
+import { describeActivityError, fetchJson } from "./activity/http";
 import { setActivityPresence } from "./activity/discord-actions";
 import { useFeatureAdmin } from "./admin/use-feature-admin";
 import { subscribeToTrackerUpdates, type TrackerUpdateStatus } from "./tracker/tracker-updates";
@@ -76,6 +76,7 @@ export function App() {
 	const [testingSnapshot, setTestingSnapshot] = useState<TestingSelfServiceSnapshot | null>(null);
 	const [testingLoadFailed, setTestingLoadFailed] = useState(false);
 	const testBotRefresh = useRef(0);
+	const testingViewer = useRef<string | undefined>(undefined);
 	async function refreshTesting(signal?: AbortSignal) {
 		const refresh = ++testBotRefresh.current;
 		const next = await fetchActivityJson<TestingSelfServiceSnapshot>(testingSelfServiceEndpoint, { signal });
@@ -85,6 +86,9 @@ export function App() {
 		}
 	}
 	useEffect(() => {
+		if (testingViewer.current === sessionUserId) return;
+		testingViewer.current = sessionUserId;
+		++testBotRefresh.current;
 		setTestingSnapshot(null);
 		setTestingLoadFailed(false);
 	}, [sessionUserId]);
@@ -101,7 +105,7 @@ export function App() {
 			.then((access) => { if (!abort.signal.aborted) setDocsAccess(access); })
 			.catch(() => {});
 		return () => abort.abort();
-	}, [sessionUserId]);
+	}, [sessionUserId, session?.activeGuildId]);
 	const localDocs = typeof __LOCAL_DOCS_PREVIEW__ !== "undefined" && __LOCAL_DOCS_PREVIEW__
 		&& designPresencePreview && canManageTrackers;
 	const canPreviewDocs = localDocs || docsAccess?.read === true;
@@ -171,6 +175,7 @@ export function App() {
 
 	useEffect(() => {
 		let alive = true;
+		const abort = new AbortController();
 		void (async () => {
 			try {
 				setAuth("Authenticating your Discord Activity session.", 12);
@@ -180,6 +185,20 @@ export function App() {
 							alive && setAuth(message, progress),
 					);
 				if (!alive) return;
+				const customId = await getIncomingCustomId(config);
+				if (!alive) return;
+				// An explicit tracker link takes precedence over a server's default tab.
+				if (!customId && newSession.startingPage === "test-bots" && newSession.activeGuildId) {
+					setAuth("Checking Manage Apps access.", 95);
+					const snapshot = await fetchJson<TestingSelfServiceSnapshot>(testingSelfServiceEndpoint, {
+						signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5_000)]),
+					}).catch(() => null);
+					if (!alive) return;
+					testingViewer.current = newSession.user.id;
+					setTestingSnapshot(snapshot);
+					if (snapshot?.guilds.some((guild) => guild.id === newSession.activeGuildId))
+						setView("test-bots");
+				}
 				setSession(newSession);
 				const previewPendingWork =
 					config.localDevActive ||
@@ -204,7 +223,7 @@ export function App() {
 							emoji: { name: "CAPV2", id: "1342549467731333172" },
 						},
 					});
-				await loadTrackers(false, await getIncomingCustomId(config));
+				await loadTrackers(false, customId);
 				if (alive) setLiveUpdatesReady(true);
 			} catch (cause) {
 				if (alive)
@@ -220,6 +239,7 @@ export function App() {
 		})();
 		return () => {
 			alive = false;
+			abort.abort();
 		};
 	}, []);
 

@@ -80,6 +80,7 @@ export type SessionResponse = {
 	canManageTrackers?: boolean;
 	activeGuildId?: string | null;
 	activeChannelId?: string | null;
+	startingPage?: "trackers" | "test-bots";
 };
 
 type AuthExchangeResponse = {

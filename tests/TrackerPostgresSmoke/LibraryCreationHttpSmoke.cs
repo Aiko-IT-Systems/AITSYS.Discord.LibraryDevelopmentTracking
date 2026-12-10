@@ -373,7 +373,20 @@ internal static class LibraryCreationHttpSmoke
 		staffContext.Items[typeof(ActivitySession)] = session with { UserId = 856780995629154305, Type = "Admin" };
 		if (!await DiscordBot.CanViewUnpublishedActivityFeaturesAsync(staffContext, auth))
 			throw new InvalidOperationException("Admin access should remain independent of developer grants.");
-		Console.WriteLine("Passed: the Activity launch allowlist and legacy developer type no longer grant unpublished access; admin access remains.");
+		var admin = (ActivitySession)staffContext.Items[typeof(ActivitySession)]!;
+		var launch = await auth.CompleteSessionResponseAsync(admin, admin.ToResponse(), default);
+		if (launch.StartingPage is not GuildRoleSettings.ManageAppsStartingPage
+			|| await DiscordBot.CanReadActivityDocsAsync(staffContext, auth))
+			throw new InvalidOperationException("The selected launch server must choose Manage Apps and hide Docs, even for an otherwise eligible viewer.");
+		foreach (var elsewhere in new[] { admin with { LaunchContext = null }, admin with { LaunchContext = admin.LaunchContext! with { GuildId = 123456789012345678 } } })
+		{
+			staffContext.Items[typeof(ActivitySession)] = elsewhere;
+			var response = await auth.CompleteSessionResponseAsync(elsewhere, elsewhere.ToResponse(), default);
+			if (response.StartingPage is not GuildRoleSettings.TrackerStartingPage
+				|| !await DiscordBot.CanReadActivityDocsAsync(staffContext, auth))
+				throw new InvalidOperationException("Other servers and DMs must keep their own landing and Docs behavior.");
+		}
+		Console.WriteLine("Passed: launch context, unpublished access, per-server starting page, and Docs permissions.");
 	}
 
 	private static async Task VerifyAppChannelsAsync(HttpClient client, TrackerDbContext db, CancellationToken token)
@@ -626,7 +639,11 @@ internal static class LibraryCreationHttpSmoke
 		using var missingRole = await client.PutAsJsonAsync(other, new { expectedRevision = revision, botDevelopersCanViewUnpublished = true }, token);
 		if (missingRole.StatusCode != HttpStatusCode.BadRequest)
 			throw new InvalidOperationException("Unpublished visibility cannot be granted without a selected developer role.");
-		using var saved = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role, allowTestingShowcases = true }, token);
+		using var invalidPage = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role, startingPage = "admin" }, token);
+		if (invalidPage.StatusCode != HttpStatusCode.BadRequest)
+			throw new InvalidOperationException("Only Tracker and Manage Apps can be configured as starting pages.");
+		using var saved = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role, allowTestingShowcases = true,
+			startingPage = GuildRoleSettings.ManageAppsStartingPage, hideDocsTab = true }, token);
 		using var stale = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
 		var updated = await client.GetFromJsonAsync<JsonElement>(other, token);
 		if (crossServer.StatusCode != HttpStatusCode.BadRequest || saved.StatusCode != HttpStatusCode.OK
@@ -654,8 +671,12 @@ internal static class LibraryCreationHttpSmoke
 		if (duplicateMapping.StatusCode != HttpStatusCode.BadRequest || singleMapping.StatusCode != HttpStatusCode.OK
 			|| withMapping.GetProperty("libraryMappings").GetProperty(mappingRole).GetString() != catalogId)
 			throw new InvalidOperationException("Each library can receive only one new mapping per server.");
-		if (!withMapping.GetProperty("allowTestingShowcases").GetBoolean())
-			throw new InvalidOperationException("Saving unrelated settings must preserve the testing showcase grant.");
+		if (!withMapping.GetProperty("allowTestingShowcases").GetBoolean()
+			|| withMapping.GetProperty("startingPage").GetString() != GuildRoleSettings.ManageAppsStartingPage
+			|| !withMapping.GetProperty("hideDocsTab").GetBoolean()
+			|| first.GetProperty("startingPage").GetString() != GuildRoleSettings.TrackerStartingPage
+			|| first.GetProperty("hideDocsTab").GetBoolean())
+			throw new InvalidOperationException("Saving unrelated settings must preserve Activity settings on the selected server only.");
 		using var revoke = await client.PutAsJsonAsync(other, new
 		{
 			expectedRevision = withMapping.GetProperty("revision").GetUInt32(), libraryDeveloperRoleId = developer, userRoleId = role, allowTestingShowcases = false

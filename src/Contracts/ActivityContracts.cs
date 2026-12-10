@@ -29,7 +29,8 @@ internal sealed record SessionResponse(
 	string? ActiveGuildId,
 	string? ActiveChannelId,
 	bool CanViewAdmin = false,
-	bool CanManageTrackers = false);
+	bool CanManageTrackers = false,
+	string StartingPage = GuildRoleSettings.TrackerStartingPage);
 
 internal sealed record ViewerIdentity(string Id, string Username, string? DisplayName, string? AvatarHash, string Type, string[]? Libraries);
 
