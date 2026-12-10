@@ -132,8 +132,91 @@ export function createDocsReader(repo, { ref = "HEAD", publishedOnly = false, re
 		return { sha, title, head: bundle.head, files };
 	}
 
+	async function publishedTip() {
+		return (await git("for-each-ref", "--format=%(objectname)", ref)).trim() || null;
+	}
+
+	async function resolveCommit(sha) {
+		if (!shaPattern.test(sha)) return null;
+		try {
+			return (await git("rev-parse", "--verify", sha + "^{commit}")).trim();
+		} catch (error) {
+			if (error.code !== 128) throw error;
+			return null;
+		}
+	}
+
+	let cachedPolicyKey;
+	let cachedPolicy;
+	async function readerPolicy(enabled, disabled) {
+		const tip = await publishedTip();
+		const key = JSON.stringify([tip, enabled, disabled]);
+		if (key === cachedPolicyKey && cachedPolicy) return cachedPolicy;
+		const policy = calculateReaderPolicy(tip, enabled, disabled);
+		cachedPolicyKey = key;
+		cachedPolicy = policy;
+		try { return await policy; }
+		catch (error) {
+			if (cachedPolicy === policy) cachedPolicy = undefined;
+			throw error;
+		}
+	}
+
+	async function calculateReaderPolicy(tip, enabled, disabled) {
+		const policy = { head: null, blocked: [], stale: [], visible: new Set() };
+		if (!tip) return policy;
+
+		const refs = new Map();
+		for (const sha of new Set([...enabled, ...disabled])) refs.set(sha, await resolveCommit(sha));
+		const disabledCommits = new Set(disabled.map((sha) => refs.get(sha)).filter(Boolean));
+		const history = (await git("rev-list", "--topo-order", "--parents", tip)).trim().split(/\r?\n/);
+		const blocked = new Map();
+		// Git lists children before parents. Walk backwards so merges inherit a
+		// disabled ancestor even when it came in through a non-first parent.
+		for (const line of history.reverse()) {
+			const [sha, ...parents] = line.split(" ");
+			blocked.set(sha, disabledCommits.has(sha) || parents.some((parent) => blocked.get(parent)));
+		}
+		// A previously imported disabled commit may have been rewritten. Hold
+		// the reader view until its tracker is relinked, rather than guess.
+		for (const sha of disabled) {
+			const commit = refs.get(sha);
+			if (commit && !blocked.has(commit)) {
+				const archived = await git("for-each-ref", "--contains=" + commit, "--count=1", "--format=%(refname)", docsArchivePrefix);
+				if (archived.trim()) policy.stale.push(sha);
+			}
+		}
+		const candidates = new Set();
+		for (const sha of enabled) {
+			const commit = refs.get(sha);
+			if (blocked.get(commit) === true) policy.blocked.push(sha);
+			else if (blocked.has(commit)) candidates.add(commit);
+		}
+		if (policy.stale.length) return policy;
+		policy.head = history.reverse().map((line) => line.split(" ", 1)[0]).find((sha) => candidates.has(sha)) ?? null;
+		if (policy.head)
+			for (const sha of (await git("rev-list", policy.head)).trim().split(/\r?\n/))
+				if (candidates.has(sha)) policy.visible.add(sha);
+		return policy;
+	}
+
+	async function readReaderChange(commitRef, snapshotHead, policy) {
+		const sha = await resolveCommit(commitRef);
+		if (!policy.head || !policy.visible.has(sha)) return null;
+		const head = snapshotHead ?? policy.head;
+		if (!gitShaPattern.test(head)) return null;
+		try {
+			await git("merge-base", "--is-ancestor", head, policy.head);
+			await git("merge-base", "--is-ancestor", sha, head);
+		} catch (error) {
+			if (error.code === 1 || error.code === 128) return null;
+			throw error;
+		}
+		return readChange(sha, head);
+	}
+
 	async function readHistory(shas) {
-		const tip = (await git("for-each-ref", "--format=%(objectname)", ref)).trim() || null;
+		const tip = await publishedTip();
 		const imports = (await git("for-each-ref", "--sort=-refname", "--count=30", "--format=%(refname:strip=3)%00%(objectname)%00%(authorname)%00%(subject)%00%(authordate:iso-strict)", docsImportPrefix)).trim();
 		const format = "%H%x00%an%x00%s%x00%aI";
 		const log = tip ? (await git("log", "-n", "50", "--format=" + format, tip, "--", ...paths)).trim() : "";
@@ -162,5 +245,5 @@ export function createDocsReader(repo, { ref = "HEAD", publishedOnly = false, re
 		};
 	}
 
-	return { readBundle, readChange, readHistory };
+	return { readBundle, readChange, readHistory, readerPolicy, readReaderChange };
 }

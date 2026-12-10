@@ -3250,7 +3250,7 @@ body:has(.docs-preview-standalone) {
 	background: var(--background-base-low, light-dark(#f2f3f5, #202126));
 	color: var(--text-default, light-dark(#24262b, #e3e5e8));
 }
-.docs-preview-file, .docs-preview-error {
+.docs-preview-file {
 	display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
 }
 .docs-preview-file { justify-content: space-between; }
@@ -3274,7 +3274,7 @@ body:has(.docs-preview-standalone) {
 }
 .docs-preview-nav button:hover, .docs-preview-nav button[aria-current="page"] { background: var(--background-mod-subtle, light-dark(#e2e4e9, #383a40)); }
 .docs-preview-nav button[aria-current="page"] { font-weight: 650; }
-.docs-preview .docs-preview-page, .docs-preview .docs-preview-diff-card {
+.docs-preview .docs-preview-page, .docs-preview .docs-preview-diff-card, .docs-preview .docs-preview-status {
 	min-width: 0; max-width: 100%; background: var(--docs-surface); color: var(--docs-ink); border-color: var(--docs-border);
 }
 .docs-preview-page h1, .docs-preview-file h3, .docs-preview-diffs > h2 { margin: 0; }

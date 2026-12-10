@@ -11,7 +11,7 @@ import {
 	type IconComponent,
 } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
-import { ActivityPageHeading } from "./activity-heading";
+import { ActivityPageHeading, ActivitySectionStatus } from "./activity-heading";
 import { openActivityLink } from "./discord-actions";
 
 export type DocsPreviewView = "docs" | "docs-changes";
@@ -78,6 +78,12 @@ async function loadPreview<T>(route: string, signal: AbortSignal, authenticated:
 	return result;
 }
 
+function DocsStatus({ children, loading, error, onRetry }: Parameters<typeof ActivitySectionStatus>[0]) {
+	return <Card type="custom" padding={16} className="docs-preview-status">
+		<ActivitySectionStatus loading={loading} error={error} onRetry={onRetry}>{children}</ActivitySectionStatus>
+	</Card>;
+}
+
 function scrollToDocsAnchor(target: Element) {
 	const main = target.closest<HTMLElement>("main");
 	const shell = target.closest<HTMLElement>(".activity-shell");
@@ -128,6 +134,7 @@ export function DocsPreview({
 	const head = bundle?.head;
 	const retry = () => {
 		setBundle(null);
+		setError("");
 		setVersion((previous) => previous + 1);
 	};
 	const article = useRef<HTMLElement>(null);
@@ -374,15 +381,8 @@ export function DocsPreview({
 						}
 					/>
 				</div>
-				{error && (
-					<div className="docs-preview-error">
-						<p role="alert">{error}</p>
-						<Button text="Retry" size="sm" variant="secondary" onClick={retry} />
-					</div>
-				)}
-				{!bundle && !error && (
-					<p role="status">Loading documentation…</p>
-				)}
+				{error ? <DocsStatus error onRetry={retry}>{error}</DocsStatus>
+					: !bundle && <DocsStatus loading>Loading documentation…</DocsStatus>}
 				{bundle && (
 					<>
 						<TabBar.Panel id={modePanelIds[view]} aria-label={view === "docs" ? "Rendered" : "Diff"}>
@@ -412,24 +412,11 @@ export function DocsPreview({
 										</Card>
 									) : (
 										<>
-											{!trackerSha && (
-											<p role="status">
-												{trackerTitle
-													? "This tracker has no linked Gremlin commit."
-													: "Select a tracker in the Activity to see its changes."}
-											</p>
-											)}
-											{changeError && (
-											<div className="docs-preview-error">
-											<p role="status">{changeError}</p>
-											<Button text="Retry" size="sm" variant="secondary" onClick={retry} />
-											</div>
-											)}
-											{trackerSha && !currentResult && (
-											<p role="status">
-												Reading the commit diff…
-											</p>
-											)}
+											{!trackerSha ? <DocsStatus>{trackerTitle
+												? "This tracker has no linked Gremlin commit."
+												: "Select a tracker in the Activity to see its changes."}</DocsStatus>
+												: changeError ? <DocsStatus error onRetry={retry}>{changeError}</DocsStatus>
+												: !currentResult && <DocsStatus loading>Reading the commit diff…</DocsStatus>}
 											{change && (
 											<div className="docs-preview-diffs">
 												<h2>

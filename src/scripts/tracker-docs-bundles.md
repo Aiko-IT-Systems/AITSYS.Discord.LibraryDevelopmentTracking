@@ -51,8 +51,8 @@ node scripts/import-tracker-docs.mjs --ref refs/tracker-docs/staging/github
 ```
 
 The importer renders all allow-listed pages before updating the published
-ref. Rewrites retain the old published tip so existing tracker links continue
-to show their original patches. No tracker link is remapped automatically.
+ref. Rewrites archive the old tip for history and review. No tracker link is
+remapped automatically.
 
 ## Activity and Admin
 
@@ -67,8 +67,17 @@ The Docs service alone writes Git refs. The Activity serves Docs through
 its existing private-tracker access check, and only tracker managers may
 upload in Admin → Docs Bundles. Uploads are limited to 16 MiB and are not
 saved as files after import. A successful import records its tip in the
-bundle history; it never changes tracker links. The assignment button
-opens the existing tracker editor so the usual revision check and Save
-still apply.
+bundle history; it never changes tracker links. **Assign to tracker** saves
+the link directly, with the usual revision check.
+
+Reader Docs uses the newest enabled tracker’s linked commit on the imported
+branch, not the bundle tip. The selected tracker only controls Diff and
+highlights. If an enabled commit includes a disabled tracker’s linked commit
+in its ancestry, it is skipped and flagged under **Tracker links to review**.
+If a disabled tracker points to a commit archived after a rewrite, relink it
+to its new SHA before the reader view can resume. Trackers from before the
+docs rework are skipped. Link unreleased changes to their disabled trackers
+before enabling a later commit: unlinked changes do not create a cutoff.
+When there is no eligible revision, Docs does not fall back to the bundle tip.
 
 For local Vite-only reading, set `TRACKER_DOCS_PREVIEW_REPO` before startup.

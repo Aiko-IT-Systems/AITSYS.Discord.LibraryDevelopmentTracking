@@ -142,6 +142,9 @@ export function App() {
 	const { trackers, pendingWorkByFeature, selectedId, currentTracker, loadingTrackers, loadingDetails,
 		loadTrackers, selectTracker } = useTrackerSelection({ fetchActivityJson, localPendingPreviewRef, clearError, showError });
 	const trackerDisabled = currentTracker?.isActive === false;
+	const docsCatalogKey = docsView && docsAccess?.read === true
+		? trackers.map(({ id, isActive }) => id + ":" + isActive).sort().join(",")
+		: undefined;
 	const { shareBusy, shareChartBusy, shareChartDialogKind, setShareChartDialogKind, shareChartContent, setShareChartContent,
 		languageChart, openShareChartDialog, shareCurrentActivity, shareChart } = useTrackerSharing({ currentTracker, fetchActivityJson, showError });
 	const { auditLibrary, auditEntries, auditLoading, openLibraryAudit, closeLibraryAudit } = useLibraryAudit({ fetchActivityJson, showError });
@@ -297,7 +300,7 @@ export function App() {
 					/>
 					<main className="main-content" ref={mainContentRef}>
 
-						{docsView ? <DocsPreview authenticated={docsAccess?.read === true} view={docsView} setView={selectActivityView} trackerTitle={currentTracker?.title}
+						{docsView ? <DocsPreview key={docsCatalogKey} authenticated={docsAccess?.read === true} view={docsView} setView={selectActivityView} trackerTitle={currentTracker?.title}
 							onLinkError={(cause) => showError(cause, "Could not open link.")}
 							trackerSha={gremlinCommitSha(currentTracker?.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url)} /> : adminView ? (
 							<AdminWorkspace showDocsBundles={docsAccess?.manage === true} readOnly={!canManageTrackers} featureAdmin={featureAdmin} fetchActivityJson={fetchActivityJson}

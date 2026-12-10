@@ -30,19 +30,38 @@ createServer(async (req, res) => {
 	}
 	const url = new URL(req.url, "http://localhost");
 	try {
-		if (req.method === "GET" && url.pathname === "/docs") return send(200, await reader.readBundle());
-		if (req.method === "GET" && url.pathname === "/change") {
-			const sha = url.searchParams.get("sha");
-			if (!sha || !/^[0-9a-f]{7,40}$/i.test(sha)) return send(400, { message: "Enter a valid commit SHA." });
-			const head = url.searchParams.get("head") ?? undefined;
-			if (head !== undefined && !gitShaPattern.test(head)) return send(400, { message: "Invalid Docs revision." });
-			return send(200, await reader.readChange(sha, head));
+		if (req.method === "POST" && ["/reader/docs", "/reader/change", "/reader/history"].includes(url.pathname)) {
+			const data = [];
+			let size = 0;
+			for await (const chunk of req) {
+				size += chunk.length;
+				if (size > 256 * 1024) return send(413, { message: "Tracker list is too large." });
+				data.push(chunk);
+			}
+			let input;
+			try { input = JSON.parse(Buffer.concat(data)); }
+			catch { return send(400, { message: "Invalid tracker policy." }); }
+			const validShas = (value) => Array.isArray(value) && value.every((sha) => typeof sha === "string" && /^[0-9a-f]{7,40}$/i.test(sha));
+			if (!validShas(input?.enabled) || !validShas(input.disabled)) return send(400, { message: "Invalid tracker policy." });
+			const policy = await reader.readerPolicy(input.enabled, input.disabled);
+			if (url.pathname === "/reader/history") {
+				const shas = [...new Set(url.searchParams.getAll("sha"))];
+				if (shas.length > 100 || !validShas(shas)) return send(400, { message: "Invalid tracker SHA list." });
+				const history = await reader.readHistory(shas);
+				return send(200, { ...history, reader: { head: policy.head, blocked: policy.blocked, stale: policy.stale } });
+			}
+			if (url.pathname === "/reader/change") {
+				const sha = url.searchParams.get("sha");
+				const head = url.searchParams.get("head") ?? undefined;
+				if (!validShas([sha]) || (head !== undefined && !gitShaPattern.test(head)))
+					return send(400, { message: "Invalid Docs revision." });
+				const change = await reader.readReaderChange(sha, head, policy);
+				return change ? send(200, change) : send(404, { message: "This change is not available in the current Docs revision." });
+			}
+			return policy.head ? send(200, await reader.readBundle(policy.head))
+				: send(404, { message: "No enabled tracker has a Docs revision available to read." });
 		}
-		if (req.method === "GET" && url.pathname === "/history") {
-			const shas = [...new Set(url.searchParams.getAll("sha"))];
-			if (shas.length > 100 || shas.some((sha) => !/^[0-9a-f]{7,40}$/i.test(sha))) return send(400, { message: "Invalid tracker SHA list." });
-			return send(200, await reader.readHistory(shas));
-		}
+		if (req.method === "GET" && url.pathname === "/history") return send(200, await reader.readHistory([]));
 		if (req.method !== "POST" || url.pathname !== "/upload") return send(404, { message: "Docs endpoint not found." });
 		const length = Number(req.headers["content-length"]);
 		if (!Number.isSafeInteger(length) || length < 1 || length > limit) return send(413, { message: "Choose a bundle up to 16 MiB." });

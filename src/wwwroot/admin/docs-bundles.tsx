@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Combobox, Modal, ModalActionBar, ModalBody, ModalHeader, Text, UploadIcon } from "@discord/mana";
-import { ActivitySectionHeading } from "../activity/activity-heading";
+import { ActivitySectionHeading, ActivitySectionStatus } from "../activity/activity-heading";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { gremlinCommitSha } from "../tracker/gremlin-commit";
 import type { FeatureVisibility } from "../tracker/model";
@@ -12,7 +12,13 @@ const docsReworkDate = "2026-02-10";
 type Commit = { sha: string; author: string; title: string; date: string };
 type Import = Commit & { id: string };
 type LinkStatus = "current" | "archived" | "missing";
-type History = { tip: string | null; commits: Commit[]; imports: Import[]; links: Record<string, LinkStatus> };
+type History = {
+	tip: string | null;
+	commits: Commit[];
+	imports: Import[];
+	links: Record<string, LinkStatus>;
+	reader: { head: string | null; blocked: string[]; stale: string[] };
+};
 
 function CommitSummary({ commit }: { commit: Commit }) {
 	return <div className="docs-bundle-commit">
@@ -64,6 +70,7 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 		return sha ? [{ tracker, sha }] : [];
 	});
 	const query = new URLSearchParams(links.map(({ sha }) => ["sha", sha])).toString();
+	const trackerPolicy = links.map(({ tracker, sha }) => tracker.id + ":" + sha + ":" + tracker.isActive).join(",");
 	const tracker = trackers.find((candidate) => candidate.id === targetId);
 	const trackerOptions = [...trackers]
 		.sort((left, right) => Number(right.isActive) - Number(left.isActive))
@@ -90,7 +97,7 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 			showError.current(cause, "Could not load Docs history.");
 		});
 		return () => abort.abort();
-	}, [active, query, historyAttempt]);
+	}, [active, query, trackerPolicy, historyAttempt]);
 
 	async function assign() {
 		if (assignmentInFlight.current || tracker?.revision === undefined || !commit || !canAssign || readOnly) return;
@@ -124,7 +131,13 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 		finally { setBusy(false); }
 	}
 
-	const needsReview = links.filter(({ sha }) => history?.links[sha] === "archived" || history?.links[sha] === "missing");
+	const reviewLabel = ({ tracker: item, sha }: (typeof links)[number]) => {
+		if (item.isActive && history?.reader.blocked.includes(sha.toLowerCase())) return "Follows a disabled tracker’s commit";
+		if (!item.isActive && history?.reader.stale.includes(sha.toLowerCase())) return "Disabled tracker needs its rewritten commit linked";
+		const status = history?.links[sha];
+		return status === "archived" ? "Archived" : status === "missing" ? "Missing" : null;
+	};
+	const needsReview = links.filter((link) => reviewLabel(link));
 	return <section className="admin-content-section" aria-label="Docs bundles">
 		<ActivitySectionHeading title="Docs bundles" description="Update the Docs branch and review linked tracker commits."
 			actions={!readOnly && <>
@@ -136,13 +149,16 @@ export function DocsBundlesPanel({ readOnly, active, trackers, fetchActivityJson
 				<Button text="Upload bundle" icon={UploadIcon} variant="primary" size="md"
 					disabled={busy} loading={busy} onClick={() => input.current?.click()} />
 			</>} />
-		{historyFailed && <Button text="Retry loading history" size="sm" variant="secondary" onClick={() => setHistoryAttempt((attempt) => attempt + 1)} />}
-		{!history && !historyFailed && <Text variant="text-sm/normal" role="status">Loading Docs history…</Text>}
+		{historyFailed ? <ActivitySectionStatus error onRetry={() => setHistoryAttempt((attempt) => attempt + 1)}>Could not load Docs history.</ActivitySectionStatus>
+			: !history && <ActivitySectionStatus loading>Loading Docs history…</ActivitySectionStatus>}
 		{history && <div className="docs-bundle-history">
-			{needsReview.length > 0 && <HistorySection variant="links" title="Tracker links to review" description="Archived diffs still work. Missing commits are not in the published history. Trackers released before the docs rework are skipped.">
+			<Text variant="text-sm/normal" color="text-subtle">{history.reader.head
+				? <>Reader Docs stops at <code>{history.reader.head.slice(0, 8)}</code>, the newest enabled tracker commit without a disabled ancestor.</>
+				: "Reader Docs has no eligible tracker revision."}</Text>
+			{needsReview.length > 0 && <HistorySection variant="links" title="Tracker links to review" description="Link rewritten commits before they can be used in Docs. Trackers released before the docs rework are skipped.">
 				{needsReview.map(({ tracker: item, sha }) => <div key={item.id} className="docs-bundle-row">
 					<Text variant="text-md/semibold">{item.title}</Text>
-					<Text variant="text-sm/normal" color="text-subtle"><code>{sha.slice(0, 8)}</code> · {history.links[sha] === "archived" ? "Archived" : "Missing"}</Text>
+					<Text variant="text-sm/normal" color="text-subtle"><code>{sha.slice(0, 8)}</code> · {reviewLabel({ tracker: item, sha })}</Text>
 				</div>)}
 			</HistorySection>}
 			<HistorySection variant="imports" title="Bundle history" description="Successfully imported revisions, newest first.">
