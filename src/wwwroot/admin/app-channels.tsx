@@ -1,67 +1,164 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { Card, Chip, HashmarkIcon, Modal, ModalActionBar, ModalBody, ModalHeader, RefreshIcon, SearchBar, Select, Switch, Text, TrashIcon } from "@discord/mana";
+import {
+	Card,
+	Chip,
+	HashmarkIcon,
+	Modal,
+	ModalActionBar,
+	ModalBody,
+	ModalHeader,
+	RefreshIcon,
+	SearchBar,
+	Select,
+	Switch,
+	Text,
+	TrashIcon,
+} from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
-import { ActivitySectionHeading, ActivitySectionStatus } from "../activity/activity-heading";
+import {
+	ActivitySectionHeading,
+	ActivitySectionStatus,
+} from "../activity/activity-heading";
 import { openActivityLink } from "../activity/discord-actions";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { ViewerAvatar } from "../activity/viewer-avatar";
-import "./app-channels.css";
 
 const endpoint = "/api/v1/admin/servers";
 type Guild = { id: string; name: string };
-type Person = { id: string; username: string; displayName?: string; avatarHash?: string };
-type Channel = {
-	id: string; name: string; category?: string; applicationId?: string; bot?: Person; registered: boolean;
-	explicitUsers: Person[]; hasRoleGrants: boolean; everyoneDenied: boolean; preview?: boolean; protected?: boolean;
+type Person = {
+	id: string;
+	username: string;
+	displayName?: string;
+	avatarHash?: string;
 };
-type Snapshot = { channels: Channel[]; botsWithoutVisibleChannels: Person[]; preview?: boolean };
+type Channel = {
+	id: string;
+	name: string;
+	category?: string;
+	applicationId?: string;
+	bot?: Person;
+	registered: boolean;
+	explicitUsers: Person[];
+	hasRoleGrants: boolean;
+	everyoneDenied: boolean;
+	preview?: boolean;
+	protected?: boolean;
+};
+type Snapshot = {
+	channels: Channel[];
+	botsWithoutVisibleChannels: Person[];
+	preview?: boolean;
+};
 type Notifications = {
 	onError: (cause: unknown, title?: string) => void;
 	onSuccess: (message: string) => void;
 };
-type Props = Notifications & { readOnly: boolean; fetchActivityJson: ActivityJsonFetcher };
+type Props = Notifications & {
+	readOnly: boolean;
+	fetchActivityJson: ActivityJsonFetcher;
+};
 const isUnlinked = (channel: Channel) => !channel.applicationId;
-const personName = (person: Person) => person.displayName?.trim() || person.username;
+const personName = (person: Person) =>
+	person.displayName?.trim() || person.username;
 
-export function AdminAppChannels({ readOnly, fetchActivityJson, onError, onSuccess }: Props) {
+export function AdminAppChannels({
+	readOnly,
+	fetchActivityJson,
+	onError,
+	onSuccess,
+}: Props) {
 	const [guilds, setGuilds] = useState<Guild[] | null>(null);
 	const [guildId, setGuildId] = useState("");
 	const [error, setError] = useState("");
 	const [reload, setReload] = useState(0);
-	const request = useEffectEvent((signal: AbortSignal) => fetchActivityJson<Guild[]>(endpoint, { signal }));
+	const request = useEffectEvent((signal: AbortSignal) =>
+		fetchActivityJson<Guild[]>(endpoint, { signal }),
+	);
 	useEffect(() => {
 		const controller = new AbortController();
-		void request(controller.signal).then((result) => {
-			if (controller.signal.aborted) return;
-			setGuilds(result);
-			setGuildId((previous) => result.some((guild) => guild.id === previous) ? previous : result[0]?.id ?? "");
-		}).catch((cause) => {
-			if (!controller.signal.aborted) setError(describeActivityError(cause, "Could not load servers."));
-		});
+		void request(controller.signal)
+			.then((result) => {
+				if (controller.signal.aborted) return;
+				setGuilds(result);
+				setGuildId((previous) =>
+					result.some((guild) => guild.id === previous)
+						? previous
+						: (result[0]?.id ?? ""),
+				);
+			})
+			.catch((cause) => {
+				if (!controller.signal.aborted)
+					setError(
+						describeActivityError(cause, "Could not load servers."),
+					);
+			});
 		return () => controller.abort();
 	}, [reload]);
 
-	if (!guilds) return <section className="admin-app-channels" aria-label="App channel inventory">
-		<ActivitySectionHeading title="App Channels" />
-		<ActivitySectionStatus loading={!error} error={!!error}
-			onRetry={error ? () => { setError(""); setReload((value) => value + 1); } : undefined}>
-			{error || "Loading servers…"}
-		</ActivitySectionStatus>
-	</section>;
+	if (!guilds)
+		return (
+			<section
+				className="admin-app-channels"
+				aria-label="App channel inventory"
+			>
+				<ActivitySectionHeading title="App Channels" />
+				<ActivitySectionStatus
+					loading={!error}
+					error={!!error}
+					onRetry={
+						error
+							? () => {
+									setError("");
+									setReload((value) => value + 1);
+								}
+							: undefined
+					}
+				>
+					{error || "Loading servers…"}
+				</ActivitySectionStatus>
+			</section>
+		);
 	const guild = guilds.find((entry) => entry.id === guildId);
-	return guild ? <AppChannelInventory key={guild.id} guild={guild} guilds={guilds} onGuildChange={setGuildId}
-		readOnly={readOnly} fetchActivityJson={fetchActivityJson} onError={onError} onSuccess={onSuccess} />
-		: <section className="admin-app-channels" aria-label="App channel inventory">
+	return guild ? (
+		<AppChannelInventory
+			key={guild.id}
+			guild={guild}
+			guilds={guilds}
+			onGuildChange={setGuildId}
+			readOnly={readOnly}
+			fetchActivityJson={fetchActivityJson}
+			onError={onError}
+			onSuccess={onSuccess}
+		/>
+	) : (
+		<section
+			className="admin-app-channels"
+			aria-label="App channel inventory"
+		>
 			<ActivitySectionHeading title="App Channels" />
-			<ActivitySectionStatus>No configured servers.</ActivitySectionStatus>
-		</section>;
+			<ActivitySectionStatus>
+				No configured servers.
+			</ActivitySectionStatus>
+		</section>
+	);
 }
 
-function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActivityJson, onError, onSuccess }: Props & {
-	guild: Guild; guilds: Guild[]; onGuildChange: (id: string) => void;
+function AppChannelInventory({
+	guild,
+	guilds,
+	onGuildChange,
+	readOnly,
+	fetchActivityJson,
+	onError,
+	onSuccess,
+}: Props & {
+	guild: Guild;
+	guilds: Guild[];
+	onGuildChange: (id: string) => void;
 }) {
-	const path = endpoint + "/" + encodeURIComponent(guild.id) + "/app-channels";
+	const path =
+		endpoint + "/" + encodeURIComponent(guild.id) + "/app-channels";
 	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 	const [query, setQuery] = useState("");
 	const [unlinkedOnly, setUnlinkedOnly] = useState(false);
@@ -71,18 +168,29 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 	const [deleting, setDeleting] = useState<Channel | null>(null);
 	const [deleteError, setDeleteError] = useState("");
 	const [busy, setBusy] = useState(false);
-	const request = useEffectEvent((signal: AbortSignal) => fetchActivityJson<Snapshot>(path, { signal }));
+	const request = useEffectEvent((signal: AbortSignal) =>
+		fetchActivityJson<Snapshot>(path, { signal }),
+	);
 
 	useEffect(() => {
 		const controller = new AbortController();
-		void request(controller.signal).then((result) => {
-			if (controller.signal.aborted) return;
-			setSnapshot(result);
-		}).catch((cause) => {
-			if (!controller.signal.aborted) setLoadError(describeActivityError(cause, "Could not load app channels."));
-		}).finally(() => {
-			if (!controller.signal.aborted) setLoading(false);
-		});
+		void request(controller.signal)
+			.then((result) => {
+				if (controller.signal.aborted) return;
+				setSnapshot(result);
+			})
+			.catch((cause) => {
+				if (!controller.signal.aborted)
+					setLoadError(
+						describeActivityError(
+							cause,
+							"Could not load app channels.",
+						),
+					);
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setLoading(false);
+			});
 		return () => controller.abort();
 	}, [reload]);
 
@@ -97,111 +205,376 @@ function AppChannelInventory({ guild, guilds, onGuildChange, readOnly, fetchActi
 		setBusy(true);
 		setDeleteError("");
 		try {
-			const result = await fetchActivityJson<{ deleted: boolean }>(path + "/" + encodeURIComponent(deleting.id), { method: "DELETE" });
-			if (!result.deleted) throw new Error("Discord did not confirm deletion.");
+			const result = await fetchActivityJson<{ deleted: boolean }>(
+				path + "/" + encodeURIComponent(deleting.id),
+				{ method: "DELETE" },
+			);
+			if (!result.deleted)
+				throw new Error("Discord did not confirm deletion.");
 			setDeleting(null);
 			refresh();
-			onSuccess(deleting.preview ? "Preview app channel deleted." : "App channel deleted.");
+			onSuccess(
+				deleting.preview
+					? "Preview app channel deleted."
+					: "App channel deleted.",
+			);
 		} catch (cause) {
-			setDeleteError(describeActivityError(cause, "Could not delete the app channel."));
+			setDeleteError(
+				describeActivityError(
+					cause,
+					"Could not delete the app channel.",
+				),
+			);
 		} finally {
 			setBusy(false);
 		}
 	}
 
 	const term = query.trim().toLowerCase();
-	const matches = (...values: (string | undefined)[]) => values.some((value) => value?.toLowerCase().includes(term));
-	const rows = snapshot?.channels.filter((channel) => (!unlinkedOnly || isUnlinked(channel))
-		&& (!term || matches(channel.id, channel.name, channel.category, channel.applicationId,
-		channel.bot?.displayName, channel.bot?.username, ...channel.explicitUsers.flatMap((person) => [person.id, person.displayName, person.username])))) ?? [];
-	const missing = snapshot?.botsWithoutVisibleChannels.filter((bot) => !term || matches(bot.id, bot.displayName, bot.username)) ?? [];
+	const matches = (...values: (string | undefined)[]) =>
+		values.some((value) => value?.toLowerCase().includes(term));
+	const rows =
+		snapshot?.channels.filter(
+			(channel) =>
+				(!unlinkedOnly || isUnlinked(channel)) &&
+				(!term ||
+					matches(
+						channel.id,
+						channel.name,
+						channel.category,
+						channel.applicationId,
+						channel.bot?.displayName,
+						channel.bot?.username,
+						...channel.explicitUsers.flatMap((person) => [
+							person.id,
+							person.displayName,
+							person.username,
+						]),
+					)),
+		) ?? [];
+	const missing =
+		snapshot?.botsWithoutVisibleChannels.filter(
+			(bot) => !term || matches(bot.id, bot.displayName, bot.username),
+		) ?? [];
 
 	function identity(person: Person, preview = false) {
-		return <span className="admin-app-channel-person" key={person.id}>
-			{!preview && <ViewerAvatar viewer={person} onError={onError} className="test-bot-avatar" />}
-			<Text variant="text-sm/normal" tag="span" title={person.id}>{personName(person)}</Text>
-		</span>;
+		return (
+			<span className="admin-app-channel-person" key={person.id}>
+				{!preview && (
+					<ViewerAvatar
+						viewer={person}
+						onError={onError}
+						className="test-bot-avatar"
+					/>
+				)}
+				<Text variant="text-sm/normal" tag="span" title={person.id}>
+					{personName(person)}
+				</Text>
+			</span>
+		);
 	}
 
-	return <section className="admin-app-channels" aria-label="App channel inventory">
-		<ActivitySectionHeading title="App Channels"
-			description="Only channels you can see in Discord are listed. Direct grants don’t show everyone who can view a channel through server permissions or roles."
-			actions={<div className="activity-server-controls">
-					<Select<string> label="Server" options={guilds.map(({ id, name }) => ({ value: id, label: name }))}
-						value={guild.id} onChange={onGuildChange} disabled={busy || !!deleting} fullWidth />
-					<ActionTooltipButton aria-label="Refresh app channels" tooltip="Refresh app channels" icon={RefreshIcon}
-						onClick={refresh} loading={loading} disabled={loading || busy || !!deleting} size="md" variant="secondary" />
-			</div>}
-		/>
-		{snapshot && !loadError && <div className="admin-app-channel-filters">
-				<SearchBar aria-label="Search app channels" placeholder="Search channels, bots, or users"
-					query={query} onChange={setQuery} />
-				<Switch label="Show only unlinked channels" checked={unlinkedOnly} onChange={setUnlinkedOnly} />
-		</div>}
-		{loadError ? <ActivitySectionStatus error onRetry={refresh}>{loadError}</ActivitySectionStatus>
-			: loading ? <ActivitySectionStatus loading>Loading app channels…</ActivitySectionStatus>
-			: snapshot && <>
-				<Text variant="text-sm/medium" color="text-secondary" role="status">
-					{snapshot.channels.length} visible · {snapshot.channels.filter(isUnlinked).length} without an app ID
-				</Text>
-				{missing.length > 0 && <Card padding={12}>
-					<details className="admin-app-channel-missing">
-						<summary>Registered bots with no visible channel ({missing.length})</summary>
-						<div className="admin-app-channel-people">{missing.map((person) => identity(person, snapshot.preview))}</div>
-					</details>
-				</Card>}
-				{!rows.length && <Text variant="text-sm/normal" color="text-secondary">{term ? "No matching app channels." : unlinkedOnly ? "No app channels without an app ID." : "No visible app channels."}</Text>}
-				{rows.length > 0 && <ul className="activity-list admin-app-channel-list" aria-label="Visible app channels">
-				{rows.map((channel) => {
-					const url = "https://discord.com/channels/" + guild.id + "/" + channel.id;
-					return <li key={channel.id} className="activity-list-item admin-app-channel-row">
-						<div className="admin-app-channel-identity">
-							<HashmarkIcon size={20} aria-hidden="true" />
-							<div className="admin-app-channel-copy">
-							<div className="admin-app-channel-title">
-								<Text variant="text-md/semibold" tag="h3">
-									{channel.preview ? channel.name : <a href={url} target="_blank" rel="noreferrer" onClick={(event) => {
-										if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-										event.preventDefault();
-										void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open app channel"));
-									}}>{channel.name}</a>}
-								</Text>
-								{isUnlinked(channel) && <Chip text="No app ID" />}
-								{channel.everyoneDenied && <Chip text="Restricted" />}
-								{channel.protected && <Chip text="Protected" />}
-							</div>
-							{channel.category && <Text variant="text-xs/normal" color="text-subtle">{channel.category}</Text>}
-							</div>
-						</div>
-						<dl className="admin-app-channel-facts">
-							<div><dt>App</dt><dd>{channel.bot ? identity(channel.bot, channel.preview) : channel.applicationId ?? "None linked"}</dd></div>
-							<div><dt>Direct user grants</dt><dd>{channel.explicitUsers.length
-								? channel.explicitUsers.map((person) => identity(person, channel.preview)) : "None"}</dd>
-								{channel.hasRoleGrants && <dd className="admin-app-channel-role-access">Also grants access by role</dd>}
-							</div>
-						</dl>
-						{!readOnly && !channel.protected && <div className="admin-app-channel-action">
-							<ActionTooltipButton aria-label={"Delete app channel " + channel.name}
-								tooltip="Delete app channel" icon={TrashIcon} size="sm" variant="critical-primary"
-								onClick={() => { setDeleteError(""); setDeleting(channel); }} />
-						</div>}
-					</li>;
-				})}
-				</ul>}
-			</>}
-		<Modal open={!readOnly && deleting !== null} onClose={() => { if (!busy) setDeleting(null); }} dismissable={!busy} role="alertdialog" size="sm">
-			<ModalHeader title="Delete app channel?" subtitle={deleting ? "#" + deleting.name + " · " + guild.name : guild.name} />
-			<ModalBody>
-				<Text tag="p" variant="text-sm/normal">{deleting?.preview
-					? "This removes only the sample channel in this preview."
-					: "This permanently deletes the Discord channel and its messages. It won’t remove the bot or its registration."}</Text>
-				{deleteError && <Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{deleteError}</Text>}
-			</ModalBody>
-			<ModalActionBar actions={[
-				{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setDeleting(null) },
-				{ text: "Delete app channel", variant: "critical-primary", disabled: busy || !deleting,
-					loading: busy, onClick: () => void remove() },
-			]} />
-		</Modal>
-	</section>;
+	return (
+		<section
+			className="admin-app-channels"
+			aria-label="App channel inventory"
+		>
+			<ActivitySectionHeading
+				title="App Channels"
+				description="Only channels you can see in Discord are listed. Direct grants don’t show everyone who can view a channel through server permissions or roles."
+				actions={
+					<div className="activity-server-controls">
+						<Select<string>
+							label="Server"
+							options={guilds.map(({ id, name }) => ({
+								value: id,
+								label: name,
+							}))}
+							value={guild.id}
+							onChange={onGuildChange}
+							disabled={busy || !!deleting}
+							fullWidth
+						/>
+						<ActionTooltipButton
+							aria-label="Refresh app channels"
+							tooltip="Refresh app channels"
+							icon={RefreshIcon}
+							onClick={refresh}
+							loading={loading}
+							disabled={loading || busy || !!deleting}
+							size="md"
+							variant="secondary"
+						/>
+					</div>
+				}
+			/>
+			{snapshot && !loadError && (
+				<div className="admin-app-channel-filters">
+					<SearchBar
+						aria-label="Search app channels"
+						placeholder="Search channels, bots, or users"
+						query={query}
+						onChange={setQuery}
+					/>
+					<Switch
+						label="Show only unlinked channels"
+						checked={unlinkedOnly}
+						onChange={setUnlinkedOnly}
+					/>
+				</div>
+			)}
+			{loadError ? (
+				<ActivitySectionStatus error onRetry={refresh}>
+					{loadError}
+				</ActivitySectionStatus>
+			) : loading ? (
+				<ActivitySectionStatus loading>
+					Loading app channels…
+				</ActivitySectionStatus>
+			) : (
+				snapshot && (
+					<>
+						<Text
+							variant="text-sm/medium"
+							color="text-secondary"
+							role="status"
+						>
+							{snapshot.channels.length} visible ·{" "}
+							{snapshot.channels.filter(isUnlinked).length}{" "}
+							without an app ID
+						</Text>
+						{missing.length > 0 && (
+							<Card padding={12}>
+								<details className="admin-app-channel-missing">
+									<summary>
+										Registered bots with no visible channel
+										({missing.length})
+									</summary>
+									<div className="admin-app-channel-people">
+										{missing.map((person) =>
+											identity(person, snapshot.preview),
+										)}
+									</div>
+								</details>
+							</Card>
+						)}
+						{!rows.length && (
+							<Text
+								variant="text-sm/normal"
+								color="text-secondary"
+							>
+								{term
+									? "No matching app channels."
+									: unlinkedOnly
+										? "No app channels without an app ID."
+										: "No visible app channels."}
+							</Text>
+						)}
+						{rows.length > 0 && (
+							<ul
+								className="activity-list admin-app-channel-list"
+								aria-label="Visible app channels"
+							>
+								{rows.map((channel) => {
+									const url =
+										"https://discord.com/channels/" +
+										guild.id +
+										"/" +
+										channel.id;
+									return (
+										<li
+											key={channel.id}
+											className="activity-list-item admin-app-channel-row"
+										>
+											<div className="admin-app-channel-identity">
+												<HashmarkIcon
+													size={20}
+													aria-hidden="true"
+												/>
+												<div className="admin-app-channel-copy">
+													<div className="admin-app-channel-title">
+														<Text
+															variant="text-md/semibold"
+															tag="h3"
+														>
+															{channel.preview ? (
+																channel.name
+															) : (
+																<a
+																	href={url}
+																	target="_blank"
+																	rel="noreferrer"
+																	onClick={(
+																		event,
+																	) => {
+																		if (
+																			event.button !==
+																				0 ||
+																			event.ctrlKey ||
+																			event.metaKey ||
+																			event.shiftKey ||
+																			event.altKey
+																		)
+																			return;
+																		event.preventDefault();
+																		void openActivityLink(
+																			url,
+																		).catch(
+																			(
+																				cause,
+																			) =>
+																				onError(
+																					cause,
+																					"Couldn't open app channel",
+																				),
+																		);
+																	}}
+																>
+																	{
+																		channel.name
+																	}
+																</a>
+															)}
+														</Text>
+														{isUnlinked(
+															channel,
+														) && (
+															<Chip text="No app ID" />
+														)}
+														{channel.everyoneDenied && (
+															<Chip text="Restricted" />
+														)}
+														{channel.protected && (
+															<Chip text="Protected" />
+														)}
+													</div>
+													{channel.category && (
+														<Text
+															variant="text-xs/normal"
+															color="text-subtle"
+														>
+															{channel.category}
+														</Text>
+													)}
+												</div>
+											</div>
+											<dl className="admin-app-channel-facts">
+												<div>
+													<dt>App</dt>
+													<dd>
+														{channel.bot
+															? identity(
+																	channel.bot,
+																	channel.preview,
+																)
+															: (channel.applicationId ??
+																"None linked")}
+													</dd>
+												</div>
+												<div>
+													<dt>Direct user grants</dt>
+													<dd>
+														{channel.explicitUsers
+															.length
+															? channel.explicitUsers.map(
+																	(person) =>
+																		identity(
+																			person,
+																			channel.preview,
+																		),
+																)
+															: "None"}
+													</dd>
+													{channel.hasRoleGrants && (
+														<dd className="admin-app-channel-role-access">
+															Also grants access
+															by role
+														</dd>
+													)}
+												</div>
+											</dl>
+											{!readOnly &&
+												!channel.protected && (
+													<div className="admin-app-channel-action">
+														<ActionTooltipButton
+															aria-label={
+																"Delete app channel " +
+																channel.name
+															}
+															tooltip="Delete app channel"
+															icon={TrashIcon}
+															size="sm"
+															variant="critical-primary"
+															onClick={() => {
+																setDeleteError(
+																	"",
+																);
+																setDeleting(
+																	channel,
+																);
+															}}
+														/>
+													</div>
+												)}
+										</li>
+									);
+								})}
+							</ul>
+						)}
+					</>
+				)
+			)}
+			<Modal
+				open={!readOnly && deleting !== null}
+				onClose={() => {
+					if (!busy) setDeleting(null);
+				}}
+				dismissable={!busy}
+				role="alertdialog"
+				size="sm"
+			>
+				<ModalHeader
+					title="Delete app channel?"
+					subtitle={
+						deleting
+							? "#" + deleting.name + " · " + guild.name
+							: guild.name
+					}
+				/>
+				<ModalBody>
+					<Text tag="p" variant="text-sm/normal">
+						{deleting?.preview
+							? "This removes only the sample channel in this preview."
+							: "This permanently deletes the Discord channel and its messages. It won’t remove the bot or its registration."}
+					</Text>
+					{deleteError && (
+						<Text
+							role="alert"
+							color="text-feedback-critical"
+							variant="text-sm/normal"
+						>
+							{deleteError}
+						</Text>
+					)}
+				</ModalBody>
+				<ModalActionBar
+					actions={[
+						{
+							text: "Cancel",
+							variant: "secondary",
+							disabled: busy,
+							onClick: () => setDeleting(null),
+						},
+						{
+							text: "Delete app channel",
+							variant: "critical-primary",
+							disabled: busy || !deleting,
+							loading: busy,
+							onClick: () => void remove(),
+						},
+					]}
+				/>
+			</Modal>
+		</section>
+	);
 }

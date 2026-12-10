@@ -1,4 +1,7 @@
-import { ActivitySectionHeading, ActivitySectionStatus } from "../activity/activity-heading";
+import {
+	ActivitySectionHeading,
+	ActivitySectionStatus,
+} from "../activity/activity-heading";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import {
 	Button,
@@ -19,14 +22,45 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 
 const endpoint = "/api/v1/admin/servers";
 const none = "none";
-type RoleField = "applicationRoleId" | "libraryDeveloperRoleId" | "botDeveloperRoleId" | "userRoleId";
-const startingPages = [{ value: "trackers", label: "Tracker" }, { value: "test-bots", label: "Manage Apps" }] as const;
-type StartingPage = typeof startingPages[number]["value"];
-type Draft = Record<RoleField, string | null> & { startingPage: StartingPage; hideDocsTab: boolean; libraryMappings: Record<string, string>; libraryRoleMappingsEnabled: boolean; autoAssignApplicationRole: boolean; libraryDevelopersCanViewUnpublished: boolean; botDevelopersCanViewUnpublished: boolean; allowTestingShowcases: boolean; allowAppChannelCreation: boolean; allowAppChannelCategories: boolean; appChannelCategoryId: string | null; appChannelBeforeCategoryId: string | null };
+type RoleField =
+	| "applicationRoleId"
+	| "libraryDeveloperRoleId"
+	| "botDeveloperRoleId"
+	| "userRoleId";
+const startingPages = [
+	{ value: "trackers", label: "Tracker" },
+	{ value: "test-bots", label: "Manage Apps" },
+] as const;
+type StartingPage = (typeof startingPages)[number]["value"];
+type Draft = Record<RoleField, string | null> & {
+	startingPage: StartingPage;
+	hideDocsTab: boolean;
+	libraryMappings: Record<string, string>;
+	libraryRoleMappingsEnabled: boolean;
+	autoAssignApplicationRole: boolean;
+	libraryDevelopersCanViewUnpublished: boolean;
+	botDevelopersCanViewUnpublished: boolean;
+	allowTestingShowcases: boolean;
+	allowAppChannelCreation: boolean;
+	allowAppChannelCategories: boolean;
+	appChannelCategoryId: string | null;
+	appChannelBeforeCategoryId: string | null;
+};
 type Guild = { id: string; name: string; isPrimary: boolean };
 type Role = { id: string; name: string; assignableToBots: boolean };
-type Library = { id: string; name: string; isActive: boolean; discordRoleId?: string | null; language?: string | null };
-type Snapshot = Draft & { revision: number; roles: Role[]; libraries: Library[]; categories?: { id: string; name: string }[] };
+type Library = {
+	id: string;
+	name: string;
+	isActive: boolean;
+	discordRoleId?: string | null;
+	language?: string | null;
+};
+type Snapshot = Draft & {
+	revision: number;
+	roles: Role[];
+	libraries: Library[];
+	categories?: { id: string; name: string }[];
+};
 type Editor = { snapshot: Snapshot; draft: Draft };
 const settingsTabs = [
 	{ id: "server-roles", label: "Roles" },
@@ -34,140 +68,347 @@ const settingsTabs = [
 	{ id: "server-library", label: "Library access" },
 	{ id: "server-channels", label: "App channels" },
 ] as const;
-type SettingsTab = typeof settingsTabs[number]["id"];
+type SettingsTab = (typeof settingsTabs)[number]["id"];
 const roleFields: { key: RoleField; label: string; description: string }[] = [
-	{ key: "applicationRoleId", label: "Application role", description: "Role to give newly added bots." },
-	{ key: "libraryDeveloperRoleId", label: "Library Developer role", description: "Also grants library editing when role mappings are on." },
-	{ key: "botDeveloperRoleId", label: "Bot Developer role", description: "Can manage their own bots and optionally view unpublished trackers." },
-	{ key: "userRoleId", label: "User role", description: "Can manage their own bots, without extra tracker access." },
+	{
+		key: "applicationRoleId",
+		label: "Application role",
+		description: "Role to give newly added bots.",
+	},
+	{
+		key: "libraryDeveloperRoleId",
+		label: "Library Developer role",
+		description: "Also grants library editing when role mappings are on.",
+	},
+	{
+		key: "botDeveloperRoleId",
+		label: "Bot Developer role",
+		description:
+			"Can manage their own bots and optionally view unpublished trackers.",
+	},
+	{
+		key: "userRoleId",
+		label: "User role",
+		description: "Can manage their own bots, without extra tracker access.",
+	},
 ];
 
-function SettingRow({ label, icon, description, children }: { label: string; icon?: ReactNode; description?: string; children: ReactNode }) {
-	return <div className="server-setting-row">
-		<div className="server-setting-copy">
-			<Text tag="p" variant="text-md/semibold">{icon
-				? <span className="server-setting-library-label">{icon}<span>{label}</span></span> : label}</Text>
-			{description && <Text tag="p" variant="text-sm/normal" color="text-secondary">{description}</Text>}
+function SettingRow({
+	label,
+	icon,
+	description,
+	children,
+}: {
+	label: string;
+	icon?: ReactNode;
+	description?: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className="server-setting-row">
+			<div className="server-setting-copy">
+				<Text tag="p" variant="text-md/semibold">
+					{icon ? (
+						<span className="server-setting-library-label">
+							{icon}
+							<span>{label}</span>
+						</span>
+					) : (
+						label
+					)}
+				</Text>
+				{description && (
+					<Text
+						tag="p"
+						variant="text-sm/normal"
+						color="text-secondary"
+					>
+						{description}
+					</Text>
+				)}
+			</div>
+			<div className="server-setting-value">{children}</div>
 		</div>
-		<div className="server-setting-value">{children}</div>
-	</div>;
+	);
 }
 
-function resolveMapping(libraries: Library[], roleId: string, value: string): Library | undefined {
-	if (/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value))
-		return libraries.find((library) => library.id.toLowerCase() === value.toLowerCase());
+function resolveMapping(
+	libraries: Library[],
+	roleId: string,
+	value: string,
+): Library | undefined {
+	if (
+		/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value)
+	)
+		return libraries.find(
+			(library) => library.id.toLowerCase() === value.toLowerCase(),
+		);
 
-	return libraries.find((library) => library.discordRoleId === roleId)
-		?? libraries.find((library) => !library.discordRoleId && library.name.toLowerCase() === value.toLowerCase())
-		?? libraries.find((library) => library.id === value);
+	return (
+		libraries.find((library) => library.discordRoleId === roleId) ??
+		libraries.find(
+			(library) =>
+				!library.discordRoleId &&
+				library.name.toLowerCase() === value.toLowerCase(),
+		) ??
+		libraries.find((library) => library.id === value)
+	);
 }
 
-function LibraryMappingsEditor({ libraries, roles, mappings, disabled, onChange }: {
-	libraries: Library[]; roles: Role[]; mappings: Record<string, string>; disabled: boolean;
+function LibraryMappingsEditor({
+	libraries,
+	roles,
+	mappings,
+	disabled,
+	onChange,
+}: {
+	libraries: Library[];
+	roles: Role[];
+	mappings: Record<string, string>;
+	disabled: boolean;
 	onChange: (mappings: Record<string, string>) => void;
 }) {
 	const mappedRoles = new Map<string, string[]>();
 	const unresolved: [string, string][] = [];
 	for (const [roleId, value] of Object.entries(mappings)) {
 		const library = resolveMapping(libraries, roleId, value);
-		if (library) mappedRoles.set(library.id, [...(mappedRoles.get(library.id) ?? []), roleId]);
+		if (library)
+			mappedRoles.set(library.id, [
+				...(mappedRoles.get(library.id) ?? []),
+				roleId,
+			]);
 		else unresolved.push([roleId, value]);
 	}
-	const roleName = (id: string) => roles.find((role) => role.id === id)?.name ?? "Unavailable role " + id;
+	const roleName = (id: string) =>
+		roles.find((role) => role.id === id)?.name ?? "Unavailable role " + id;
 
-	return <div className="server-setting-group">
-		{libraries.filter((library) => library.isActive || mappedRoles.has(library.id)).map((library) => {
-			const assigned = mappedRoles.get(library.id) ?? [];
-			const current = assigned.length > 1 ? "multiple" : assigned[0] ?? none;
-			const options = [
-				{ value: none, label: "Unmapped" },
-				...roles.filter((role) => assigned.includes(role.id) || library.isActive && !(role.id in mappings))
-					.map((role) => ({ value: role.id, label: role.name })),
-				...assigned.filter((id) => !roles.some((role) => role.id === id))
-					.map((id) => ({ value: id, label: roleName(id), disabled: true })),
-				...(assigned.length > 1 ? [{ value: "multiple", label: "Multiple roles", disabled: true }] : []),
-			];
-			const LanguageIcon = getLanguageIcon(library.language ?? "");
-			return <SettingRow key={library.id} label={library.name} icon={<LanguageIcon size={20} className="library-language-icon" />}
-				description={assigned.length > 1 ? "Existing roles: " + assigned.map(roleName).join(", ") + ". Choose one role to replace them."
-					: library.isActive ? undefined : "Archived library"}>
-				<Combobox aria-label={library.name + " role"} options={options} value={current} disabled={disabled}
-					onChange={(value) => {
-						if (typeof value !== "string" || value === current || value === "multiple") return;
-						const next = { ...mappings };
-						for (const id of assigned) delete next[id];
-						if (value !== none) next[value] = mappings[value] ?? library.id;
-						onChange(next);
-					}} />
-			</SettingRow>;
-		})}
-		{!libraries.some((library) => library.isActive || mappedRoles.has(library.id)) && unresolved.length === 0 &&
-			<Text tag="p" variant="text-sm/normal" color="text-secondary">No libraries to map.</Text>}
-		{unresolved.map(([roleId, value]) => <SettingRow key={roleId} label={value} description={roleName(roleId) + " is mapped to a library no longer in the catalog."}>
-			<Button text="Remove mapping" variant="secondary" size="sm" disabled={disabled} onClick={() => {
-				const next = { ...mappings };
-				delete next[roleId];
-				onChange(next);
-			}} />
-		</SettingRow>)}
-	</div>;
+	return (
+		<div className="server-setting-group">
+			{libraries
+				.filter(
+					(library) =>
+						library.isActive || mappedRoles.has(library.id),
+				)
+				.map((library) => {
+					const assigned = mappedRoles.get(library.id) ?? [];
+					const current =
+						assigned.length > 1
+							? "multiple"
+							: (assigned[0] ?? none);
+					const options = [
+						{ value: none, label: "Unmapped" },
+						...roles
+							.filter(
+								(role) =>
+									assigned.includes(role.id) ||
+									(library.isActive &&
+										!(role.id in mappings)),
+							)
+							.map((role) => ({
+								value: role.id,
+								label: role.name,
+							})),
+						...assigned
+							.filter(
+								(id) => !roles.some((role) => role.id === id),
+							)
+							.map((id) => ({
+								value: id,
+								label: roleName(id),
+								disabled: true,
+							})),
+						...(assigned.length > 1
+							? [
+									{
+										value: "multiple",
+										label: "Multiple roles",
+										disabled: true,
+									},
+								]
+							: []),
+					];
+					const LanguageIcon = getLanguageIcon(
+						library.language ?? "",
+					);
+					return (
+						<SettingRow
+							key={library.id}
+							label={library.name}
+							icon={
+								<LanguageIcon
+									size={20}
+									className="library-language-icon"
+								/>
+							}
+							description={
+								assigned.length > 1
+									? "Existing roles: " +
+										assigned.map(roleName).join(", ") +
+										". Choose one role to replace them."
+									: library.isActive
+										? undefined
+										: "Archived library"
+							}
+						>
+							<Combobox
+								aria-label={library.name + " role"}
+								options={options}
+								value={current}
+								disabled={disabled}
+								onChange={(value) => {
+									if (
+										typeof value !== "string" ||
+										value === current ||
+										value === "multiple"
+									)
+										return;
+									const next = { ...mappings };
+									for (const id of assigned) delete next[id];
+									if (value !== none)
+										next[value] =
+											mappings[value] ?? library.id;
+									onChange(next);
+								}}
+							/>
+						</SettingRow>
+					);
+				})}
+			{!libraries.some(
+				(library) => library.isActive || mappedRoles.has(library.id),
+			) &&
+				unresolved.length === 0 && (
+					<Text
+						tag="p"
+						variant="text-sm/normal"
+						color="text-secondary"
+					>
+						No libraries to map.
+					</Text>
+				)}
+			{unresolved.map(([roleId, value]) => (
+				<SettingRow
+					key={roleId}
+					label={value}
+					description={
+						roleName(roleId) +
+						" is mapped to a library no longer in the catalog."
+					}
+				>
+					<Button
+						text="Remove mapping"
+						variant="secondary"
+						size="sm"
+						disabled={disabled}
+						onClick={() => {
+							const next = { ...mappings };
+							delete next[roleId];
+							onChange(next);
+						}}
+					/>
+				</SettingRow>
+			))}
+		</div>
+	);
 }
 
 function draftOf(value: Snapshot): Draft {
 	return {
-		applicationRoleId: value.applicationRoleId, autoAssignApplicationRole: value.autoAssignApplicationRole ?? false,
-		libraryDeveloperRoleId: value.libraryDeveloperRoleId, libraryDevelopersCanViewUnpublished: value.libraryDevelopersCanViewUnpublished ?? false,
-		botDevelopersCanViewUnpublished: value.botDevelopersCanViewUnpublished ?? false,
+		applicationRoleId: value.applicationRoleId,
+		autoAssignApplicationRole: value.autoAssignApplicationRole ?? false,
+		libraryDeveloperRoleId: value.libraryDeveloperRoleId,
+		libraryDevelopersCanViewUnpublished:
+			value.libraryDevelopersCanViewUnpublished ?? false,
+		botDevelopersCanViewUnpublished:
+			value.botDevelopersCanViewUnpublished ?? false,
 		libraryRoleMappingsEnabled: value.libraryRoleMappingsEnabled ?? false,
 		allowTestingShowcases: value.allowTestingShowcases ?? false,
-		startingPage: value.startingPage === "test-bots" ? "test-bots" : "trackers",
+		startingPage:
+			value.startingPage === "test-bots" ? "test-bots" : "trackers",
 		hideDocsTab: value.hideDocsTab ?? false,
 		allowAppChannelCreation: value.allowAppChannelCreation ?? false,
 		allowAppChannelCategories: value.allowAppChannelCategories ?? false,
 		appChannelCategoryId: value.appChannelCategoryId ?? null,
 		appChannelBeforeCategoryId: value.appChannelBeforeCategoryId ?? null,
-		botDeveloperRoleId: value.botDeveloperRoleId, userRoleId: value.userRoleId, libraryMappings: { ...value.libraryMappings },
+		botDeveloperRoleId: value.botDeveloperRoleId,
+		userRoleId: value.userRoleId,
+		libraryMappings: { ...value.libraryMappings },
 	};
 }
 
-export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { readOnly: boolean; fetchActivityJson: ActivityJsonFetcher; onSaved: () => void }) {
+export function ServerSettingsPanel({
+	readOnly,
+	fetchActivityJson,
+	onSaved,
+}: {
+	readOnly: boolean;
+	fetchActivityJson: ActivityJsonFetcher;
+	onSaved: () => void;
+}) {
 	const [section, setSection] = useState<SettingsTab>("server-roles");
 	const [guilds, setGuilds] = useState<Guild[] | null>(null);
 	const [guildId, setGuildId] = useState("");
 	const [editors, setEditors] = useState<Record<string, Editor>>({});
 	const [loadError, setLoadError] = useState("");
-	const [sync, setSync] = useState<{ guildId: string; message: string; busy: boolean } | null>(null);
+	const [sync, setSync] = useState<{
+		guildId: string;
+		message: string;
+		busy: boolean;
+	} | null>(null);
 	const [saveError, setSaveError] = useState("");
 	const [reload, setReload] = useState(0);
 	const [confirm, setConfirm] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const request = useEffectEvent((path: string, signal: AbortSignal) =>
-		path ? fetchActivityJson<Snapshot>(endpoint + "/" + encodeURIComponent(path) + "/settings", { signal })
-			: fetchActivityJson<Guild[]>(endpoint, { signal }));
+		path
+			? fetchActivityJson<Snapshot>(
+					endpoint + "/" + encodeURIComponent(path) + "/settings",
+					{ signal },
+				)
+			: fetchActivityJson<Guild[]>(endpoint, { signal }),
+	);
 	const editor = editors[guildId];
 
 	useEffect(() => {
 		const controller = new AbortController();
-		void request("", controller.signal).then((result) => {
-			if (controller.signal.aborted || !Array.isArray(result)) return;
-			setGuilds(result);
-			setGuildId((previous) => previous || result[0]?.id || "");
-		}).catch((cause) => { if (!controller.signal.aborted) setLoadError(describeActivityError(cause)); });
+		void request("", controller.signal)
+			.then((result) => {
+				if (controller.signal.aborted || !Array.isArray(result)) return;
+				setGuilds(result);
+				setGuildId((previous) => previous || result[0]?.id || "");
+			})
+			.catch((cause) => {
+				if (!controller.signal.aborted)
+					setLoadError(describeActivityError(cause));
+			});
 		return () => controller.abort();
 	}, [reload]);
 
 	useEffect(() => {
 		if (!guildId || editor) return;
 		const controller = new AbortController();
-		void request(guildId, controller.signal).then((result) => {
-			if (controller.signal.aborted || Array.isArray(result)) return;
-			setEditors((previous) => ({ ...previous, [guildId]: { snapshot: result, draft: draftOf(result) } }));
-		}).catch((cause) => { if (!controller.signal.aborted) setLoadError(describeActivityError(cause)); });
+		void request(guildId, controller.signal)
+			.then((result) => {
+				if (controller.signal.aborted || Array.isArray(result)) return;
+				setEditors((previous) => ({
+					...previous,
+					[guildId]: { snapshot: result, draft: draftOf(result) },
+				}));
+			})
+			.catch((cause) => {
+				if (!controller.signal.aborted)
+					setLoadError(describeActivityError(cause));
+			});
 		return () => controller.abort();
 	}, [guildId, reload, editor]);
 
 	function updateDraft(edit: (draft: Draft) => Draft) {
-		setEditors((previous) => ({ ...previous, [guildId]: { ...previous[guildId], draft: edit(previous[guildId].draft) } }));
+		setEditors((previous) => ({
+			...previous,
+			[guildId]: {
+				...previous[guildId],
+				draft: edit(previous[guildId].draft),
+			},
+		}));
 	}
 
 	async function save() {
@@ -175,13 +416,34 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 		setBusy(true);
 		setSaveError("");
 		try {
-			const draft = editor.draft.libraryRoleMappingsEnabled ? editor.draft
-				: { ...editor.draft, libraryMappings: { ...editor.snapshot.libraryMappings } };
-			const result = await fetchActivityJson<{ revision: number }>(endpoint + "/" + encodeURIComponent(guildId) + "/settings", {
-				method: "PUT", headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ ...draft, expectedRevision: editor.snapshot.revision }),
-			});
-			setEditors((previous) => ({ ...previous, [guildId]: { snapshot: { ...editor.snapshot, ...draft, revision: result.revision }, draft } }));
+			const draft = editor.draft.libraryRoleMappingsEnabled
+				? editor.draft
+				: {
+						...editor.draft,
+						libraryMappings: { ...editor.snapshot.libraryMappings },
+					};
+			const result = await fetchActivityJson<{ revision: number }>(
+				endpoint + "/" + encodeURIComponent(guildId) + "/settings",
+				{
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						...draft,
+						expectedRevision: editor.snapshot.revision,
+					}),
+				},
+			);
+			setEditors((previous) => ({
+				...previous,
+				[guildId]: {
+					snapshot: {
+						...editor.snapshot,
+						...draft,
+						revision: result.revision,
+					},
+					draft,
+				},
+			}));
 			setConfirm(false);
 			onSaved();
 		} catch (cause) {
@@ -192,186 +454,699 @@ export function ServerSettingsPanel({ readOnly, fetchActivityJson, onSaved }: { 
 	}
 
 	const draft = editor?.draft;
-	const testBotsEnabled = !!(draft?.libraryDeveloperRoleId || draft?.botDeveloperRoleId || draft?.userRoleId);
+	const testBotsEnabled = !!(
+		draft?.libraryDeveloperRoleId ||
+		draft?.botDeveloperRoleId ||
+		draft?.userRoleId
+	);
 	const guild = guilds?.find((item) => item.id === guildId);
-	const dirty = !!editor && JSON.stringify(editor.draft) !== JSON.stringify(draftOf(editor.snapshot));
+	const dirty =
+		!!editor &&
+		JSON.stringify(editor.draft) !==
+			JSON.stringify(draftOf(editor.snapshot));
 
 	function renderRoleField(key: RoleField) {
 		if (!editor || !draft) return null;
-		const { label, description } = roleFields.find((role) => role.key === key)!;
-		const options = editor.snapshot.roles.filter((role) => key !== "applicationRoleId" || role.assignableToBots)
-			.map((role) => ({ value: role.id, label: role.name, disabled: false }));
+		const { label, description } = roleFields.find(
+			(role) => role.key === key,
+		)!;
+		const options = editor.snapshot.roles
+			.filter(
+				(role) => key !== "applicationRoleId" || role.assignableToBots,
+			)
+			.map((role) => ({
+				value: role.id,
+				label: role.name,
+				disabled: false,
+			}));
 		const current = draft[key];
-		const privateGrant = key === "libraryDeveloperRoleId" ? "libraryDevelopersCanViewUnpublished"
-			: key === "botDeveloperRoleId" ? "botDevelopersCanViewUnpublished" : null;
+		const privateGrant =
+			key === "libraryDeveloperRoleId"
+				? "libraryDevelopersCanViewUnpublished"
+				: key === "botDeveloperRoleId"
+					? "botDevelopersCanViewUnpublished"
+					: null;
 		if (current && !options.some((role) => role.value === current))
-			options.push({ value: current, label: "Unavailable role " + current, disabled: true });
-		return <SettingRow key={key} label={label} description={description}>
-			<Combobox aria-label={label} value={current ?? none} disabled={busy || readOnly}
-				options={[{ value: none, label: "Off", disabled: false }, ...options]}
-				onChange={(value) => {
-					if (typeof value !== "string") return;
-					updateDraft((previous) => ({
-						...previous, [key]: value === none ? null : value,
-						autoAssignApplicationRole: key === "applicationRoleId" && value === none ? false : previous.autoAssignApplicationRole,
-						...(key === "libraryDeveloperRoleId" && value === none ? { libraryRoleMappingsEnabled: false } : {}),
-						...(privateGrant && previous[key] !== value ? { [privateGrant]: false } : {}),
-					}));
-				}} />
-				{key === "applicationRoleId" && <div className="server-setting-toggle">
-					<Switch label="Auto-assign to new bots" checked={draft.autoAssignApplicationRole} disabled={!draft.applicationRoleId || busy || readOnly}
-						onChange={(checked) => updateDraft((previous) => ({ ...previous, autoAssignApplicationRole: checked }))} />
-				</div>}
-				{privateGrant && <div className="server-setting-toggle">
-					<Switch label="Can view unpublished trackers" checked={draft[privateGrant]} disabled={!current || busy || readOnly}
-						onChange={(checked) => updateDraft((previous) => ({ ...previous, [privateGrant]: checked }))} />
-				</div>}
-			</SettingRow>;
+			options.push({
+				value: current,
+				label: "Unavailable role " + current,
+				disabled: true,
+			});
+		return (
+			<SettingRow key={key} label={label} description={description}>
+				<Combobox
+					aria-label={label}
+					value={current ?? none}
+					disabled={busy || readOnly}
+					options={[
+						{ value: none, label: "Off", disabled: false },
+						...options,
+					]}
+					onChange={(value) => {
+						if (typeof value !== "string") return;
+						updateDraft((previous) => ({
+							...previous,
+							[key]: value === none ? null : value,
+							autoAssignApplicationRole:
+								key === "applicationRoleId" && value === none
+									? false
+									: previous.autoAssignApplicationRole,
+							...(key === "libraryDeveloperRoleId" &&
+							value === none
+								? { libraryRoleMappingsEnabled: false }
+								: {}),
+							...(privateGrant && previous[key] !== value
+								? { [privateGrant]: false }
+								: {}),
+						}));
+					}}
+				/>
+				{key === "applicationRoleId" && (
+					<div className="server-setting-toggle">
+						<Switch
+							label="Auto-assign to new bots"
+							checked={draft.autoAssignApplicationRole}
+							disabled={
+								!draft.applicationRoleId || busy || readOnly
+							}
+							onChange={(checked) =>
+								updateDraft((previous) => ({
+									...previous,
+									autoAssignApplicationRole: checked,
+								}))
+							}
+						/>
+					</div>
+				)}
+				{privateGrant && (
+					<div className="server-setting-toggle">
+						<Switch
+							label="Can view unpublished trackers"
+							checked={draft[privateGrant]}
+							disabled={!current || busy || readOnly}
+							onChange={(checked) =>
+								updateDraft((previous) => ({
+									...previous,
+									[privateGrant]: checked,
+								}))
+							}
+						/>
+					</div>
+				)}
+			</SettingRow>
+		);
 	}
 
-	return <section className="server-settings-panel" aria-label="Server settings">
-		<ActivitySectionHeading title="Server settings" description="Manage roles, library access, and Activity settings for this server."
-			actions={!!guilds?.length && <div className="activity-server-controls">
-				<Select<string> label="Server" fullWidth value={guildId} disabled={busy}
-					options={guilds.map(({ id, name, isPrimary }) => ({ value: id, label: isPrimary ? name + " (Primary)" : name }))}
-					onChange={(value) => { setLoadError(""); setGuildId(value); }} />
-			</div>}
-		/>
-		{loadError ? <ActivitySectionStatus error onRetry={() => { setLoadError(""); setReload((value) => value + 1); }}>{loadError}</ActivitySectionStatus>
-			: !guilds || (!editor && guildId) ? <ActivitySectionStatus loading>Loading server settings…</ActivitySectionStatus> : null}
-		{guilds?.length === 0 && <ActivitySectionStatus>No servers are configured.</ActivitySectionStatus>}
-		{editor && draft && <div className="server-settings-editor">
-			<TabBar type="top-pill" selectedItem={section} aria-label="Server settings sections"
-				onItemSelect={(id) => {
-					const tab = settingsTabs.find((item) => item.id === id);
-					if (tab) setSection(tab.id);
-				}} className="server-settings-tabs">
-				{settingsTabs.map(({ id, label }) => <TabBar.Item key={id} id={id}>{label}</TabBar.Item>)}
-			</TabBar>
-			<TabBar.Panel id="server-roles" aria-label="Roles" hidden={section !== "server-roles"} className="server-settings-fields">
-				<section className="server-setting-group" aria-labelledby="server-bot-setup-heading">
-					<Text id="server-bot-setup-heading" tag="h3" variant="heading-sm/semibold">Bot setup</Text>
-					{renderRoleField("applicationRoleId")}
-				</section>
-				<section className="server-setting-group" aria-labelledby="server-test-bots-heading">
-					<Text id="server-test-bots-heading" tag="h3" variant="heading-sm/semibold">Bot registration access</Text>
-					<Text tag="p" variant="text-sm/normal" color="text-subtle">Any of these roles lets members request, claim, and manage their own bots.</Text>
-					{renderRoleField("libraryDeveloperRoleId")}
-					{renderRoleField("botDeveloperRoleId")}
-					{renderRoleField("userRoleId")}
-					{!testBotsEnabled && <Text tag="p" variant="text-sm/normal" color="text-subtle">Bot registration is off for this server.</Text>}
-				</section>
-			</TabBar.Panel>
-			<TabBar.Panel id="server-activity" aria-label="Activity" hidden={section !== "server-activity"} className="server-settings-fields">
-				<section className="server-setting-group" aria-labelledby="server-activity-heading">
-					<Text id="server-activity-heading" tag="h3" variant="heading-sm/semibold">Activity</Text>
-					<SettingRow label="Starting page" description="Choose what opens when members launch the Activity in this server. Tracker links and existing permissions still apply.">
-						<Select<StartingPage> label="Starting page" fullWidth disabled={busy || readOnly} value={draft.startingPage}
-							options={startingPages.map((page) => ({ ...page }))}
-							onChange={(startingPage) => updateDraft((previous) => ({ ...previous, startingPage }))} />
-					</SettingRow>
-					<SettingRow label="Docs tab" description="Hide the tracker Docs and Diff views when the Activity launches in this server. This doesn’t change who can see unpublished trackers.">
-						<Switch label="Hide Docs tab" checked={draft.hideDocsTab} disabled={busy || readOnly}
-							onChange={(hideDocsTab) => updateDraft((previous) => ({ ...previous, hideDocsTab }))} />
-					</SettingRow>
-				</section>
-			</TabBar.Panel>
-			<TabBar.Panel id="server-library" aria-label="Library access" hidden={section !== "server-library"} className="server-settings-fields">
-				<section className="server-setting-group" aria-labelledby="server-library-access-heading">
-					<Text id="server-library-access-heading" tag="h3" variant="heading-sm/semibold">Library access</Text>
-					{!draft.libraryDeveloperRoleId && <Text tag="p" variant="text-sm/normal" color="text-subtle">Choose a Library Developer role in Roles to enable mappings.</Text>}
-					<SettingRow label="Library role mappings" description="Link server roles to specific libraries. Turning this off keeps the mappings but stops granting editing access through them.">
-						<Switch label="Enable library role mappings" checked={draft.libraryRoleMappingsEnabled}
-							disabled={!draft.libraryDeveloperRoleId || busy || readOnly}
-							onChange={(checked) => updateDraft((previous) => ({ ...previous, libraryRoleMappingsEnabled: checked }))} />
-					</SettingRow>
-					{draft.libraryDeveloperRoleId && draft.libraryRoleMappingsEnabled && <details key={guildId} className="tracker-media-details server-library-mappings">
-						<summary className="tracker-media-summary">
-							<Text tag="span" variant="text-sm/semibold">Manage mappings ({Object.keys(draft.libraryMappings).length})</Text>
-							<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
-						</summary>
-						<LibraryMappingsEditor libraries={editor.snapshot.libraries} roles={editor.snapshot.roles}
-							mappings={draft.libraryMappings} disabled={busy || readOnly}
-							onChange={(libraryMappings) => updateDraft((previous) => ({ ...previous, libraryMappings }))} />
-					</details>}
-				</section>
-				<section className="server-setting-group" aria-labelledby="server-showcases-heading">
-					<Text id="server-showcases-heading" tag="h3" variant="heading-sm/semibold">Component showcases</Text>
-					<SettingRow label="Allow testing showcases" description="Let members of this server try components that are still in testing. These demos always reply privately.">
-						<Switch label="Allow testing showcases" checked={draft.allowTestingShowcases} disabled={busy || readOnly}
-							onChange={(checked) => updateDraft((previous) => ({ ...previous, allowTestingShowcases: checked }))} />
-					</SettingRow>
-				</section>
-			</TabBar.Panel>
-			<TabBar.Panel id="server-channels" aria-label="App channels" hidden={section !== "server-channels"} className="server-settings-fields">
-				<section className="server-setting-group" aria-labelledby="server-app-channels-heading">
-					<Text id="server-app-channels-heading" tag="h3" variant="heading-sm/semibold">App channels</Text>
-					<SettingRow label="Allow app channel creation" description="Let maintainers create app channels for their registered bots from Testing.">
-						<Switch label="Allow app channel creation" checked={draft.allowAppChannelCreation} disabled={busy || readOnly}
-							onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCreation: checked,
-								allowAppChannelCategories: checked && previous.allowAppChannelCategories }))} />
-					</SettingRow>
-					<SettingRow label="Default category" description="Individual app channels are created here.">
-						<Select<string> label="Default category" fullWidth disabled={busy || readOnly} value={draft.appChannelCategoryId ?? none}
-							options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
-							onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelCategoryId: value === none ? null : value }))} />
-					</SettingRow>
-					<SettingRow label="Allow categories" description="Let maintainers group app channels for multiple bots under one category.">
-						<Switch label="Allow categories" checked={draft.allowAppChannelCategories} disabled={busy || readOnly || !draft.allowAppChannelCreation}
-							onChange={(checked) => updateDraft((previous) => ({ ...previous, allowAppChannelCategories: checked }))} />
-					</SettingRow>
-					<SettingRow label="Place new categories before" description="New categories appear immediately before the selected category.">
-						<Select<string> label="Place new categories before" fullWidth disabled={busy || readOnly} value={draft.appChannelBeforeCategoryId ?? none}
-							options={[{ value: none, label: "Not set" }, ...(editor.snapshot.categories ?? []).map((category) => ({ value: category.id, label: category.name }))]}
-							onChange={(value) => updateDraft((previous) => ({ ...previous, appChannelBeforeCategoryId: value === none ? null : value }))} />
-					</SettingRow>
-					<SettingRow label="Sync existing app channels" description="Match live Discord channels to registered bots by application ID. This does not change Discord permissions.">
-						<Button text="Map / sync" variant="secondary" disabled={busy || readOnly || (sync?.guildId === guildId && sync.busy)}
-							onClick={async () => {
-								setSync({ guildId, busy: true, message: "" });
-								try {
-									const { matched, unmatched } = await fetchActivityJson<{ matched: number; unmatched: number }>(
-										endpoint + "/" + encodeURIComponent(guildId) + "/app-channels/sync", { method: "POST" });
-									setSync({ guildId, busy: false, message: `${matched} matched · ${unmatched} unmatched` });
-								} catch (cause) {
-									setSync({ guildId, busy: false, message: describeActivityError(cause, "Could not sync app channels.") });
-								}
-							}} />
-						{sync?.guildId === guildId && sync.message && <Text variant="text-sm/normal" role="status">{sync.message}</Text>}
-					</SettingRow>
-				</section>
-			</TabBar.Panel>
-			{!readOnly && <footer className="server-settings-footer">
-				{dirty && <Text variant="text-sm/normal" color="text-subtle" role="status">Unsaved changes</Text>}
-				<Button text="Review changes" variant="primary" disabled={!dirty || busy}
-					onClick={() => { setSaveError(""); setConfirm(true); }} />
-			</footer>}
-			<Modal open={confirm} onClose={() => setConfirm(false)} dismissable={!busy} size="sm">
-				<ModalHeader title="Save server settings?" subtitle={guild?.name} />
-				<ModalBody>
-					<Text tag="p" variant="text-sm/normal">{testBotsEnabled
-						? "Bot registration will be available to members with at least one configured Library Developer, Bot Developer, or User role." : "Bot registration will be unavailable to members of this server."}</Text>
-					<Text tag="p" variant="text-sm/normal">{[draft.libraryDevelopersCanViewUnpublished ? "Library Developers" : null,
-						draft.botDevelopersCanViewUnpublished ? "Bot Developers" : null].filter(Boolean).join(" and ") || "No developer role"}
-						{draft.libraryDevelopersCanViewUnpublished || draft.botDevelopersCanViewUnpublished
-							? " will be able to view unpublished trackers." : " will grant access to unpublished trackers."}</Text>
-					{editor.snapshot.libraryRoleMappingsEnabled && !draft.libraryRoleMappingsEnabled && <Text tag="p" variant="text-sm/normal">Library role mappings will stop granting edit access. Saved mappings will be kept.</Text>}
-					{draft.startingPage !== draftOf(editor.snapshot).startingPage && <Text tag="p" variant="text-sm/normal">
-						New Activity launches in this server will open {startingPages.find((page) => page.value === draft.startingPage)?.label}. Members without access will open Tracker.
-					</Text>}
-					{draft.hideDocsTab !== draftOf(editor.snapshot).hideDocsTab && <Text tag="p" variant="text-sm/normal">
-						{draft.hideDocsTab ? "Docs and Diff will be unavailable when the Activity launches in this server." : "Members with Docs access can open Docs and Diff in this server again."}
-					</Text>}
-					{draft.allowTestingShowcases !== editor.snapshot.allowTestingShowcases && <Text tag="p" variant="text-sm/normal">
-						{draft.allowTestingShowcases ? "Members will be able to run private showcases for features in testing." : "Showcases for features in testing will be disabled in this server."}
-					</Text>}
-					{saveError && <Text tag="p" variant="text-sm/normal" color="text-feedback-critical" role="alert">{saveError}</Text>}
-				</ModalBody>
-				<ModalActionBar actions={[
-					{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setConfirm(false) },
-					{ text: "Save settings", variant: "primary", loading: busy, onClick: () => void save() },
-				]} />
-			</Modal>
-		</div>}
-	</section>;
+	return (
+		<section className="server-settings-panel" aria-label="Server settings">
+			<ActivitySectionHeading
+				title="Server settings"
+				description="Manage roles, library access, and Activity settings for this server."
+				actions={
+					!!guilds?.length && (
+						<div className="activity-server-controls">
+							<Select<string>
+								label="Server"
+								fullWidth
+								value={guildId}
+								disabled={busy}
+								options={guilds.map(
+									({ id, name, isPrimary }) => ({
+										value: id,
+										label: isPrimary
+											? name + " (Primary)"
+											: name,
+									}),
+								)}
+								onChange={(value) => {
+									setLoadError("");
+									setGuildId(value);
+								}}
+							/>
+						</div>
+					)
+				}
+			/>
+			{loadError ? (
+				<ActivitySectionStatus
+					error
+					onRetry={() => {
+						setLoadError("");
+						setReload((value) => value + 1);
+					}}
+				>
+					{loadError}
+				</ActivitySectionStatus>
+			) : !guilds || (!editor && guildId) ? (
+				<ActivitySectionStatus loading>
+					Loading server settings…
+				</ActivitySectionStatus>
+			) : null}
+			{guilds?.length === 0 && (
+				<ActivitySectionStatus>
+					No servers are configured.
+				</ActivitySectionStatus>
+			)}
+			{editor && draft && (
+				<div className="server-settings-editor">
+					<TabBar
+						type="top-pill"
+						selectedItem={section}
+						aria-label="Server settings sections"
+						onItemSelect={(id) => {
+							const tab = settingsTabs.find(
+								(item) => item.id === id,
+							);
+							if (tab) setSection(tab.id);
+						}}
+						className="server-settings-tabs"
+					>
+						{settingsTabs.map(({ id, label }) => (
+							<TabBar.Item key={id} id={id}>
+								{label}
+							</TabBar.Item>
+						))}
+					</TabBar>
+					<TabBar.Panel
+						id="server-roles"
+						aria-label="Roles"
+						hidden={section !== "server-roles"}
+						className="server-settings-fields"
+					>
+						<section
+							className="server-setting-group"
+							aria-labelledby="server-bot-setup-heading"
+						>
+							<Text
+								id="server-bot-setup-heading"
+								tag="h3"
+								variant="heading-sm/semibold"
+							>
+								Bot setup
+							</Text>
+							{renderRoleField("applicationRoleId")}
+						</section>
+						<section
+							className="server-setting-group"
+							aria-labelledby="server-test-bots-heading"
+						>
+							<Text
+								id="server-test-bots-heading"
+								tag="h3"
+								variant="heading-sm/semibold"
+							>
+								Bot registration access
+							</Text>
+							<Text
+								tag="p"
+								variant="text-sm/normal"
+								color="text-subtle"
+							>
+								Any of these roles lets members request, claim,
+								and manage their own bots.
+							</Text>
+							{renderRoleField("libraryDeveloperRoleId")}
+							{renderRoleField("botDeveloperRoleId")}
+							{renderRoleField("userRoleId")}
+							{!testBotsEnabled && (
+								<Text
+									tag="p"
+									variant="text-sm/normal"
+									color="text-subtle"
+								>
+									Bot registration is off for this server.
+								</Text>
+							)}
+						</section>
+					</TabBar.Panel>
+					<TabBar.Panel
+						id="server-activity"
+						aria-label="Activity"
+						hidden={section !== "server-activity"}
+						className="server-settings-fields"
+					>
+						<section
+							className="server-setting-group"
+							aria-labelledby="server-activity-heading"
+						>
+							<Text
+								id="server-activity-heading"
+								tag="h3"
+								variant="heading-sm/semibold"
+							>
+								Activity
+							</Text>
+							<SettingRow
+								label="Starting page"
+								description="Choose what opens when members launch the Activity in this server. Tracker links and existing permissions still apply."
+							>
+								<Select<StartingPage>
+									label="Starting page"
+									fullWidth
+									disabled={busy || readOnly}
+									value={draft.startingPage}
+									options={startingPages.map((page) => ({
+										...page,
+									}))}
+									onChange={(startingPage) =>
+										updateDraft((previous) => ({
+											...previous,
+											startingPage,
+										}))
+									}
+								/>
+							</SettingRow>
+							<SettingRow
+								label="Docs tab"
+								description="Hide the tracker Docs and Diff views when the Activity launches in this server. This doesn’t change who can see unpublished trackers."
+							>
+								<Switch
+									label="Hide Docs tab"
+									checked={draft.hideDocsTab}
+									disabled={busy || readOnly}
+									onChange={(hideDocsTab) =>
+										updateDraft((previous) => ({
+											...previous,
+											hideDocsTab,
+										}))
+									}
+								/>
+							</SettingRow>
+						</section>
+					</TabBar.Panel>
+					<TabBar.Panel
+						id="server-library"
+						aria-label="Library access"
+						hidden={section !== "server-library"}
+						className="server-settings-fields"
+					>
+						<section
+							className="server-setting-group"
+							aria-labelledby="server-library-access-heading"
+						>
+							<Text
+								id="server-library-access-heading"
+								tag="h3"
+								variant="heading-sm/semibold"
+							>
+								Library access
+							</Text>
+							{!draft.libraryDeveloperRoleId && (
+								<Text
+									tag="p"
+									variant="text-sm/normal"
+									color="text-subtle"
+								>
+									Choose a Library Developer role in Roles to
+									enable mappings.
+								</Text>
+							)}
+							<SettingRow
+								label="Library role mappings"
+								description="Link server roles to specific libraries. Turning this off keeps the mappings but stops granting editing access through them."
+							>
+								<Switch
+									label="Enable library role mappings"
+									checked={draft.libraryRoleMappingsEnabled}
+									disabled={
+										!draft.libraryDeveloperRoleId ||
+										busy ||
+										readOnly
+									}
+									onChange={(checked) =>
+										updateDraft((previous) => ({
+											...previous,
+											libraryRoleMappingsEnabled: checked,
+										}))
+									}
+								/>
+							</SettingRow>
+							{draft.libraryDeveloperRoleId &&
+								draft.libraryRoleMappingsEnabled && (
+									<details
+										key={guildId}
+										className="tracker-media-details server-library-mappings"
+									>
+										<summary className="tracker-media-summary">
+											<Text
+												tag="span"
+												variant="text-sm/semibold"
+											>
+												Manage mappings (
+												{
+													Object.keys(
+														draft.libraryMappings,
+													).length
+												}
+												)
+											</Text>
+											<ChevronSmallDownIcon
+												className="tracker-media-chevron"
+												size={20}
+												aria-hidden="true"
+											/>
+										</summary>
+										<LibraryMappingsEditor
+											libraries={
+												editor.snapshot.libraries
+											}
+											roles={editor.snapshot.roles}
+											mappings={draft.libraryMappings}
+											disabled={busy || readOnly}
+											onChange={(libraryMappings) =>
+												updateDraft((previous) => ({
+													...previous,
+													libraryMappings,
+												}))
+											}
+										/>
+									</details>
+								)}
+						</section>
+						<section
+							className="server-setting-group"
+							aria-labelledby="server-showcases-heading"
+						>
+							<Text
+								id="server-showcases-heading"
+								tag="h3"
+								variant="heading-sm/semibold"
+							>
+								Component showcases
+							</Text>
+							<SettingRow
+								label="Allow testing showcases"
+								description="Let members of this server try components that are still in testing. These demos always reply privately."
+							>
+								<Switch
+									label="Allow testing showcases"
+									checked={draft.allowTestingShowcases}
+									disabled={busy || readOnly}
+									onChange={(checked) =>
+										updateDraft((previous) => ({
+											...previous,
+											allowTestingShowcases: checked,
+										}))
+									}
+								/>
+							</SettingRow>
+						</section>
+					</TabBar.Panel>
+					<TabBar.Panel
+						id="server-channels"
+						aria-label="App channels"
+						hidden={section !== "server-channels"}
+						className="server-settings-fields"
+					>
+						<section
+							className="server-setting-group"
+							aria-labelledby="server-app-channels-heading"
+						>
+							<Text
+								id="server-app-channels-heading"
+								tag="h3"
+								variant="heading-sm/semibold"
+							>
+								App channels
+							</Text>
+							<SettingRow
+								label="Allow app channel creation"
+								description="Let maintainers create app channels for their registered bots from Testing."
+							>
+								<Switch
+									label="Allow app channel creation"
+									checked={draft.allowAppChannelCreation}
+									disabled={busy || readOnly}
+									onChange={(checked) =>
+										updateDraft((previous) => ({
+											...previous,
+											allowAppChannelCreation: checked,
+											allowAppChannelCategories:
+												checked &&
+												previous.allowAppChannelCategories,
+										}))
+									}
+								/>
+							</SettingRow>
+							<SettingRow
+								label="Default category"
+								description="Individual app channels are created here."
+							>
+								<Select<string>
+									label="Default category"
+									fullWidth
+									disabled={busy || readOnly}
+									value={draft.appChannelCategoryId ?? none}
+									options={[
+										{ value: none, label: "Not set" },
+										...(
+											editor.snapshot.categories ?? []
+										).map((category) => ({
+											value: category.id,
+											label: category.name,
+										})),
+									]}
+									onChange={(value) =>
+										updateDraft((previous) => ({
+											...previous,
+											appChannelCategoryId:
+												value === none ? null : value,
+										}))
+									}
+								/>
+							</SettingRow>
+							<SettingRow
+								label="Allow categories"
+								description="Let maintainers group app channels for multiple bots under one category."
+							>
+								<Switch
+									label="Allow categories"
+									checked={draft.allowAppChannelCategories}
+									disabled={
+										busy ||
+										readOnly ||
+										!draft.allowAppChannelCreation
+									}
+									onChange={(checked) =>
+										updateDraft((previous) => ({
+											...previous,
+											allowAppChannelCategories: checked,
+										}))
+									}
+								/>
+							</SettingRow>
+							<SettingRow
+								label="Place new categories before"
+								description="New categories appear immediately before the selected category."
+							>
+								<Select<string>
+									label="Place new categories before"
+									fullWidth
+									disabled={busy || readOnly}
+									value={
+										draft.appChannelBeforeCategoryId ?? none
+									}
+									options={[
+										{ value: none, label: "Not set" },
+										...(
+											editor.snapshot.categories ?? []
+										).map((category) => ({
+											value: category.id,
+											label: category.name,
+										})),
+									]}
+									onChange={(value) =>
+										updateDraft((previous) => ({
+											...previous,
+											appChannelBeforeCategoryId:
+												value === none ? null : value,
+										}))
+									}
+								/>
+							</SettingRow>
+							<SettingRow
+								label="Sync existing app channels"
+								description="Match live Discord channels to registered bots by application ID. This does not change Discord permissions."
+							>
+								<Button
+									text="Map / sync"
+									variant="secondary"
+									disabled={
+										busy ||
+										readOnly ||
+										(sync?.guildId === guildId && sync.busy)
+									}
+									onClick={async () => {
+										setSync({
+											guildId,
+											busy: true,
+											message: "",
+										});
+										try {
+											const { matched, unmatched } =
+												await fetchActivityJson<{
+													matched: number;
+													unmatched: number;
+												}>(
+													endpoint +
+														"/" +
+														encodeURIComponent(
+															guildId,
+														) +
+														"/app-channels/sync",
+													{ method: "POST" },
+												);
+											setSync({
+												guildId,
+												busy: false,
+												message: `${matched} matched · ${unmatched} unmatched`,
+											});
+										} catch (cause) {
+											setSync({
+												guildId,
+												busy: false,
+												message: describeActivityError(
+													cause,
+													"Could not sync app channels.",
+												),
+											});
+										}
+									}}
+								/>
+								{sync?.guildId === guildId && sync.message && (
+									<Text
+										variant="text-sm/normal"
+										role="status"
+									>
+										{sync.message}
+									</Text>
+								)}
+							</SettingRow>
+						</section>
+					</TabBar.Panel>
+					{!readOnly && (
+						<footer className="server-settings-footer">
+							{dirty && (
+								<Text
+									variant="text-sm/normal"
+									color="text-subtle"
+									role="status"
+								>
+									Unsaved changes
+								</Text>
+							)}
+							<Button
+								text="Review changes"
+								variant="primary"
+								disabled={!dirty || busy}
+								onClick={() => {
+									setSaveError("");
+									setConfirm(true);
+								}}
+							/>
+						</footer>
+					)}
+					<Modal
+						open={confirm}
+						onClose={() => setConfirm(false)}
+						dismissable={!busy}
+						size="sm"
+					>
+						<ModalHeader
+							title="Save server settings?"
+							subtitle={guild?.name}
+						/>
+						<ModalBody>
+							<Text tag="p" variant="text-sm/normal">
+								{testBotsEnabled
+									? "Bot registration will be available to members with at least one configured Library Developer, Bot Developer, or User role."
+									: "Bot registration will be unavailable to members of this server."}
+							</Text>
+							<Text tag="p" variant="text-sm/normal">
+								{[
+									draft.libraryDevelopersCanViewUnpublished
+										? "Library Developers"
+										: null,
+									draft.botDevelopersCanViewUnpublished
+										? "Bot Developers"
+										: null,
+								]
+									.filter(Boolean)
+									.join(" and ") || "No developer role"}
+								{draft.libraryDevelopersCanViewUnpublished ||
+								draft.botDevelopersCanViewUnpublished
+									? " will be able to view unpublished trackers."
+									: " will grant access to unpublished trackers."}
+							</Text>
+							{editor.snapshot.libraryRoleMappingsEnabled &&
+								!draft.libraryRoleMappingsEnabled && (
+									<Text tag="p" variant="text-sm/normal">
+										Library role mappings will stop granting
+										edit access. Saved mappings will be
+										kept.
+									</Text>
+								)}
+							{draft.startingPage !==
+								draftOf(editor.snapshot).startingPage && (
+								<Text tag="p" variant="text-sm/normal">
+									New Activity launches in this server will
+									open{" "}
+									{
+										startingPages.find(
+											(page) =>
+												page.value ===
+												draft.startingPage,
+										)?.label
+									}
+									. Members without access will open Tracker.
+								</Text>
+							)}
+							{draft.hideDocsTab !==
+								draftOf(editor.snapshot).hideDocsTab && (
+								<Text tag="p" variant="text-sm/normal">
+									{draft.hideDocsTab
+										? "Docs and Diff will be unavailable when the Activity launches in this server."
+										: "Members with Docs access can open Docs and Diff in this server again."}
+								</Text>
+							)}
+							{draft.allowTestingShowcases !==
+								editor.snapshot.allowTestingShowcases && (
+								<Text tag="p" variant="text-sm/normal">
+									{draft.allowTestingShowcases
+										? "Members will be able to run private showcases for features in testing."
+										: "Showcases for features in testing will be disabled in this server."}
+								</Text>
+							)}
+							{saveError && (
+								<Text
+									tag="p"
+									variant="text-sm/normal"
+									color="text-feedback-critical"
+									role="alert"
+								>
+									{saveError}
+								</Text>
+							)}
+						</ModalBody>
+						<ModalActionBar
+							actions={[
+								{
+									text: "Cancel",
+									variant: "secondary",
+									disabled: busy,
+									onClick: () => setConfirm(false),
+								},
+								{
+									text: "Save settings",
+									variant: "primary",
+									loading: busy,
+									onClick: () => void save(),
+								},
+							]}
+						/>
+					</Modal>
+				</div>
+			)}
+		</section>
+	);
 }

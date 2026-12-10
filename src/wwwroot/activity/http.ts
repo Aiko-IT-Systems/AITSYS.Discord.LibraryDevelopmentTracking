@@ -1,20 +1,35 @@
-export function describeActivityError(cause: unknown, fallback = "The Activity did not provide an error message."): string {
+export function describeActivityError(
+	cause: unknown,
+	fallback = "The Activity did not provide an error message.",
+): string {
 	if (typeof cause === "string")
-		return cause.trim() === "[object Object]" ? fallback : cause.trim().slice(0, 400) || fallback;
+		return cause.trim() === "[object Object]"
+			? fallback
+			: cause.trim().slice(0, 400) || fallback;
 
 	if (typeof cause === "object" && cause !== null) {
-		const value = cause as { message?: unknown; code?: unknown; data?: unknown };
-		const nested = typeof value.data === "object" && value.data !== null
-			? value.data as { message?: unknown; code?: unknown }
-			: null;
-		const message = [value.message, nested?.message].find((item): item is string =>
-			typeof item === "string" && item.trim() !== "" && item.trim() !== "[object Object]");
-		const code = [value.code, nested?.code].find((item) =>
-			(typeof item === "number" && Number.isFinite(item)) || (typeof item === "string" && /^[A-Z0-9_-]{1,32}$/i.test(item)));
-		if (message)
-			return message.trim().slice(0, 400);
-		if (code !== undefined)
-			return `${fallback} (Code ${code}.)`;
+		const value = cause as {
+			message?: unknown;
+			code?: unknown;
+			data?: unknown;
+		};
+		const nested =
+			typeof value.data === "object" && value.data !== null
+				? (value.data as { message?: unknown; code?: unknown })
+				: null;
+		const message = [value.message, nested?.message].find(
+			(item): item is string =>
+				typeof item === "string" &&
+				item.trim() !== "" &&
+				item.trim() !== "[object Object]",
+		);
+		const code = [value.code, nested?.code].find(
+			(item) =>
+				(typeof item === "number" && Number.isFinite(item)) ||
+				(typeof item === "string" && /^[A-Z0-9_-]{1,32}$/i.test(item)),
+		);
+		if (message) return message.trim().slice(0, 400);
+		if (code !== undefined) return `${fallback} (Code ${code}.)`;
 	}
 
 	return fallback;

@@ -8,7 +8,10 @@ export type RegistryRequestGate = {
 	tryRun: (request: () => Promise<void>) => Promise<void>;
 };
 
-export function useRegistryRoster(fetchActivityJson: ActivityJsonFetcher, onError: (cause: unknown, title: string) => void) {
+export function useRegistryRoster(
+	fetchActivityJson: ActivityJsonFetcher,
+	onError: (cause: unknown, title: string) => void,
+) {
 	const [snapshot, setSnapshot] = useState<RegistrySnapshot | null>(null);
 	const [guildId, setGuildId] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -34,10 +37,20 @@ export function useRegistryRoster(fetchActivityJson: ActivityJsonFetcher, onErro
 	async function load(nextGuildId = guildId, onLoaded?: () => void) {
 		await requestGate.tryRun(async () => {
 			try {
-				const url = (id: string) => id ? registryEndpoint + "?" + new URLSearchParams({ guildId: id }) : registryEndpoint;
-				const result = await fetchActivityJson<RegistrySnapshot>(url(nextGuildId));
+				const url = (id: string) =>
+					id
+						? registryEndpoint +
+							"?" +
+							new URLSearchParams({ guildId: id })
+						: registryEndpoint;
+				const result = await fetchActivityJson<RegistrySnapshot>(
+					url(nextGuildId),
+				);
 				const first = result.guilds[0]?.id;
-				const selected = !nextGuildId && first ? await fetchActivityJson<RegistrySnapshot>(url(first)) : result;
+				const selected =
+					!nextGuildId && first
+						? await fetchActivityJson<RegistrySnapshot>(url(first))
+						: result;
 				setSnapshot(selected);
 				onLoaded?.();
 				setGuildId(nextGuildId || first || "");

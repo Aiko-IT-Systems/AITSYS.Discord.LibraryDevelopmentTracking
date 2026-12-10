@@ -1,17 +1,28 @@
 import type { Library } from "./model";
-import { type RadioGroupOption, Text, Anchor, CircleInfoIcon, BasePopover } from "@discord/mana";
+import {
+	type RadioGroupOption,
+	Text,
+	Anchor,
+	CircleInfoIcon,
+	BasePopover,
+} from "@discord/mana";
 import { isGitHubRepositoryUrl } from "./field-values";
 import { openActivityLink } from "../activity/discord-actions";
 import { useRef, useState } from "react";
 import { ActionTooltipButton } from "../action-tooltip-button";
 
-export function isOwnLibrary(library: Library, assignedNames: readonly string[] | undefined) {
+export function isOwnLibrary(
+	library: Library,
+	assignedNames: readonly string[] | undefined,
+) {
 	const currentName = library.name.toLowerCase();
 	const configuredName = library.libraryRoleName?.toLowerCase();
-	return assignedNames?.some((name) => {
-		const match = name.toLowerCase();
-		return match === currentName || match === configuredName;
-	}) === true;
+	return (
+		assignedNames?.some((name) => {
+			const match = name.toLowerCase();
+			return match === currentName || match === configuredName;
+		}) === true
+	);
 }
 
 export const librarySortCollator = new Intl.Collator(undefined, {
@@ -86,13 +97,7 @@ export function getImplementationLinkLabel(library: Library): string {
 export function LibraryLink({ library }: { library: Library }) {
 	const url = library.repositoryUrl;
 	if (!url || !isGitHubRepositoryUrl(url)) {
-		return (
-			<Text
-				variant="text-md/normal"
-			>
-				{library.name}
-			</Text>
-		);
+		return <Text variant="text-md/normal">{library.name}</Text>;
 	}
 
 	return (
@@ -162,7 +167,9 @@ export function LibraryNotes({
 				variant="secondary"
 				icon={CircleInfoIcon}
 				aria-label={`View notes for ${name}`}
-				tooltip={note ? `View notes for ${name}` : "No implementation note"}
+				tooltip={
+					note ? `View notes for ${name}` : "No implementation note"
+				}
 				disabled={!note}
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}

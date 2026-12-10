@@ -1,28 +1,51 @@
 import type { ViewerIdentity } from "../activity/session";
 import { useState, useRef, useEffect } from "react";
 
-export type PresenceEditor = Pick<ViewerIdentity, "id" | "username" | "displayName" | "avatarHash">;
+export type PresenceEditor = Pick<
+	ViewerIdentity,
+	"id" | "username" | "displayName" | "avatarHash"
+>;
 
 type BusyEditors = Record<string, PresenceEditor>;
 
-type Claim = { state: "acquired" | "busy" | "missing" | "unavailable"; editor?: PresenceEditor | null };
+type Claim = {
+	state: "acquired" | "busy" | "missing" | "unavailable";
+	editor?: PresenceEditor | null;
+};
 
-type ActivityFetcher = <T>(input: RequestInfo | URL, init?: RequestInit) => Promise<T>;
+type ActivityFetcher = <T>(
+	input: RequestInfo | URL,
+	init?: RequestInit,
+) => Promise<T>;
 
 const empty: BusyEditors = {};
 
 function sameEditors(a: BusyEditors, b: BusyEditors) {
 	const entries = Object.entries(a);
-	return entries.length === Object.keys(b).length && entries.every(([id, previous]) => {
-		const next = b[id];
-		return next?.id === previous.id && next.username === previous.username
-			&& next.displayName === previous.displayName && next.avatarHash === previous.avatarHash;
-	});
+	return (
+		entries.length === Object.keys(b).length &&
+		entries.every(([id, previous]) => {
+			const next = b[id];
+			return (
+				next?.id === previous.id &&
+				next.username === previous.username &&
+				next.displayName === previous.displayName &&
+				next.avatarHash === previous.avatarHash
+			);
+		})
+	);
 }
 
-export function useLibraryEditPresence(featureId: string | null, listen: boolean, fetchActivityJson: ActivityFetcher) {
+export function useLibraryEditPresence(
+	featureId: string | null,
+	listen: boolean,
+	fetchActivityJson: ActivityFetcher,
+) {
 	const [tab] = useState(() => crypto.randomUUID());
-	const [snapshot, setSnapshot] = useState<{ featureId: string; editors: BusyEditors } | null>(null);
+	const [snapshot, setSnapshot] = useState<{
+		featureId: string;
+		editors: BusyEditors;
+	} | null>(null);
 	const currentFeature = useRef(featureId);
 	currentFeature.current = featureId;
 	const watchCleanup = useRef<(() => void) | null>(null);
@@ -41,11 +64,16 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 		if (!featureId || !listen || typeof EventSource === "undefined") return;
 		let stream: EventSource;
 		try {
-			stream = new EventSource(`/api/v1/activity/trackers/${encodeURIComponent(featureId)}/edit-presence?tab=${tab}`);
+			stream = new EventSource(
+				`/api/v1/activity/trackers/${encodeURIComponent(featureId)}/edit-presence?tab=${tab}`,
+			);
 		} catch {
 			return;
 		}
-		const clear = () => setSnapshot((previous) => previous?.featureId === featureId ? null : previous);
+		const clear = () =>
+			setSnapshot((previous) =>
+				previous?.featureId === featureId ? null : previous,
+			);
 		let deadline: number | undefined;
 		const resetDeadline = () => {
 			window.clearTimeout(deadline);
@@ -53,9 +81,15 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 		};
 		stream.addEventListener("presence", (event) => {
 			try {
-				const editors = JSON.parse((event as MessageEvent<string>).data) as BusyEditors;
-				setSnapshot((previous) => previous?.featureId === featureId && sameEditors(previous.editors, editors)
-					? previous : { featureId, editors });
+				const editors = JSON.parse(
+					(event as MessageEvent<string>).data,
+				) as BusyEditors;
+				setSnapshot((previous) =>
+					previous?.featureId === featureId &&
+					sameEditors(previous.editors, editors)
+						? previous
+						: { featureId, editors },
+				);
 				resetDeadline();
 			} catch {
 				clear();
@@ -70,19 +104,28 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 	}, [featureId, listen, tab]);
 
 	function release(id: string, leaseId: string) {
-		void fetch(`/api/v1/activity/implementations/${encodeURIComponent(id)}/edit-presence?tab=${tab}&leaseId=${leaseId}`, {
-			method: "DELETE", keepalive: true,
-		}).catch(() => { /* An abandoned lease expires automatically. */ });
+		void fetch(
+			`/api/v1/activity/implementations/${encodeURIComponent(id)}/edit-presence?tab=${tab}&leaseId=${leaseId}`,
+			{
+				method: "DELETE",
+				keepalive: true,
+			},
+		).catch(() => {
+			/* An abandoned lease expires automatically. */
+		});
 	}
 
 	async function claim(id: string, leaseId: string, renew: boolean) {
 		try {
-			return await fetchActivityJson<Claim>(`/api/v1/activity/implementations/${encodeURIComponent(id)}/edit-presence`, {
-				method: "PUT",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ tab, leaseId, renew }),
-				signal: AbortSignal.timeout(3_000),
-			});
+			return await fetchActivityJson<Claim>(
+				`/api/v1/activity/implementations/${encodeURIComponent(id)}/edit-presence`,
+				{
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ tab, leaseId, renew }),
+					signal: AbortSignal.timeout(3_000),
+				},
+			);
 		} catch {
 			return { state: "unavailable" } satisfies Claim;
 		}
@@ -101,7 +144,12 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 			const editor = result.editor;
 			setSnapshot((previous) => ({
 				featureId: target,
-				editors: { ...(previous?.featureId === target ? previous.editors : empty), [id]: editor },
+				editors: {
+					...(previous?.featureId === target
+						? previous.editors
+						: empty),
+					[id]: editor,
+				},
 			}));
 			return false;
 		}
@@ -122,8 +170,12 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 				if (!closed && pageActive && renewed.state === "missing") {
 					// After a reconnect, pick the lease back up only if nobody else got it.
 					const resumed = await claim(id, leaseId, false);
-					if ((closed || !pageActive) && resumed.state === "acquired") release(id, leaseId);
-				} else if ((closed || !pageActive) && renewed.state === "acquired") {
+					if ((closed || !pageActive) && resumed.state === "acquired")
+						release(id, leaseId);
+				} else if (
+					(closed || !pageActive) &&
+					renewed.state === "acquired"
+				) {
 					release(id, leaseId);
 				}
 			} finally {
@@ -132,9 +184,17 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 		}
 
 		const timer = window.setInterval(() => void heartbeat(), 10_000);
-		const onPageShow = () => { pageActive = true; void heartbeat(); };
-		const onPageHide = () => { pageActive = false; release(id, leaseId); };
-		const onVisibility = () => { if (!document.hidden) void heartbeat(); };
+		const onPageShow = () => {
+			pageActive = true;
+			void heartbeat();
+		};
+		const onPageHide = () => {
+			pageActive = false;
+			release(id, leaseId);
+		};
+		const onVisibility = () => {
+			if (!document.hidden) void heartbeat();
+		};
 		window.addEventListener("online", onPageShow);
 		window.addEventListener("pageshow", onPageShow);
 		window.addEventListener("pagehide", onPageHide);
@@ -155,5 +215,12 @@ export function useLibraryEditPresence(featureId: string | null, listen: boolean
 		watchCleanup.current = null;
 	}
 
-	return { start, stop, busyEditors: listen && snapshot?.featureId === featureId ? snapshot.editors : empty };
+	return {
+		start,
+		stop,
+		busyEditors:
+			listen && snapshot?.featureId === featureId
+				? snapshot.editors
+				: empty,
+	};
 }

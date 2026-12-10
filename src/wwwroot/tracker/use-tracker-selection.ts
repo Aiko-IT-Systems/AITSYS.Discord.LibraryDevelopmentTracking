@@ -5,7 +5,12 @@ import type { ActivityJsonFetcher } from "../activity/request-types";
 import { getAuthConfig } from "../activity/session";
 import type { TrackerDetails, TrackerListItem } from "./model";
 
-export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef, clearError, showError }: {
+export function useTrackerSelection({
+	fetchActivityJson,
+	localPendingPreviewRef,
+	clearError,
+	showError,
+}: {
 	fetchActivityJson: ActivityJsonFetcher;
 	localPendingPreviewRef: RefObject<boolean>;
 	clearError: () => void;
@@ -65,9 +70,12 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 		const thisRequest = ++requestId.current;
 		try {
 			const cached = trackerDetailsById[id];
-			const tracker = refresh || !cached || (cached.isActive !== false) !== listItem.isActive
-				? await fetchFeatureDetails(id, refresh)
-				: cached;
+			const tracker =
+				refresh ||
+				!cached ||
+				(cached.isActive !== false) !== listItem.isActive
+					? await fetchFeatureDetails(id, refresh)
+					: cached;
 			if (thisRequest === requestId.current) {
 				setTrackerDetailsById((existing) => ({
 					...existing,
@@ -127,11 +135,16 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 			clearError();
 		}
 		try {
-			const pendingWorkRequest = fetchActivityJson<Record<string, string[]>>(
-				"/api/v1/activity/pending-work",
-			).catch(() => null);
+			const pendingWorkRequest = fetchActivityJson<
+				Record<string, string[]>
+			>("/api/v1/activity/pending-work").catch(() => null);
 			const features = await fetchActivityJson<
-				Array<{ id: string; customId: string; title: string; isActive?: boolean }>
+				Array<{
+					id: string;
+					customId: string;
+					title: string;
+					isActive?: boolean;
+				}>
 			>("/api/v1/activity/trackers");
 			if (listRequest !== trackerListRequestId.current) return true;
 			const loaded: TrackerListItem[] = features.map((feature) => ({
@@ -151,7 +164,11 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 					setPendingWorkByFeature({
 						...(pendingWork ?? {}),
 						[firstFeatureId]: [
-							...new Set([...(pendingWork?.[firstFeatureId] ?? []), "DisCatSharp", "Concord"]),
+							...new Set([
+								...(pendingWork?.[firstFeatureId] ?? []),
+								"DisCatSharp",
+								"Concord",
+							]),
 						],
 					});
 				} else if (pendingWork !== null) {
@@ -195,5 +212,15 @@ export function useTrackerSelection({ fetchActivityJson, localPendingPreviewRef,
 		}
 	}
 
-	return { trackers, pendingWorkByFeature, selectedId, currentTracker, loadingTrackers, loadingDetails, refreshing, loadTrackers, selectTracker };
+	return {
+		trackers,
+		pendingWorkByFeature,
+		selectedId,
+		currentTracker,
+		loadingTrackers,
+		loadingDetails,
+		refreshing,
+		loadTrackers,
+		selectTracker,
+	};
 }

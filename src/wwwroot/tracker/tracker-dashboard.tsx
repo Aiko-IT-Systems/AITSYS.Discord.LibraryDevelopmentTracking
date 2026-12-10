@@ -15,7 +15,10 @@ import {
 } from "@discord/mana";
 import type { RefObject } from "react";
 import type { Chart } from "chart.js";
-import { ActivityPageHeading, ActivitySectionHeading } from "../activity/activity-heading";
+import {
+	ActivityPageHeading,
+	ActivitySectionHeading,
+} from "../activity/activity-heading";
 import { gremlinCommitSha } from "./gremlin-commit";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import {
@@ -93,8 +96,15 @@ export function TrackerDashboard({
 		0,
 	);
 	return (
-		<TabBar.Panel id="trackers" aria-label="Tracker" className="tracker-page">
-			<ActivityPageHeading title="Tracker" description="Follow Discord features and see which libraries support them." />
+		<TabBar.Panel
+			id="trackers"
+			aria-label="Tracker"
+			className="tracker-page"
+		>
+			<ActivityPageHeading
+				title="Tracker"
+				description="Follow Discord features and see which libraries support them."
+			/>
 			{loadingDetails && <DashboardSkeleton />}
 			{!currentTracker && !loadingDetails && (
 				<section className="welcome-panel">
@@ -185,7 +195,11 @@ export function TrackerDashboard({
 											tooltip="Open Docs"
 											variant="secondary"
 											icon={BookIcon}
-											disabled={!gremlinCommitSha(gremlinDocumentationCommitUrl)}
+											disabled={
+												!gremlinCommitSha(
+													gremlinDocumentationCommitUrl,
+												)
+											}
 											onClick={onOpenDocs}
 										/>
 									)}

@@ -27,8 +27,14 @@ export function subscribeToTrackerUpdates(
 	function report() {
 		if (!disposed)
 			onStatus({
-				issue: showDisconnect && !streamHealthy ? "disconnected" :
-					refreshFailed ? "refresh-failed" : showDisconnect ? "disconnected" : null,
+				issue:
+					showDisconnect && !streamHealthy
+						? "disconnected"
+						: refreshFailed
+							? "refresh-failed"
+							: showDisconnect
+								? "disconnected"
+								: null,
 				retrying,
 			});
 	}
@@ -42,13 +48,14 @@ export function subscribeToTrackerUpdates(
 			pending = false;
 			refreshing = true;
 			try {
-				refreshFailed = !await refresh();
+				refreshFailed = !(await refresh());
 			} catch {
 				refreshFailed = true;
 			} finally {
 				refreshing = false;
 				if (!pending) retrying = false;
-				if (streamHealthy && !refreshFailed && !pending) showDisconnect = false;
+				if (streamHealthy && !refreshFailed && !pending)
+					showDisconnect = false;
 				report();
 				if (pending) queueRefresh();
 			}
@@ -93,7 +100,10 @@ export function subscribeToTrackerUpdates(
 			streamHealthy = false;
 			window.clearTimeout(silenceTimer);
 			if (!showDisconnect && disconnectTimer === undefined)
-				disconnectTimer = window.setTimeout(markDisconnected, disconnectGraceMs);
+				disconnectTimer = window.setTimeout(
+					markDisconnected,
+					disconnectGraceMs,
+				);
 		});
 	}
 
@@ -103,7 +113,11 @@ export function subscribeToTrackerUpdates(
 
 	connect();
 	const fallbackTimer = window.setInterval(() => {
-		if (document.visibilityState !== "visible" || (streamHealthy && !refreshFailed)) return;
+		if (
+			document.visibilityState !== "visible" ||
+			(streamHealthy && !refreshFailed)
+		)
+			return;
 		reconnectIfClosed();
 		queueRefresh();
 	}, fallbackIntervalMs);

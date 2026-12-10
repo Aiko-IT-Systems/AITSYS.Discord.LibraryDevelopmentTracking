@@ -18,10 +18,7 @@ export function DashboardSkeleton() {
 			</header>
 			<div className="dashboard-skeleton-metrics">
 				{Array.from({ length: 5 }, (_, index) => (
-					<div
-						className="dashboard-skeleton-metric"
-						key={index}
-					>
+					<div className="dashboard-skeleton-metric" key={index}>
 						<span className="skeleton-block" />
 						<span className="skeleton-block" />
 						<span className="skeleton-block" />
@@ -36,8 +33,8 @@ export function DashboardSkeleton() {
 					</div>
 					<div className="dashboard-skeleton-bars">
 						{[
-							20, 42, 32, 18, 24, 38, 30, 34,
-							20, 22, 38, 74, 20, 28, 94,
+							20, 42, 32, 18, 24, 38, 30, 34, 20, 22, 38, 74, 20,
+							28, 94,
 						].map((height, index) => (
 							<span
 								className="dashboard-skeleton-language-column"
@@ -54,15 +51,12 @@ export function DashboardSkeleton() {
 						))}
 					</div>
 					<div className="dashboard-skeleton-language-legend">
-						{Array.from(
-							{ length: 5 },
-							(_, index) => (
-								<span key={index}>
-									<i className="skeleton-block" />
-									<i className="skeleton-block" />
-								</span>
-							),
-						)}
+						{Array.from({ length: 5 }, (_, index) => (
+							<span key={index}>
+								<i className="skeleton-block" />
+								<i className="skeleton-block" />
+							</span>
+						))}
 					</div>
 				</div>
 			</div>
@@ -78,21 +72,12 @@ export function DashboardSkeleton() {
 					</div>
 				</div>
 				<div className="dashboard-skeleton-table-heading">
-					{Array.from(
-						{ length: 5 },
-						(_, index) => (
-							<span
-								className="skeleton-block"
-								key={index}
-							/>
-						),
-					)}
+					{Array.from({ length: 5 }, (_, index) => (
+						<span className="skeleton-block" key={index} />
+					))}
 				</div>
 				{Array.from({ length: 5 }, (_, row) => (
-					<div
-						className="dashboard-skeleton-table-row"
-						key={row}
-					>
+					<div className="dashboard-skeleton-table-row" key={row}>
 						<span className="dashboard-skeleton-library">
 							<i className="skeleton-block" />
 							<i className="skeleton-block" />

@@ -18,7 +18,9 @@ export function useLibraryEditor({
 	reloadTrackers,
 }: LibraryEditorOptions) {
 	const [editLibrary, setEditLibrary] = useState<Library | null>(null);
-	const [openingLibraryId, setOpeningLibraryId] = useState<string | null>(null);
+	const [openingLibraryId, setOpeningLibraryId] = useState<string | null>(
+		null,
+	);
 	const openingLibrary = useRef(false);
 	const [editLibraryError, setEditLibraryError] = useState<string | null>(
 		null,
@@ -42,7 +44,7 @@ export function useLibraryEditor({
 		openingLibrary.current = true;
 		setOpeningLibraryId(library.id);
 		try {
-			if (!await editPresence.start(library.id)) return;
+			if (!(await editPresence.start(library.id))) return;
 		} finally {
 			openingLibrary.current = false;
 			setOpeningLibraryId(null);
@@ -91,7 +93,9 @@ export function useLibraryEditor({
 					method: "PUT",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
-						implementationRevision: editLibrary.implementationRevision,
+						implementationRevision:
+
+							editLibrary.implementationRevision,
 						libraryRevision: editLibrary.libraryRevision,
 						autoTrack: editTrackingMode === "auto",
 						status: editManualStatus,

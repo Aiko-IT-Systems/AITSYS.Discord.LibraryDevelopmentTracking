@@ -378,11 +378,11 @@ h1 {
 	overflow-wrap: anywhere;
 }
 
-.detail-markdown > * {
+.detail-markdown>* {
 	margin-block: 0 12px;
 }
 
-.detail-markdown > :last-child {
+.detail-markdown> :last-child {
 	margin-block-end: 0;
 }
 
@@ -454,10 +454,21 @@ h1 {
 	color: var(--ink);
 }
 
-.detail-markdown :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in) { color: #aab4ff; }
-.detail-markdown :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #7acb96; }
-.detail-markdown :is(.hljs-title, .hljs-number, .hljs-literal, .hljs-attr, .hljs-variable) { color: #f0bf74; }
-.detail-markdown :is(.hljs-comment, .hljs-meta) { color: var(--muted); }
+.detail-markdown :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in) {
+	color: #aab4ff;
+}
+
+.detail-markdown :is(.hljs-string, .hljs-regexp, .hljs-addition) {
+	color: #7acb96;
+}
+
+.detail-markdown :is(.hljs-title, .hljs-number, .hljs-literal, .hljs-attr, .hljs-variable) {
+	color: #f0bf74;
+}
+
+.detail-markdown :is(.hljs-comment, .hljs-meta) {
+	color: var(--muted);
+}
 
 .detail-meta {
 	margin: 18px 0 28px;

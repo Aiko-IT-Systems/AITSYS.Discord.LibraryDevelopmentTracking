@@ -18,7 +18,8 @@ type AuthProgress = (message: string, value: number) => void;
 
 const activityAuthProgressListeners = new Set<AuthProgress>();
 
-let pendingActivitySession: ReturnType<typeof establishActivitySession> | null = null;
+let pendingActivitySession: ReturnType<typeof establishActivitySession> | null =
+	null;
 
 export const activityMediaAttachmentCache = new Map<
 	string,
@@ -162,21 +163,28 @@ export class ActivityReloadRequiredError extends Error {
  * normal Discord OAuth flow.
  */
 export function ensureActivitySession(onProgress: AuthProgress) {
-	const updateProgress: AuthProgress = (message, value) => onProgress(message, value);
+	const updateProgress: AuthProgress = (message, value) =>
+		onProgress(message, value);
 	activityAuthProgressListeners.add(updateProgress);
 
 	// Strict Mode remounts and session recovery must not send competing SDK commands.
 	pendingActivitySession ??= establishActivitySession((message, value) => {
 		for (const listener of activityAuthProgressListeners)
 			listener(message, value);
-	}).catch((cause) => {
-		// Discord can retain its connection to the client after the backend loses the session.
-		if (/^already authenticated[.!]?$/i.test(describeActivityError(cause, "")))
-			throw new ActivityReloadRequiredError(cause);
-		throw cause;
-	}).finally(() => {
-		pendingActivitySession = null;
-	});
+	})
+		.catch((cause) => {
+			// Discord can retain its connection to the client after the backend loses the session.
+			if (
+				/^already authenticated[.!]?$/i.test(
+					describeActivityError(cause, ""),
+				)
+			)
+				throw new ActivityReloadRequiredError(cause);
+			throw cause;
+		})
+		.finally(() => {
+			pendingActivitySession = null;
+		});
 
 	return pendingActivitySession.finally(() => {
 		activityAuthProgressListeners.delete(updateProgress);
@@ -259,7 +267,10 @@ export async function getIncomingCustomId(config?: AuthConfigResponse) {
 }
 
 function buildSessionUrl() {
-	const url = new URL("/api/v1/activity/auth/session", window.location.origin);
+	const url = new URL(
+		"/api/v1/activity/auth/session",
+		window.location.origin,
+	);
 	const instanceId = getActivityInstanceId();
 	const guildId = getActivityGuildId();
 	const channelId = getActivityChannelId();

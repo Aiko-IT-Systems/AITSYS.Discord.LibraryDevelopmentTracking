@@ -2,7 +2,10 @@ import { useState } from "react";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import type { ImplementationAudit, Library } from "./model";
 
-export function useLibraryAudit({ fetchActivityJson, showError }: {
+export function useLibraryAudit({
+	fetchActivityJson,
+	showError,
+}: {
 	fetchActivityJson: ActivityJsonFetcher;
 	showError: (cause: unknown, title?: string) => void;
 }) {
@@ -27,5 +30,11 @@ export function useLibraryAudit({ fetchActivityJson, showError }: {
 		}
 	}
 
-	return { auditLibrary, auditEntries, auditLoading, openLibraryAudit, closeLibraryAudit: () => setAuditLibrary(null) };
+	return {
+		auditLibrary,
+		auditEntries,
+		auditLoading,
+		openLibraryAudit,
+		closeLibraryAudit: () => setAuditLibrary(null),
+	};
 }

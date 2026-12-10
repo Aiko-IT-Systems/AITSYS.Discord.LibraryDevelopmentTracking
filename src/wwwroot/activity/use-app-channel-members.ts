@@ -6,7 +6,12 @@ import { emptyPeople, type RegistryMember } from "../admin/test-bots/model";
 const preloadTimeoutMs = 2_500;
 const searchDebounceMs = 250;
 
-export function useAppChannelMembers(endpoint: string, enabled: boolean, query: string, fetchActivityJson: ActivityJsonFetcher) {
+export function useAppChannelMembers(
+	endpoint: string,
+	enabled: boolean,
+	query: string,
+	fetchActivityJson: ActivityJsonFetcher,
+) {
 	// undefined has not loaded yet; null means the server asked us to use search.
 	// The panel is keyed by server, so this state never crosses guilds.
 	const [directory, setDirectory] = useState<RegistryMember[] | null>();
@@ -14,9 +19,17 @@ export function useAppChannelMembers(endpoint: string, enabled: boolean, query: 
 	const [error, setError] = useState("");
 
 	const preload = useEffectEvent((signal: AbortSignal) =>
-		fetchActivityJson<{ members: RegistryMember[] | null }>(endpoint + "/member-options", { signal }));
+		fetchActivityJson<{ members: RegistryMember[] | null }>(
+			endpoint + "/member-options",
+			{ signal },
+		),
+	);
 	const search = useEffectEvent((term: string, signal: AbortSignal) =>
-		fetchActivityJson<RegistryMember[]>(endpoint + "/members?" + new URLSearchParams({ q: term }), { signal }));
+		fetchActivityJson<RegistryMember[]>(
+			endpoint + "/members?" + new URLSearchParams({ q: term }),
+			{ signal },
+		),
+	);
 
 	useEffect(() => {
 		if (!enabled || directory !== undefined) return;
@@ -26,11 +39,14 @@ export function useAppChannelMembers(endpoint: string, enabled: boolean, query: 
 			setDirectory(null);
 		}, preloadTimeoutMs);
 
-		void preload(controller.signal).then(({ members }) => {
-			if (!controller.signal.aborted) setDirectory(members);
-		}).catch(() => {
-			if (!controller.signal.aborted) setDirectory(null);
-		}).finally(() => window.clearTimeout(timeout));
+		void preload(controller.signal)
+			.then(({ members }) => {
+				if (!controller.signal.aborted) setDirectory(members);
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) setDirectory(null);
+			})
+			.finally(() => window.clearTimeout(timeout));
 
 		return () => {
 			window.clearTimeout(timeout);
@@ -46,11 +62,19 @@ export function useAppChannelMembers(endpoint: string, enabled: boolean, query: 
 
 		const controller = new AbortController();
 		const timer = window.setTimeout(() => {
-			void search(term, controller.signal).then((people) => {
-				if (!controller.signal.aborted) setMatches(people);
-			}).catch((cause: unknown) => {
-				if (!controller.signal.aborted) setError(describeActivityError(cause, "Could not find members."));
-			});
+			void search(term, controller.signal)
+				.then((people) => {
+					if (!controller.signal.aborted) setMatches(people);
+				})
+				.catch((cause: unknown) => {
+					if (!controller.signal.aborted)
+						setError(
+							describeActivityError(
+								cause,
+								"Could not find members.",
+							),
+						);
+				});
 		}, searchDebounceMs);
 
 		return () => {

@@ -2,13 +2,20 @@ import { useActivitySession } from "./activity/use-activity-session";
 import { useLibraryAudit } from "./tracker/use-library-audit";
 import { useTrackerSelection } from "./tracker/use-tracker-selection";
 import { useTrackerSharing } from "./tracker/use-tracker-sharing";
-import { TestingSelfServicePanel, testingSelfServiceEndpoint, type TestingSelfServiceSnapshot } from "./activity/testing-self-service";
+import {
+	TestingSelfServicePanel,
+	testingSelfServiceEndpoint,
+	type TestingSelfServiceSnapshot,
+} from "./activity/testing-self-service";
 import { useVisibleRefresh } from "./activity/use-visible-refresh";
 import { Button, RefreshIcon } from "@discord/mana";
 import { ActivityNavigation } from "./activity/activity-navigation";
 import { DocsPreview } from "./activity/docs-preview";
 import { gremlinCommitSha } from "./tracker/gremlin-commit";
-import { ActivityAuthCard, ActivityFeedbackDialog } from "./activity/session-feedback";
+import {
+	ActivityAuthCard,
+	ActivityFeedbackDialog,
+} from "./activity/session-feedback";
 import { AdminWorkspace } from "./admin/admin-workspace";
 import { ShareChartModal } from "./tracker/share-chart-modal";
 import { TrackerDashboard } from "./tracker/tracker-dashboard";
@@ -24,12 +31,19 @@ import {
 	Tooltip as ChartTooltip,
 } from "chart.js";
 import { useState, useRef, useEffect, useEffectEvent } from "react";
-import { ActivityReloadRequiredError, ensureActivitySession, getIncomingCustomId } from "./activity/session";
+import {
+	ActivityReloadRequiredError,
+	ensureActivitySession,
+	getIncomingCustomId,
+} from "./activity/session";
 import type { Library } from "./tracker/model";
 import { describeActivityError, fetchJson } from "./activity/http";
 import { setActivityPresence } from "./activity/discord-actions";
 import { useFeatureAdmin } from "./admin/use-feature-admin";
-import { subscribeToTrackerUpdates, type TrackerUpdateStatus } from "./tracker/tracker-updates";
+import {
+	subscribeToTrackerUpdates,
+	type TrackerUpdateStatus,
+} from "./tracker/tracker-updates";
 import { isOwnLibrary } from "./tracker/library-display";
 import { useLibraryEditPresence } from "./tracker/edit-presence";
 import { useLibraryEditor } from "./tracker/use-library-editor";
@@ -52,14 +66,27 @@ Chart.register(
 );
 
 export function App() {
-	const { session, setSession, authMessage, authProgress, authDetail, authFailed, setAuth, fetchActivityJson,
-		recoveryError, dismissRecoveryError } = useActivitySession();
+	const {
+		session,
+		setSession,
+		authMessage,
+		authProgress,
+		authDetail,
+		authFailed,
+		setAuth,
+		fetchActivityJson,
+		recoveryError,
+		dismissRecoveryError,
+	} = useActivitySession();
 	const [localPendingPreview, setLocalPendingPreview] = useState(false);
 	const [designPresencePreview, setDesignPresencePreview] = useState(false);
 	const localPendingPreviewRef = useRef(false);
 	const [liveUpdatesReady, setLiveUpdatesReady] = useState(false);
-	const [trackerUpdateStatus, setTrackerUpdateStatus] = useState<TrackerUpdateStatus>({ issue: null, retrying: false });
-	const trackerUpdatesRef = useRef<ReturnType<typeof subscribeToTrackerUpdates> | null>(null);
+	const [trackerUpdateStatus, setTrackerUpdateStatus] =
+		useState<TrackerUpdateStatus>({ issue: null, retrying: false });
+	const trackerUpdatesRef = useRef<ReturnType<
+		typeof subscribeToTrackerUpdates
+	> | null>(null);
 	const [inboxOpen, setInboxOpen] = useState(false);
 	const [openRequestsVersion, setOpenRequestsVersion] = useState(0);
 	const [staffPending, setStaffPending] = useState(0);
@@ -68,18 +95,25 @@ export function App() {
 		title: string;
 		message: string;
 	} | null>(null);
-	const [view, setView] = useState<"trackers" | "test-bots" | "admin" | "docs" | "docs-changes">("trackers");
+	const [view, setView] = useState<
+		"trackers" | "test-bots" | "admin" | "docs" | "docs-changes"
+	>("trackers");
 	const mainContentRef = useRef<HTMLElement>(null);
 	const activityShellRef = useRef<HTMLDivElement>(null);
-	const canManageTrackers = session?.localDev === true || session?.canManageTrackers === true;
+	const canManageTrackers =
+		session?.localDev === true || session?.canManageTrackers === true;
 	const sessionUserId = session?.user.id;
-	const [testingSnapshot, setTestingSnapshot] = useState<TestingSelfServiceSnapshot | null>(null);
+	const [testingSnapshot, setTestingSnapshot] =
+		useState<TestingSelfServiceSnapshot | null>(null);
 	const [testingLoadFailed, setTestingLoadFailed] = useState(false);
 	const testBotRefresh = useRef(0);
 	const testingViewer = useRef<string | undefined>(undefined);
 	async function refreshTesting(signal?: AbortSignal) {
 		const refresh = ++testBotRefresh.current;
-		const next = await fetchActivityJson<TestingSelfServiceSnapshot>(testingSelfServiceEndpoint, { signal });
+		const next = await fetchActivityJson<TestingSelfServiceSnapshot>(
+			testingSelfServiceEndpoint,
+			{ signal },
+		);
 		if (!signal?.aborted && refresh === testBotRefresh.current) {
 			setTestingSnapshot(next);
 			setTestingLoadFailed(false);
@@ -96,38 +130,68 @@ export function App() {
 	const canViewAdmin = canManageTrackers || session?.canViewAdmin === true;
 	const adminView = canViewAdmin && view === "admin";
 	const testingView = canUseTesting && view === "test-bots";
-	const [docsAccess, setDocsAccess] = useState<{ read: boolean; manage: boolean } | null>(null);
+	const [docsAccess, setDocsAccess] = useState<{
+		read: boolean;
+		manage: boolean;
+	} | null>(null);
 	useEffect(() => {
 		setDocsAccess(null);
 		if (!sessionUserId) return;
 		const abort = new AbortController();
-		void fetchActivityJson<{ read: boolean; manage: boolean }>("/api/v1/activity/docs/availability", { signal: abort.signal })
-			.then((access) => { if (!abort.signal.aborted) setDocsAccess(access); })
+		void fetchActivityJson<{ read: boolean; manage: boolean }>(
+			"/api/v1/activity/docs/availability",
+			{ signal: abort.signal },
+		)
+			.then((access) => {
+				if (!abort.signal.aborted) setDocsAccess(access);
+			})
 			.catch(() => {});
 		return () => abort.abort();
 	}, [sessionUserId, session?.activeGuildId]);
-	const localDocs = typeof __LOCAL_DOCS_PREVIEW__ !== "undefined" && __LOCAL_DOCS_PREVIEW__
-		&& designPresencePreview && canManageTrackers;
+	const localDocs =
+		typeof __LOCAL_DOCS_PREVIEW__ !== "undefined" &&
+		__LOCAL_DOCS_PREVIEW__ &&
+		designPresencePreview &&
+		canManageTrackers;
 	const canPreviewDocs = localDocs || docsAccess?.read === true;
-	const docsView = canPreviewDocs && (view === "docs" || view === "docs-changes") ? view : null;
-	useVisibleRefresh(sessionUserId ?? false, async (signal) => {
-		try {
-			await refreshTesting(signal);
-		} catch {
-			if (!signal.aborted) setTestingLoadFailed(true);
-		}
-	}, testingView || inboxOpen ? 8_000 : 30_000);
+	const docsView =
+		canPreviewDocs && (view === "docs" || view === "docs-changes")
+			? view
+			: null;
+	useVisibleRefresh(
+		sessionUserId ?? false,
+		async (signal) => {
+			try {
+				await refreshTesting(signal);
+			} catch {
+				if (!signal.aborted) setTestingLoadFailed(true);
+			}
+		},
+		testingView || inboxOpen ? 8_000 : 30_000,
+	);
 	async function refreshStaffPending(signal?: AbortSignal) {
 		const refresh = ++staffRefresh.current;
-		const next = await fetchActivityJson<{ count: number }>("/api/v1/admin/bot-registration-requests/pending-count", { signal });
-		if (!signal?.aborted && refresh === staffRefresh.current && Number.isSafeInteger(next.count) && next.count >= 0)
+		const next = await fetchActivityJson<{ count: number }>(
+			"/api/v1/admin/bot-registration-requests/pending-count",
+			{ signal },
+		);
+		if (
+			!signal?.aborted &&
+			refresh === staffRefresh.current &&
+			Number.isSafeInteger(next.count) &&
+			next.count >= 0
+		)
 			setStaffPending(next.count);
 	}
 	useEffect(() => {
 		++staffRefresh.current;
 		setStaffPending(0);
 	}, [sessionUserId, canManageTrackers]);
-	useVisibleRefresh(canManageTrackers, refreshStaffPending, inboxOpen ? 8_000 : 30_000);
+	useVisibleRefresh(
+		canManageTrackers,
+		refreshStaffPending,
+		inboxOpen ? 8_000 : 30_000,
+	);
 	const showError = (cause: unknown, title = "Something went wrong") => {
 		if (cause instanceof ActivityReloadRequiredError) return;
 		const message = describeActivityError(cause);
@@ -139,15 +203,48 @@ export function App() {
 		});
 	};
 	const clearError = () => setError(null);
-	const { trackers, pendingWorkByFeature, selectedId, currentTracker, loadingTrackers, loadingDetails,
-		loadTrackers, selectTracker } = useTrackerSelection({ fetchActivityJson, localPendingPreviewRef, clearError, showError });
+	const {
+		trackers,
+		pendingWorkByFeature,
+		selectedId,
+		currentTracker,
+		loadingTrackers,
+		loadingDetails,
+		loadTrackers,
+		selectTracker,
+	} = useTrackerSelection({
+		fetchActivityJson,
+		localPendingPreviewRef,
+		clearError,
+		showError,
+	});
 	const trackerDisabled = currentTracker?.isActive === false;
-	const docsCatalogKey = docsView && docsAccess?.read === true
-		? trackers.map(({ id, isActive }) => id + ":" + isActive).sort().join(",")
-		: undefined;
-	const { shareBusy, shareChartBusy, shareChartDialogKind, setShareChartDialogKind, shareChartContent, setShareChartContent,
-		languageChart, openShareChartDialog, shareCurrentActivity, shareChart } = useTrackerSharing({ currentTracker, fetchActivityJson, showError });
-	const { auditLibrary, auditEntries, auditLoading, openLibraryAudit, closeLibraryAudit } = useLibraryAudit({ fetchActivityJson, showError });
+	const docsCatalogKey =
+		docsView && docsAccess?.read === true
+			? trackers
+					.map(({ id, isActive }) => id + ":" + isActive)
+					.sort()
+					.join(",")
+			: undefined;
+	const {
+		shareBusy,
+		shareChartBusy,
+		shareChartDialogKind,
+		setShareChartDialogKind,
+		shareChartContent,
+		setShareChartContent,
+		languageChart,
+		openShareChartDialog,
+		shareCurrentActivity,
+		shareChart,
+	} = useTrackerSharing({ currentTracker, fetchActivityJson, showError });
+	const {
+		auditLibrary,
+		auditEntries,
+		auditLoading,
+		openLibraryAudit,
+		closeLibraryAudit,
+	} = useLibraryAudit({ fetchActivityJson, showError });
 	const featureAdmin = useFeatureAdmin({
 		fetchActivityJson,
 		loadTrackers,
@@ -155,20 +252,31 @@ export function App() {
 		clearError,
 	});
 
-
 	useEffect(() => {
 		if (adminView) void featureAdmin.loadFeatureVisibility();
 	}, [adminView]);
 
 	function selectActivityView(nextView: string | number) {
-		if (nextView !== "trackers" && nextView !== "admin" && nextView !== "test-bots" && nextView !== "docs" && nextView !== "docs-changes") return;
-		if ((nextView === "docs" || nextView === "docs-changes") && !canPreviewDocs) return;
+		if (
+			nextView !== "trackers" &&
+			nextView !== "admin" &&
+			nextView !== "test-bots" &&
+			nextView !== "docs" &&
+			nextView !== "docs-changes"
+		)
+			return;
+		if (
+			(nextView === "docs" || nextView === "docs-changes") &&
+			!canPreviewDocs
+		)
+			return;
 		if (nextView === "test-bots" && !canUseTesting) return;
 		if (nextView === "admin" && !canViewAdmin) return;
 		if (nextView === view) return;
 		setInboxOpen(false);
 		setView(nextView);
-		if (docsView && (nextView === "docs" || nextView === "docs-changes")) return;
+		if (docsView && (nextView === "docs" || nextView === "docs-changes"))
+			return;
 		mainContentRef.current?.scrollTo(0, 0);
 		activityShellRef.current?.scrollTo(0, 0);
 	}
@@ -188,15 +296,30 @@ export function App() {
 				const customId = await getIncomingCustomId(config);
 				if (!alive) return;
 				// An explicit tracker link takes precedence over a server's default tab.
-				if (!customId && newSession.startingPage === "test-bots" && newSession.activeGuildId) {
+				if (
+					!customId &&
+					newSession.startingPage === "test-bots" &&
+					newSession.activeGuildId
+				) {
 					setAuth("Checking Manage Apps access.", 95);
-					const snapshot = await fetchJson<TestingSelfServiceSnapshot>(testingSelfServiceEndpoint, {
-						signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5_000)]),
-					}).catch(() => null);
+					const snapshot =
+						await fetchJson<TestingSelfServiceSnapshot>(
+							testingSelfServiceEndpoint,
+							{
+								signal: AbortSignal.any([
+									abort.signal,
+									AbortSignal.timeout(5_000),
+								]),
+							},
+						).catch(() => null);
 					if (!alive) return;
 					testingViewer.current = newSession.user.id;
 					setTestingSnapshot(snapshot);
-					if (snapshot?.guilds.some((guild) => guild.id === newSession.activeGuildId))
+					if (
+						snapshot?.guilds.some(
+							(guild) => guild.id === newSession.activeGuildId,
+						)
+					)
 						setView("test-bots");
 				}
 				setSession(newSession);
@@ -232,7 +355,10 @@ export function App() {
 							? "Could not authenticate."
 							: "Unable to authenticate this Discord Activity.",
 						100,
-						describeActivityError(cause, "Discord did not provide more detail. Reopen the Activity and try again."),
+						describeActivityError(
+							cause,
+							"Discord did not provide more detail. Reopen the Activity and try again.",
+						),
 						true,
 					);
 			}
@@ -246,16 +372,17 @@ export function App() {
 	const refreshFromTrackerUpdate = useEffectEvent(async () => {
 		const [refreshed] = await Promise.all([
 			loadTrackers(true),
-			adminView
-				? featureAdmin.loadFeatureVisibility(true)
-				: null,
+			adminView ? featureAdmin.loadFeatureVisibility(true) : null,
 		]);
 		return refreshed;
 	});
 
 	useEffect(() => {
 		if (!liveUpdatesReady) return;
-		const updates = subscribeToTrackerUpdates(() => refreshFromTrackerUpdate(), setTrackerUpdateStatus);
+		const updates = subscribeToTrackerUpdates(
+			() => refreshFromTrackerUpdate(),
+			setTrackerUpdateStatus,
+		);
 		trackerUpdatesRef.current = updates;
 		return () => {
 			updates.dispose();
@@ -264,11 +391,22 @@ export function App() {
 	}, [liveUpdatesReady]);
 
 	const viewer = session?.user;
-	const seesOwnLibrary = (library: Library) => isOwnLibrary(library, viewer?.libraries);
-	const observesLibraryPresence = !!viewer && !adminView && !trackerDisabled
-		&& (canManageTrackers || viewer.type === "Library Developer")
-		&& !!currentTracker?.libraries.some((library) => library.isLibraryActive !== false && seesOwnLibrary(library));
-	const editPresence = useLibraryEditPresence(currentTracker?.id ?? null, observesLibraryPresence, fetchActivityJson);
+	const seesOwnLibrary = (library: Library) =>
+		isOwnLibrary(library, viewer?.libraries);
+	const observesLibraryPresence =
+		!!viewer &&
+		!adminView &&
+		!trackerDisabled &&
+		(canManageTrackers || viewer.type === "Library Developer") &&
+		!!currentTracker?.libraries.some(
+			(library) =>
+				library.isLibraryActive !== false && seesOwnLibrary(library),
+		);
+	const editPresence = useLibraryEditPresence(
+		currentTracker?.id ?? null,
+		observesLibraryPresence,
+		fetchActivityJson,
+	);
 	const libraryEditor = useLibraryEditor({
 		editPresence,
 		hasTracker: !!currentTracker,
@@ -279,7 +417,13 @@ export function App() {
 	const demoEditors = useEditPresenceDemo(
 		designPresencePreview && observesLibraryPresence,
 		currentTracker?.id ?? null,
-		currentTracker?.libraries.filter((library) => library.isLibraryActive !== false && seesOwnLibrary(library)).map((library) => library.id) ?? [],
+		currentTracker?.libraries
+			.filter(
+				(library) =>
+					library.isLibraryActive !== false &&
+					seesOwnLibrary(library),
+			)
+			.map((library) => library.id) ?? [],
 		viewer ?? null,
 		libraryEditor.editLibrary?.id ?? libraryEditor.openingLibraryId,
 		editPresence.busyEditors,
@@ -287,19 +431,39 @@ export function App() {
 	const canEditLibrary = (library: Library) =>
 		library.isLibraryActive !== false &&
 		!!viewer &&
-		(canManageTrackers || (viewer.type === "Library Developer" && seesOwnLibrary(library)));
+		(canManageTrackers ||
+			(viewer.type === "Library Developer" && seesOwnLibrary(library)));
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
 			{!session ? (
-				<ActivityAuthCard authMessage={authMessage} authProgress={authProgress} authDetail={authDetail} authFailed={authFailed} />
+				<ActivityAuthCard
+					authMessage={authMessage}
+					authProgress={authProgress}
+					authDetail={authDetail}
+					authFailed={authFailed}
+				/>
 			) : (
 				<>
 					<ActivityNavigation
-						adminView={adminView} testingView={testingView} docsView={docsView} canPreviewDocs={canPreviewDocs} canUseTesting={canUseTesting} canViewAdmin={canViewAdmin} selectActivityView={selectActivityView}
-						trackers={trackers} selectedId={selectedId} loadingTrackers={loadingTrackers} selectTracker={selectTracker}
-						inboxOpen={inboxOpen} setInboxOpen={setInboxOpen} localPendingPreview={localPendingPreview}
+						adminView={adminView}
+						testingView={testingView}
+						docsView={docsView}
+						canPreviewDocs={canPreviewDocs}
+						canUseTesting={canUseTesting}
+						canViewAdmin={canViewAdmin}
+						selectActivityView={selectActivityView}
+						trackers={trackers}
+						selectedId={selectedId}
+						loadingTrackers={loadingTrackers}
+						selectTracker={selectTracker}
+						inboxOpen={inboxOpen}
+						setInboxOpen={setInboxOpen}
+						localPendingPreview={localPendingPreview}
 						pendingWorkByFeature={pendingWorkByFeature}
-						viewer={viewer} showError={showError} botSnapshot={testingSnapshot} staffPending={canManageTrackers ? staffPending : 0}
+						viewer={viewer}
+						showError={showError}
+						botSnapshot={testingSnapshot}
+						staffPending={canManageTrackers ? staffPending : 0}
 						onOpenStaffRequests={() => {
 							if (!canManageTrackers) return;
 							setOpenRequestsVersion((value) => value + 1);
@@ -307,46 +471,123 @@ export function App() {
 						}}
 					/>
 					<ActivityFeedbackDialog
-						title={recoveryError ? "Could not authenticate." : error?.title ?? featureAdmin.adminStatus}
+						title={
+							recoveryError
+								? "Could not authenticate."
+								: (error?.title ?? featureAdmin.adminStatus)
+						}
 						message={recoveryError?.message ?? error?.message}
 						isError={!!(recoveryError || error)}
-						onAcknowledge={recoveryError ? dismissRecoveryError : error ? clearError : featureAdmin.clearAdminStatus}
+						onAcknowledge={
+							recoveryError
+								? dismissRecoveryError
+								: error
+									? clearError
+									: featureAdmin.clearAdminStatus
+						}
 					/>
 					<main className="main-content" ref={mainContentRef}>
-
-						{docsView ? <DocsPreview key={docsCatalogKey} authenticated={docsAccess?.read === true} view={docsView} setView={selectActivityView} trackerTitle={currentTracker?.title}
-							onLinkError={(cause) => showError(cause, "Could not open link.")}
-							trackerSha={gremlinCommitSha(currentTracker?.references.find((reference) => reference.kind === "GremlinDocumentationCommit")?.url)} /> : adminView ? (
-							<AdminWorkspace showDocsBundles={docsAccess?.manage === true} readOnly={!canManageTrackers} featureAdmin={featureAdmin} fetchActivityJson={fetchActivityJson}
-								showError={showError} clearError={clearError} loadTrackers={loadTrackers}
-								openRequestsVersion={openRequestsVersion} onRequestsChanged={() => void refreshStaffPending().catch(() => {})} />
+						{docsView ? (
+							<DocsPreview
+								key={docsCatalogKey}
+								authenticated={docsAccess?.read === true}
+								view={docsView}
+								setView={selectActivityView}
+								trackerTitle={currentTracker?.title}
+								onLinkError={(cause) =>
+									showError(cause, "Could not open link.")
+								}
+								trackerSha={gremlinCommitSha(
+									currentTracker?.references.find(
+										(reference) =>
+											reference.kind ===
+											"GremlinDocumentationCommit",
+									)?.url,
+								)}
+							/>
+						) : adminView ? (
+							<AdminWorkspace
+								showDocsBundles={docsAccess?.manage === true}
+								readOnly={!canManageTrackers}
+								featureAdmin={featureAdmin}
+								fetchActivityJson={fetchActivityJson}
+								showError={showError}
+								clearError={clearError}
+								loadTrackers={loadTrackers}
+								openRequestsVersion={openRequestsVersion}
+								onRequestsChanged={() =>
+									void refreshStaffPending().catch(() => {})
+								}
+							/>
+						) : testingView ? (
+							<TestingSelfServicePanel
+								snapshot={testingSnapshot}
+								loadFailed={testingLoadFailed}
+								fetchActivityJson={fetchActivityJson}
+								initialGuildId={session.activeGuildId}
+								onError={showError}
+								onSuccess={(message) => {
+									clearError();
+									featureAdmin.setAdminStatus(message);
+								}}
+								refresh={refreshTesting}
+							/>
 						) : (
-							testingView ? (
-								<TestingSelfServicePanel snapshot={testingSnapshot} loadFailed={testingLoadFailed}
-									fetchActivityJson={fetchActivityJson} initialGuildId={session.activeGuildId} onError={showError}
-									onSuccess={(message) => { clearError(); featureAdmin.setAdminStatus(message); }}
-									refresh={refreshTesting} />
-							) : <TrackerDashboard loadingDetails={loadingDetails} hasTrackers={trackers.length > 0}
-								currentTracker={currentTracker} onOpenDocs={canPreviewDocs ? () => selectActivityView("docs") : undefined} viewer={session.user} shareBusy={shareBusy} shareCurrentActivity={shareCurrentActivity}
-								shareChartBusy={shareChartBusy} openShareChartDialog={openShareChartDialog} languageChart={languageChart}
-								canEditLibrary={canEditLibrary} libraryEditor={libraryEditor} demoEditors={demoEditors}
-								openLibraryAudit={openLibraryAudit} showError={showError} />
+							<TrackerDashboard
+								loadingDetails={loadingDetails}
+								hasTrackers={trackers.length > 0}
+								currentTracker={currentTracker}
+								onOpenDocs={
+									canPreviewDocs
+										? () => selectActivityView("docs")
+										: undefined
+								}
+								viewer={session.user}
+								shareBusy={shareBusy}
+								shareCurrentActivity={shareCurrentActivity}
+								shareChartBusy={shareChartBusy}
+								openShareChartDialog={openShareChartDialog}
+								languageChart={languageChart}
+								canEditLibrary={canEditLibrary}
+								libraryEditor={libraryEditor}
+								demoEditors={demoEditors}
+								openLibraryAudit={openLibraryAudit}
+								showError={showError}
+							/>
 						)}
 					</main>
 					{trackerUpdateStatus.issue && (
 						<div className="tracker-update-notice">
-							<span role="status">{trackerUpdateStatus.issue === "disconnected"
-								? "Live tracker updates disconnected." : "Couldn’t refresh tracker data."}</span>
-							<Button text="Refresh" icon={RefreshIcon} size="sm" variant="secondary" minWidth={0}
-								loading={trackerUpdateStatus.retrying} onClick={() => trackerUpdatesRef.current?.retry()} />
+							<span role="status">
+								{trackerUpdateStatus.issue === "disconnected"
+									? "Live tracker updates disconnected."
+									: "Couldn’t refresh tracker data."}
+							</span>
+							<Button
+								text="Refresh"
+								icon={RefreshIcon}
+								size="sm"
+								variant="secondary"
+								minWidth={0}
+								loading={trackerUpdateStatus.retrying}
+								onClick={() =>
+									trackerUpdatesRef.current?.retry()
+								}
+							/>
 						</div>
 					)}
 				</>
 			)}
 
-			<ShareChartModal shareChartDialogKind={shareChartDialogKind} setShareChartDialogKind={setShareChartDialogKind}
-				shareChartBusy={shareChartBusy} trackerTitle={currentTracker?.title ?? ""}
-				shareChartContent={shareChartContent} setShareChartContent={setShareChartContent} shareChart={shareChart} />
+			<ShareChartModal
+				shareChartDialogKind={shareChartDialogKind}
+				setShareChartDialogKind={setShareChartDialogKind}
+				shareChartBusy={shareChartBusy}
+				trackerTitle={currentTracker?.title ?? ""}
+				shareChartContent={shareChartContent}
+				setShareChartContent={setShareChartContent}
+				shareChart={shareChart}
+			/>
 
 			<AuditLogModal
 				library={auditLibrary}

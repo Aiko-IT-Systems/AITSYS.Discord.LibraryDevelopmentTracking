@@ -147,55 +147,62 @@ export function LibrariesTable({
 	);
 	return (
 		<section className="surface libraries-panel">
-			<ActivitySectionHeading className="surface-heading" title="Libraries" description="Implementation state for this feature"
-				actions={<div className="library-table-controls">
-					<Switch
-						label="Show only my libraries"
-						checked={ownLibrariesFilter}
-						onChange={updateOwnLibrariesFilter}
-						disabled={!canFilterOwn}
-					/>
-					<SearchBar
-						className="library-search"
-						query={librarySearch}
-						onChange={setLibrarySearch}
-						onClear={() => setLibrarySearch("")}
-						placeholder="Search libraries"
-						aria-label="Search libraries"
-						size="md"
-					/>
-					<Button
-						ref={librarySortButtonRef}
-						className="library-sort-trigger"
-						variant="secondary"
-						text="Sort"
-						icon={ArrowsUpDownIcon}
-						aria-label="Sort libraries"
-						aria-haspopup="dialog"
-						aria-expanded={librarySortMenuOpen}
-						onClick={() => setLibrarySortMenuOpen((open) => !open)}
-						size="md"
-					/>
-					<BasePopover
-						targetElementRef={librarySortButtonRef}
-						shouldShow={librarySortMenuOpen}
-						onRequestClose={() => setLibrarySortMenuOpen(false)}
-						position="bottom"
-						align="end"
-						hideCaret
-						aria-label="Sort libraries"
-						className="library-sort-popover"
-					>
-						<RadioGroup
-							label="Sort by"
-							options={librarySortOptions}
-							value={librarySort}
-							onChange={(value) =>
-								setLibrarySort(value as LibrarySortOption)
-							}
+			<ActivitySectionHeading
+				className="surface-heading"
+				title="Libraries"
+				description="Implementation state for this feature"
+				actions={
+					<div className="library-table-controls">
+						<Switch
+							label="Show only my libraries"
+							checked={ownLibrariesFilter}
+							onChange={updateOwnLibrariesFilter}
+							disabled={!canFilterOwn}
 						/>
-					</BasePopover>
-				</div>}
+						<SearchBar
+							className="library-search"
+							query={librarySearch}
+							onChange={setLibrarySearch}
+							onClear={() => setLibrarySearch("")}
+							placeholder="Search libraries"
+							aria-label="Search libraries"
+							size="md"
+						/>
+						<Button
+							ref={librarySortButtonRef}
+							className="library-sort-trigger"
+							variant="secondary"
+							text="Sort"
+							icon={ArrowsUpDownIcon}
+							aria-label="Sort libraries"
+							aria-haspopup="dialog"
+							aria-expanded={librarySortMenuOpen}
+							onClick={() =>
+								setLibrarySortMenuOpen((open) => !open)
+							}
+							size="md"
+						/>
+						<BasePopover
+							targetElementRef={librarySortButtonRef}
+							shouldShow={librarySortMenuOpen}
+							onRequestClose={() => setLibrarySortMenuOpen(false)}
+							position="bottom"
+							align="end"
+							hideCaret
+							aria-label="Sort libraries"
+							className="library-sort-popover"
+						>
+							<RadioGroup
+								label="Sort by"
+								options={librarySortOptions}
+								value={librarySort}
+								onChange={(value) =>
+									setLibrarySort(value as LibrarySortOption)
+								}
+							/>
+						</BasePopover>
+					</div>
+				}
 			/>
 			<div className="table-wrap">
 				<Table stickyHeader>
@@ -227,8 +234,13 @@ export function LibrariesTable({
 									library.language,
 								);
 								const canEdit = canEditLibrary(library);
-								const editor = canEdit && isOwnLibrary(library, ownLibraryNames) ? busyEditors[library.id] : undefined;
-								const editBusy = !!editor || openingLibraryId === library.id;
+								const editor =
+									canEdit &&
+									isOwnLibrary(library, ownLibraryNames)
+										? busyEditors[library.id]
+										: undefined;
+								const editBusy =
+									!!editor || openingLibraryId === library.id;
 								return (
 									<TableRow key={library.name}>
 										<TableCell className="library-name-column">
@@ -275,42 +287,77 @@ export function LibrariesTable({
 										<TableCell className="actions-column">
 											<div className="library-action-group">
 												<ActionTooltipButton
-														aria-label={editor ? "Edit library unavailable while someone else is editing" : "Edit library"}
-														tooltip={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library"}
-														variant="primary"
-														size="sm"
-														icon={PencilIcon}
-														disabled={!canEdit || editBusy}
-														loading={editBusy}
-														onClick={() => {
-															if (canEdit && !editBusy)
-																onEditLibrary(
-																	library,
-																);
+													aria-label={
+														editor
+															? "Edit library unavailable while someone else is editing"
+															: "Edit library"
+													}
+													tooltip={
+														editor
+															? `${editor.displayName ?? editor.username} is editing this row`
+															: "Edit library"
+													}
+													variant="primary"
+													size="sm"
+													icon={PencilIcon}
+													disabled={
+														!canEdit || editBusy
+													}
+													loading={editBusy}
+													onClick={() => {
+														if (
+															canEdit &&
+															!editBusy
+														)
+															onEditLibrary(
+																library,
+															);
 													}}
 												/>
 												<ActionTooltipButton
-														aria-label="View implementation history"
-														tooltip="View implementation history"
-														variant="secondary"
-														size="sm"
-														icon={ClipboardListIcon}
-														disabled={!canEdit}
-														onClick={() => {
-															if (canEdit)
-																void onOpenLibraryAudit(
-																	library,
-																);
+													aria-label="View implementation history"
+													tooltip="View implementation history"
+													variant="secondary"
+													size="sm"
+													icon={ClipboardListIcon}
+													disabled={!canEdit}
+													onClick={() => {
+														if (canEdit)
+															void onOpenLibraryAudit(
+																library,
+															);
 													}}
 												/>
 												<LibraryNotes
 													name={library.name}
 													note={library.notes}
 												/>
-												{canFilterOwn && <span className="library-editor-avatar-slot" aria-hidden={editor ? undefined : true}>
-													{editor && <ViewerAvatar viewer={editor} editing className="library-editor-avatar"
-														onError={(cause) => console.warn("Couldn't open the editing member's profile", cause)} />}
-												</span>}
+												{canFilterOwn && (
+													<span
+														className="library-editor-avatar-slot"
+														aria-hidden={
+															editor
+																? undefined
+																: true
+														}
+													>
+														{editor && (
+															<ViewerAvatar
+																viewer={editor}
+																editing
+																className="library-editor-avatar"
+																onError={(
+																	cause,
+																) =>
+																	console.warn(
+																		"Couldn't open the editing member's profile",
+																		cause,
+																	)
+																}
+															/>
+														)}
+													</span>
+												)}
 											</div>
 										</TableCell>
 									</TableRow>

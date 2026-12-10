@@ -1,4 +1,9 @@
-export type TrackerListItem = { id: string; name: string; customId: string; isActive: boolean };
+export type TrackerListItem = {
+	id: string;
+	name: string;
+	customId: string;
+	isActive: boolean;
+};
 
 export type FeatureVisibility = {
 	id: string;
@@ -20,7 +25,14 @@ export type FeatureReference = {
 	url: string;
 };
 
-export type FeatureMedia = { id: string; description: string; contentType: string; sortOrder: number; url: string; isPublic: boolean };
+export type FeatureMedia = {
+	id: string;
+	description: string;
+	contentType: string;
+	sortOrder: number;
+	url: string;
+	isPublic: boolean;
+};
 
 export type ImplementationAudit = {
 	eventType: string;

@@ -1,4 +1,9 @@
-import { activityMediaAttachmentCache, getAuthConfig, shouldUseDiscordSdk, getDiscordSdk } from "./session";
+import {
+	activityMediaAttachmentCache,
+	getAuthConfig,
+	shouldUseDiscordSdk,
+	getDiscordSdk,
+} from "./session";
 import type { MediaViewerItem } from "@discord/embedded-app-sdk";
 import { fetchJson } from "./http";
 
@@ -72,9 +77,12 @@ export async function openTrackedMediaInViewer(
 		attachment = { url: response.url, expiresAtMs };
 		if (expiresAtMs > Date.now() + 30_000) {
 			for (const [key, value] of activityMediaAttachmentCache)
-				if (value.expiresAtMs <= Date.now()) activityMediaAttachmentCache.delete(key);
+				if (value.expiresAtMs <= Date.now())
+					activityMediaAttachmentCache.delete(key);
 			if (activityMediaAttachmentCache.size >= 64)
-				activityMediaAttachmentCache.delete(activityMediaAttachmentCache.keys().next().value!);
+				activityMediaAttachmentCache.delete(
+					activityMediaAttachmentCache.keys().next().value!,
+				);
 			activityMediaAttachmentCache.set(cacheKey, attachment);
 		}
 	}

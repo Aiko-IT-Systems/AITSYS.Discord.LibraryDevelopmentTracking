@@ -42,8 +42,12 @@ const adminTrackerFilters = [
 
 type AdminTrackerFilter = (typeof adminTrackerFilters)[number]["value"];
 
-export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelProps) {
-	const [trackerFilter, setTrackerFilter] = useState<AdminTrackerFilter>("all");
+export function TrackerAdminPanel({
+	controller,
+	readOnly,
+}: TrackerAdminPanelProps) {
+	const [trackerFilter, setTrackerFilter] =
+		useState<AdminTrackerFilter>("all");
 	const featureMediaInputRef = useRef<HTMLInputElement>(null);
 	const {
 		featureVisibility,
@@ -95,16 +99,27 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 	const editing = featureEditIsNew || featureEditId !== null;
 	const filteredFeatures = visibleAdminFeatures.filter((feature) => {
 		switch (trackerFilter) {
-			case "active": return feature.isActive;
-			case "inactive": return !feature.isActive;
-			case "public": return feature.isPublic;
-			case "private": return !feature.isPublic;
-			default: return true;
+			case "active":
+				return feature.isActive;
+			case "inactive":
+				return !feature.isActive;
+			case "public":
+				return feature.isPublic;
+			case "private":
+				return !feature.isPublic;
+			default:
+				return true;
 		}
 	});
-	const editingFeature = featureVisibility.find((feature) => feature.id === featureEditId);
-	const editingOutsideFilter = editingFeature && !filteredFeatures.some((feature) => feature.id === featureEditId);
-	const displayedFeatures = editingOutsideFilter ? [editingFeature, ...filteredFeatures] : filteredFeatures;
+	const editingFeature = featureVisibility.find(
+		(feature) => feature.id === featureEditId,
+	);
+	const editingOutsideFilter =
+		editingFeature &&
+		!filteredFeatures.some((feature) => feature.id === featureEditId);
+	const displayedFeatures = editingOutsideFilter
+		? [editingFeature, ...filteredFeatures]
+		: filteredFeatures;
 
 	function renderFeatureEditForm() {
 		const featureMediaCount =
@@ -175,7 +190,9 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 							variant="secondary"
 							icon={FileUpIcon}
 							disabled={!canAddFeatureMedia}
-							onClick={() => featureMediaInputRef.current?.click()}
+							onClick={() =>
+								featureMediaInputRef.current?.click()
+							}
 						/>
 						<Text
 							variant="text-sm/normal"
@@ -231,13 +248,33 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 										</Text>
 										<div className="feature-media-actions">
 											<IconButton
-												aria-label={media.isPublic ? "Make attachment private" : "Make attachment public"}
-												title={media.isPublic ? "Public attachment" : "Private attachment"}
+												aria-label={
+													media.isPublic
+														? "Make attachment private"
+														: "Make attachment public"
+												}
+												title={
+													media.isPublic
+														? "Public attachment"
+														: "Private attachment"
+												}
 												size="sm"
-												variant={media.isPublic ? "primary" : "secondary"}
-												icon={media.isPublic ? GlobeEarthIcon : LockIcon}
+												variant={
+													media.isPublic
+														? "primary"
+														: "secondary"
+												}
+												icon={
+													media.isPublic
+														? GlobeEarthIcon
+														: LockIcon
+												}
 												disabled={featureEditBusy}
-												onClick={() => toggleFeatureMediaVisibility(media.id)}
+												onClick={() =>
+													toggleFeatureMediaVisibility(
+														media.id,
+													)
+												}
 											/>
 											<IconButton
 												aria-label="Remove attachment"
@@ -246,7 +283,11 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 												variant="critical-secondary"
 												icon={TrashIcon}
 												disabled={featureEditBusy}
-												onClick={() => removeFeatureEditMedia(media.id)}
+												onClick={() =>
+													removeFeatureEditMedia(
+														media.id,
+													)
+												}
 											/>
 										</div>
 									</figcaption>
@@ -272,13 +313,29 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 									/>
 									<div className="feature-media-actions">
 										<IconButton
-											aria-label={isPublic ? "Make attachment private" : "Make attachment public"}
-											title={isPublic ? "Public attachment" : "Private attachment"}
+											aria-label={
+												isPublic
+													? "Make attachment private"
+													: "Make attachment public"
+											}
+											title={
+												isPublic
+													? "Public attachment"
+													: "Private attachment"
+											}
 											size="sm"
 											variant="secondary"
-											icon={isPublic ? GlobeEarthIcon : LockIcon}
+											icon={
+												isPublic
+													? GlobeEarthIcon
+													: LockIcon
+											}
 											disabled={featureEditBusy}
-											onClick={() => togglePendingFeatureMediaVisibility(id)}
+											onClick={() =>
+												togglePendingFeatureMediaVisibility(
+													id,
+												)
+											}
 										/>
 										<IconButton
 											aria-label="Remove attachment"
@@ -287,7 +344,9 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 											variant="critical-secondary"
 											icon={TrashIcon}
 											disabled={featureEditBusy}
-											onClick={() => removePendingFeatureEditFile(id)}
+											onClick={() =>
+												removePendingFeatureEditFile(id)
+											}
 										/>
 									</div>
 								</div>
@@ -336,9 +395,18 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 	}
 
 	return (
-		<section className="admin-tracker-settings" aria-label="Tracker settings">
-			<section className="admin-content-section" aria-label="Tracker access">
-				<ActivitySectionHeading title="Tracker access" description="Manage trackers and choose which ones are public." />
+		<section
+			className="admin-tracker-settings"
+			aria-label="Tracker settings"
+		>
+			<section
+				className="admin-content-section"
+				aria-label="Tracker access"
+			>
+				<ActivitySectionHeading
+					title="Tracker access"
+					description="Manage trackers and choose which ones are public."
+				/>
 				<div className="admin-access-content">
 					<div className="admin-list-tools">
 						<div className="admin-feature-search">
@@ -370,24 +438,48 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 						/>
 						<Button
 							text={featureEditIsNew ? "Cancel" : "Add tracker"}
-							aria-label={featureEditIsNew ? "Cancel new tracker" : "Add tracker"}
+							aria-label={
+								featureEditIsNew
+									? "Cancel new tracker"
+									: "Add tracker"
+							}
 							aria-expanded={featureEditIsNew}
-							aria-controls={featureEditIsNew ? "tracker-edit-form" : undefined}
+							aria-controls={
+								featureEditIsNew
+									? "tracker-edit-form"
+									: undefined
+							}
 							icon={featureEditIsNew ? XIcon : PlusIcon}
 							size="md"
 							variant={editing ? "secondary" : "primary"}
-							disabled={readOnly || featureEditBusy || (editing && !featureEditIsNew)}
-							onClick={featureEditIsNew ? cancelFeatureEdit : beginFeatureCreate}
+							disabled={
+								readOnly ||
+								featureEditBusy ||
+								(editing && !featureEditIsNew)
+							}
+							onClick={
+								featureEditIsNew
+									? cancelFeatureEdit
+									: beginFeatureCreate
+							}
 						/>
 					</div>
 					<div className="test-bot-list-tools">
 						<div className="test-bot-counts" role="status">
 							<Text variant="text-sm/semibold" tag="span">
-								{publicationLoading ? "Refreshing trackers…" : `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
+								{publicationLoading
+									? "Refreshing trackers…"
+									: `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
 							</Text>
 						</div>
 					</div>
-					<div className="publication-list" role="region" aria-label="Tracker list" aria-busy={publicationLoading} tabIndex={0}>
+					<div
+						className="publication-list"
+						role="region"
+						aria-label="Tracker list"
+						aria-busy={publicationLoading}
+						tabIndex={0}
+					>
 						{featureEditIsNew && (
 							<div
 								id="new-tracker-draft"
@@ -441,29 +533,71 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 								>
 									<div className="publication-title">
 										<strong>{title}</strong>
-										{isEditing && editingOutsideFilter && <span>Editing a tracker outside the current filter.</span>}
+										{isEditing && editingOutsideFilter && (
+											<span>
+												Editing a tracker outside the
+												current filter.
+											</span>
+										)}
 										<span>
 											{description ||
 												"No description provided."}
 										</span>
 									</div>
 									<div className="feature-access-summary">
-										<Chip text={isActive ? "Active" : "Inactive"} variant={isActive ? "greenDark" : "grayDark"} />
 										<Chip
-											text={isPublic ? "Public" : "Private"}
-											icon={isPublic ? GlobeEarthIcon : undefined}
+											text={
+												isActive ? "Active" : "Inactive"
+											}
+											variant={
+												isActive
+													? "greenDark"
+													: "grayDark"
+											}
+										/>
+										<Chip
+											text={
+												isPublic ? "Public" : "Private"
+											}
+											icon={
+												isPublic
+													? GlobeEarthIcon
+													: undefined
+											}
 											variant="grayDark"
 										/>
 										<IconButton
-											aria-label={isEditing ? `Cancel editing ${feature.title}` : `Edit ${feature.title}`}
+											aria-label={
+												isEditing
+													? `Cancel editing ${feature.title}`
+													: `Edit ${feature.title}`
+											}
 											aria-expanded={isEditing}
-											aria-controls={isEditing ? "tracker-edit-form" : undefined}
-											title={isEditing ? `Cancel editing ${feature.title}` : `Edit ${feature.title}`}
+											aria-controls={
+												isEditing
+													? "tracker-edit-form"
+													: undefined
+											}
+											title={
+												isEditing
+													? `Cancel editing ${feature.title}`
+													: `Edit ${feature.title}`
+											}
 											size="sm"
 											variant="secondary"
-											icon={isEditing ? XIcon : PencilIcon}
-											disabled={readOnly || featureEditBusy || (editing && !isEditing)}
-											onClick={() => isEditing ? cancelFeatureEdit() : beginFeatureEdit(feature)}
+											icon={
+												isEditing ? XIcon : PencilIcon
+											}
+											disabled={
+												readOnly ||
+												featureEditBusy ||
+												(editing && !isEditing)
+											}
+											onClick={() =>
+												isEditing
+													? cancelFeatureEdit()
+													: beginFeatureEdit(feature)
+											}
 										/>
 										<IconButton
 											aria-label={`Delete ${feature.title}`}
@@ -471,8 +605,15 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 											size="sm"
 											variant="critical-primary"
 											icon={TrashIcon}
-											disabled={readOnly || editing || featureDeleteBusy || !feature.revision}
-											onClick={() => openFeatureDelete(feature)}
+											disabled={
+												readOnly ||
+												editing ||
+												featureDeleteBusy ||
+												!feature.revision
+											}
+											onClick={() =>
+												openFeatureDelete(feature)
+											}
 										/>
 									</div>
 									{isEditing && renderFeatureEditForm()}
@@ -497,20 +638,53 @@ export function TrackerAdminPanel({ controller, readOnly }: TrackerAdminPanelPro
 					</div>
 				</div>
 			</section>
-			<Modal open={featureDeleteTarget !== null} onClose={closeFeatureDelete} dismissable={!featureDeleteBusy} role="alertdialog" size="sm">
-				<ModalHeader title="Permanently delete tracker?" subtitle={featureDeleteTarget?.title} />
+			<Modal
+				open={featureDeleteTarget !== null}
+				onClose={closeFeatureDelete}
+				dismissable={!featureDeleteBusy}
+				role="alertdialog"
+				size="sm"
+			>
+				<ModalHeader
+					title="Permanently delete tracker?"
+					subtitle={featureDeleteTarget?.title}
+				/>
 				<ModalBody>
 					<Text variant="text-md/normal" tag="p">
-						This deletes the tracker, its references and attachments, and all its library implementation records, PRs, releases, and history. The libraries themselves stay. This cannot be undone.
+						This deletes the tracker, its references and
+						attachments, and all its library implementation records,
+						PRs, releases, and history. The libraries themselves
+						stay. This cannot be undone.
 					</Text>
 					{featureDeleteError && (
-						<Text variant="text-sm/medium" color="none" tag="p" role="alert" className="activity-dialog-error">{featureDeleteError}</Text>
+						<Text
+							variant="text-sm/medium"
+							color="none"
+							tag="p"
+							role="alert"
+							className="activity-dialog-error"
+						>
+							{featureDeleteError}
+						</Text>
 					)}
 				</ModalBody>
-				<ModalActionBar actions={[
-					{ text: "Cancel", variant: "secondary", disabled: featureDeleteBusy, onClick: closeFeatureDelete },
-					{ text: "Delete tracker", variant: "critical-primary", loading: featureDeleteBusy, disabled: !!featureDeleteError, onClick: () => void deleteFeature() },
-				]} />
+				<ModalActionBar
+					actions={[
+						{
+							text: "Cancel",
+							variant: "secondary",
+							disabled: featureDeleteBusy,
+							onClick: closeFeatureDelete,
+						},
+						{
+							text: "Delete tracker",
+							variant: "critical-primary",
+							loading: featureDeleteBusy,
+							disabled: !!featureDeleteError,
+							onClick: () => void deleteFeature(),
+						},
+					]}
+				/>
 			</Modal>
 		</section>
 	);

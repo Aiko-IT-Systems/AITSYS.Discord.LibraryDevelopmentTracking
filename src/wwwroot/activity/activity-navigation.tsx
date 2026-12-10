@@ -115,7 +115,9 @@ export function ActivityNavigation({
 						selectedItem={
 							adminView || testingView
 								? null
-								: (docsView ? "docs" : "trackers")
+								: docsView
+									? "docs"
+									: "trackers"
 						}
 						onItemSelect={selectActivityView}
 						aria-label="Activity view"
@@ -136,21 +138,26 @@ export function ActivityNavigation({
 					</TabBar>
 				</header>
 				{!adminView && !testingView && (
-					<div className="topbar-tracker-controls" onKeyDownCapture={(event) => {
-						const input = event.target;
-						if (
-							input instanceof HTMLInputElement &&
-							input.type === "text" &&
-							(event.ctrlKey || event.metaKey) &&
-							!event.altKey && !event.shiftKey &&
-							!event.nativeEvent.isComposing &&
-							event.key.toLowerCase() === "a"
-						) {
-							event.preventDefault();
-							event.stopPropagation();
-							input.select();
-						}
-					}}>
+					<div
+						className="topbar-tracker-controls"
+						onKeyDownCapture={(event) => {
+							const input = event.target;
+							if (
+								input instanceof HTMLInputElement &&
+								input.type === "text" &&
+								(event.ctrlKey || event.metaKey) &&
+								!event.altKey &&
+								!event.shiftKey &&
+								!event.nativeEvent.isComposing &&
+								event.key.toLowerCase() === "a"
+							) {
+								event.preventDefault();
+								event.stopPropagation();
+								input.select();
+							}
+						}}
+
+					>
 						<Combobox
 							options={trackerOptions}
 							value={selectedId ?? ""}

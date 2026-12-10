@@ -1,5 +1,15 @@
 import type { LibraryEditorController } from "./use-library-editor";
-import { Modal, ModalHeader, ModalBody, Form, Text, Select, TextInput, TextArea, ModalActionBar } from "@discord/mana";
+import {
+	Modal,
+	ModalHeader,
+	ModalBody,
+	Form,
+	Text,
+	Select,
+	TextInput,
+	TextArea,
+	ModalActionBar,
+} from "@discord/mana";
 
 type LibraryEditorModalProps = {
 	controller: LibraryEditorController;

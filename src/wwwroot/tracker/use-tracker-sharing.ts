@@ -1,11 +1,23 @@
 import type { Chart } from "chart.js";
 import { useRef, useState } from "react";
-import { openActivityShareContent, openActivityShareMoment, shareActivityLink } from "../activity/discord-actions";
+import {
+	openActivityShareContent,
+	openActivityShareMoment,
+	shareActivityLink,
+} from "../activity/discord-actions";
 import type { ActivityJsonFetcher } from "../activity/request-types";
-import { createChartShareImage, fileToDataUrl, type ShareImageResponse } from "./chart-share-image";
+import {
+	createChartShareImage,
+	fileToDataUrl,
+	type ShareImageResponse,
+} from "./chart-share-image";
 import type { TrackerDetails } from "./model";
 
-export function useTrackerSharing({ currentTracker, fetchActivityJson, showError }: {
+export function useTrackerSharing({
+	currentTracker,
+	fetchActivityJson,
+	showError,
+}: {
 	currentTracker: TrackerDetails | null;
 	fetchActivityJson: ActivityJsonFetcher;
 	showError: (cause: unknown, title?: string) => void;
@@ -77,6 +89,16 @@ export function useTrackerSharing({ currentTracker, fetchActivityJson, showError
 		}
 	}
 
-	return { shareBusy, shareChartBusy, shareChartDialogKind, setShareChartDialogKind, shareChartContent,
-		setShareChartContent, languageChart, openShareChartDialog, shareCurrentActivity, shareChart };
+	return {
+		shareBusy,
+		shareChartBusy,
+		shareChartDialogKind,
+		setShareChartDialogKind,
+		shareChartContent,
+		setShareChartContent,
+		languageChart,
+		openShareChartDialog,
+		shareCurrentActivity,
+		shareChart,
+	};
 }

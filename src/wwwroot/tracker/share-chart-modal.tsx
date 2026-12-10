@@ -1,7 +1,19 @@
-import { Modal, ModalActionBar, ModalBody, ModalHeader, TextArea } from "@discord/mana";
+import {
+	Modal,
+	ModalActionBar,
+	ModalBody,
+	ModalHeader,
+	TextArea,
+} from "@discord/mana";
 
 export function ShareChartModal({
-	shareChartDialogKind, shareChartBusy, setShareChartDialogKind, trackerTitle, shareChartContent, setShareChartContent, shareChart,
+	shareChartDialogKind,
+	shareChartBusy,
+	setShareChartDialogKind,
+	trackerTitle,
+	shareChartContent,
+	setShareChartContent,
+	shareChart,
 }: {
 	shareChartDialogKind: "status" | "language" | null;
 	shareChartBusy: string | null;

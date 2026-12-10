@@ -1,8 +1,18 @@
 export type RegistryOption = { id: string; name: string };
 
-export type RegistryMember = { id: string; username: string; displayName?: string | null; avatarHash?: string | null; isBot: boolean };
+export type RegistryMember = {
+	id: string;
+	username: string;
+	displayName?: string | null;
+	avatarHash?: string | null;
+	isBot: boolean;
+};
 
-export type MemberDirectory = { members: RegistryMember[]; available: boolean; botGuilds?: Record<string, string[]> };
+export type MemberDirectory = {
+	members: RegistryMember[];
+	available: boolean;
+	botGuilds?: Record<string, string[]>;
+};
 
 export type RegistryBot = {
 	botId: string;
@@ -32,7 +42,10 @@ export type RegistrySnapshot = {
 	integrationInstallers?: Record<string, string>;
 	integrationRemovalTargets?: Record<string, string>;
 	importAvailable?: boolean;
-	appChannels?: Record<string, { id: string; name: string; preview?: boolean }[]> | null;
+	appChannels?: Record<
+		string,
+		{ id: string; name: string; preview?: boolean }[]
+	> | null;
 	botGuilds?: Record<string, string[]>;
 };
 
@@ -44,11 +57,20 @@ export type RegistryDraft = {
 	revision: number | null;
 };
 
-export type RegistryConfirmation = { draft: RegistryDraft; action: "save" | "retire" | "restore" };
+export type RegistryConfirmation = {
+	draft: RegistryDraft;
+	action: "save" | "retire" | "restore";
+};
 
 export const registryEndpoint = "/api/v1/admin/bots";
 
-export const emptyRegistryDraft: RegistryDraft = { botId: "", maintainers: [], purpose: "", libraryId: "", revision: null };
+export const emptyRegistryDraft: RegistryDraft = {
+	botId: "",
+	maintainers: [],
+	purpose: "",
+	libraryId: "",
+	revision: null,
+};
 
 export const emptyPeople: RegistryMember[] = [];
 
@@ -62,8 +84,18 @@ export const toRegistryDraft = (bot: RegistryBot): RegistryDraft => ({
 	revision: bot.revision,
 });
 
-export const memberName = (member: RegistryMember) => member.displayName?.trim() || member.username;
+export const memberName = (member: RegistryMember) =>
+	member.displayName?.trim() || member.username;
 
-export const splitIdList = (input: string) => [...new Set(input.trim().split(/[\s,]+/).filter(Boolean))];
+export const splitIdList = (input: string) => [
+	...new Set(
+		input
+			.trim()
+			.split(/[\s,]+/)
+			.filter(Boolean),
+	),
+];
 
-export const isDiscordSnowflake = (id: string) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
+export const isDiscordSnowflake = (id: string) =>
+
+	/^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;

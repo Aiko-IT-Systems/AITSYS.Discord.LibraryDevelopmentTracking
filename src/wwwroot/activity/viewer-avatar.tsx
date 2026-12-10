@@ -8,7 +8,10 @@ export function ViewerAvatar({
 	className = "self-actor",
 	editing = false,
 }: {
-	viewer: Pick<ViewerIdentity, "id" | "username" | "displayName" | "avatarHash">;
+	viewer: Pick<
+		ViewerIdentity,
+		"id" | "username" | "displayName" | "avatarHash"
+	>;
 	onError: (cause: unknown, title: string) => void;
 	className?: string;
 	editing?: boolean;
@@ -21,7 +24,11 @@ export function ViewerAvatar({
 			className={className}
 			type="button"
 			aria-label={`Open ${name || `Discord user ${viewer.id}`} profile`}
-			title={editing ? `${name} is editing. Open Discord profile.` : `Open ${name}'s Discord profile`}
+			title={
+				editing
+					? `${name} is editing. Open Discord profile.`
+					: `Open ${name}'s Discord profile`
+			}
 			onClick={(event) => {
 				const bounds = event.currentTarget.getBoundingClientRect();
 				void openActivityUserPopout(

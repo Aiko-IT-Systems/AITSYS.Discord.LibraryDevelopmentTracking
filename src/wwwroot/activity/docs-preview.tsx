@@ -16,7 +16,10 @@ import { ActivityPageHeading, ActivitySectionStatus } from "./activity-heading";
 import { openActivityLink } from "./discord-actions";
 
 export type DocsPreviewView = "docs" | "docs-changes";
-const modePanelIds = { docs: "docs-rendered-panel", "docs-changes": "docs-diff-panel" } as const;
+const modePanelIds = {
+	docs: "docs-rendered-panel",
+	"docs-changes": "docs-diff-panel",
+} as const;
 type Page = {
 	slug: string;
 	title: string;
@@ -32,7 +35,12 @@ type DiffLine = {
 	oldLine?: number;
 	newLine?: number;
 };
-type Highlight = { id: number; hunkIndex: number; lines: number[]; cells?: number[] };
+type Highlight = {
+	id: number;
+	hunkIndex: number;
+	lines: number[];
+	cells?: number[];
+};
 type DiffFile = {
 	path: string;
 	highlights?: Highlight[];
@@ -64,7 +72,11 @@ async function copyExample(button: HTMLButtonElement) {
 			range.selectNodeContents(code);
 			selection.removeAllRanges();
 			selection.addRange(range);
-			try { copied = document.execCommand("copy"); } catch { /* selection remains available */ }
+			try {
+				copied = document.execCommand("copy");
+			} catch {
+				/* selection remains available */
+			}
 			if (copied) selection.removeAllRanges();
 		}
 	}
@@ -72,7 +84,10 @@ async function copyExample(button: HTMLButtonElement) {
 	const status = figure?.querySelector('[role="status"]');
 	const label = copied ? "Copied" : "Copy manually";
 	button.textContent = label;
-	if (status) status.textContent = copied ? "Code copied." : "Clipboard unavailable. Select or copy the example manually.";
+	if (status)
+		status.textContent = copied
+			? "Code copied."
+			: "Clipboard unavailable. Select or copy the example manually.";
 	window.setTimeout(() => {
 		if (button.textContent !== label) return;
 		button.textContent = "Copy";
@@ -101,38 +116,74 @@ const JumpToTopIcon: IconComponent = ({
 	</svg>
 );
 
-async function loadPreview<T>(route: string, signal: AbortSignal, authenticated: boolean): Promise<T> {
-	const response = await fetch((authenticated ? "/api/v1/activity/docs" : endpoint) + route, {
-		headers: authenticated ? undefined : { "x-tracker-docs-preview": "1" },
-		signal,
-	});
+async function loadPreview<T>(
+	route: string,
+	signal: AbortSignal,
+	authenticated: boolean,
+): Promise<T> {
+	const response = await fetch(
+		(authenticated ? "/api/v1/activity/docs" : endpoint) + route,
+		{
+			headers: authenticated
+				? undefined
+				: { "x-tracker-docs-preview": "1" },
+			signal,
+		},
+	);
 	const result = await response.json();
 	if (!response.ok)
-		throw new Error(result.message ?? result.error ?? "Couldn’t load the preview.");
+		throw new Error(
+			result.message ?? result.error ?? "Couldn’t load the preview.",
+		);
 	return result;
 }
 
-function DocsStatus({ children, loading, error, onRetry }: Parameters<typeof ActivitySectionStatus>[0]) {
-	return <Card type="custom" padding={16} className="docs-preview-status">
-		<ActivitySectionStatus loading={loading} error={error} onRetry={onRetry}>{children}</ActivitySectionStatus>
-	</Card>;
+function DocsStatus({
+	children,
+	loading,
+	error,
+	onRetry,
+}: Parameters<typeof ActivitySectionStatus>[0]) {
+	return (
+		<Card type="custom" padding={16} className="docs-preview-status">
+			<ActivitySectionStatus
+				loading={loading}
+				error={error}
+				onRetry={onRetry}
+			>
+				{children}
+			</ActivitySectionStatus>
+		</Card>
+	);
 }
 
 function scrollToDocsAnchor(target: Element) {
 	const main = target.closest<HTMLElement>("main");
 	const shell = target.closest<HTMLElement>(".activity-shell");
-	const scroller = main && /^(auto|scroll)$/.test(getComputedStyle(main).overflowY)
-		? main
-		: shell ?? main;
+	const scroller =
+		main && /^(auto|scroll)$/.test(getComputedStyle(main).overflowY)
+			? main
+			: (shell ?? main);
 	if (!scroller) {
 		target.scrollIntoView({ block: "start", inline: "nearest" });
 		return;
 	}
 	const viewport = scroller.getBoundingClientRect();
-	const stickyHeader = scroller === shell ? shell.querySelector(".sidebar") : null;
-	const headerInset = stickyHeader ? Math.max(0, stickyHeader.getBoundingClientRect().bottom - viewport.top) : 0;
+	const stickyHeader =
+		scroller === shell ? shell.querySelector(".sidebar") : null;
+	const headerInset = stickyHeader
+		? Math.max(
+				0,
+				stickyHeader.getBoundingClientRect().bottom - viewport.top,
+			)
+		: 0;
 	scroller.scrollTo({
-		top: scroller.scrollTop + target.getBoundingClientRect().top - viewport.top - headerInset - 18,
+		top:
+			scroller.scrollTop +
+			target.getBoundingClientRect().top -
+			viewport.top -
+			headerInset -
+			18,
 		behavior: "instant",
 	});
 }
@@ -158,7 +209,9 @@ export function DocsPreview({
 	const [version, setVersion] = useState(0);
 	const [pageSlug, setPageSlug] = useState(reference);
 	const [focusTarget, setFocusTarget] = useState<
-		{ anchor: string } | { block: number; line?: number; cell?: number } | null
+		| { anchor: string }
+		| { block: number; line?: number; cell?: number }
+		| null
 	>(null);
 	const [activeChange, setActiveChange] = useState<{
 		sha: string;
@@ -173,7 +226,9 @@ export function DocsPreview({
 	};
 	const article = useRef<HTMLElement>(null);
 	const heading = useRef<HTMLDivElement>(null);
-	const scrollPositions = useRef<Partial<Record<DocsPreviewView, [number, number]>>>({});
+	const scrollPositions = useRef<
+		Partial<Record<DocsPreviewView, [number, number]>>
+	>({});
 	const restoreScroll = useRef(false);
 	const lastFocusTarget = useRef<typeof focusTarget>(null);
 
@@ -207,7 +262,9 @@ export function DocsPreview({
 		const request = new AbortController();
 		setError("");
 		void loadPreview<Bundle>("/", request.signal, authenticated)
-			.then((next) => { if (!request.signal.aborted) setBundle(next); })
+			.then((next) => {
+				if (!request.signal.aborted) setBundle(next);
+			})
 			.catch((cause) => {
 				if (!request.signal.aborted) setError(cause.message);
 			});
@@ -229,7 +286,10 @@ export function DocsPreview({
 		)
 			.then((change) => {
 				if (request.signal.aborted) return;
-				if (change.head !== head) throw new Error("The diff did not match the open Docs revision. Try again.");
+				if (change.head !== head)
+					throw new Error(
+						"The diff did not match the open Docs revision. Try again.",
+					);
 				setChangeResult({ trackerSha, head, version, change });
 			})
 			.catch((cause) => {
@@ -287,10 +347,13 @@ export function DocsPreview({
 			);
 			if (!block) continue;
 			const changedParts = [
-				...(cells ?? []).map((cell) => block.querySelector(`[data-docs-cell="${cell}"]`)),
-				...lines.map((line) => block.querySelector(`[data-docs-line="${line}"]`)),
-			]
-				.filter((item) => item !== null);
+				...(cells ?? []).map((cell) =>
+					block.querySelector(`[data-docs-cell="${cell}"]`),
+				),
+				...lines.map((line) =>
+					block.querySelector(`[data-docs-line="${line}"]`),
+				),
+			].filter((item) => item !== null);
 			marked.push(...(changedParts.length ? changedParts : [block]));
 		}
 		marked.forEach((element) =>
@@ -314,8 +377,12 @@ export function DocsPreview({
 			const block = content.querySelector(
 				'[data-docs-block="' + focusTarget.block + '"]',
 			);
-			const selector = focusTarget.cell !== undefined ? `[data-docs-cell="${focusTarget.cell}"]`
-				: focusTarget.line !== undefined ? `[data-docs-line="${focusTarget.line}"]` : null;
+			const selector =
+				focusTarget.cell !== undefined
+					? `[data-docs-cell="${focusTarget.cell}"]`
+					: focusTarget.line !== undefined
+						? `[data-docs-line="${focusTarget.line}"]`
+						: null;
 			target = (selector && block?.querySelector(selector)) || block;
 		}
 		for (
@@ -347,7 +414,11 @@ export function DocsPreview({
 		setPageSlug(slug);
 		setView("docs");
 		setActiveChange({ sha: change.sha, slug, id: highlight.id });
-		setFocusTarget({ block: highlight.id, line: highlight.lines[0], cell: highlight.cells?.[0] });
+		setFocusTarget({
+			block: highlight.id,
+			line: highlight.lines[0],
+			cell: highlight.cells?.[0],
+		});
 	}
 
 	function stepChange(direction: -1 | 1) {
@@ -362,7 +433,10 @@ export function DocsPreview({
 	}
 
 	function handleArticleClick(event: MouseEvent<HTMLElement>) {
-		const copy = event.target instanceof Element ? event.target.closest("button.docs-preview-copy") : null;
+		const copy =
+			event.target instanceof Element
+				? event.target.closest("button.docs-preview-copy")
+				: null;
 		if (copy instanceof HTMLButtonElement) {
 			void copyExample(copy);
 			return;
@@ -426,125 +500,188 @@ export function DocsPreview({
 								options={bundle.pages.map((item) => ({
 									value: item.slug,
 									label: item.title,
-									description: item.slug.startsWith("developers/components/") ? "Components" : "Interactions",
+									description: item.slug.startsWith(
+										"developers/components/",
+									)
+										? "Components"
+										: "Interactions",
 								}))}
 							/>
 						</div>
 					)}
 				</div>
-				{error ? <DocsStatus error onRetry={retry}>{error}</DocsStatus>
-					: !bundle && <DocsStatus loading>Loading documentation…</DocsStatus>}
+				{error ? (
+					<DocsStatus error onRetry={retry}>
+						{error}
+					</DocsStatus>
+				) : (
+					!bundle && (
+						<DocsStatus loading>Loading documentation…</DocsStatus>
+					)
+				)}
 				{bundle && (
 					<>
-						<TabBar.Panel id={modePanelIds[view]} aria-label={view === "docs" ? "Rendered" : "Diff"}>
-							<div className="docs-preview-layout" data-view={view}>
+						<TabBar.Panel
+							id={modePanelIds[view]}
+							aria-label={view === "docs" ? "Rendered" : "Diff"}
+						>
+							<div
+								className="docs-preview-layout"
+								data-view={view}
+							>
 								<div className="docs-preview-content">
-									{view === "docs" ? page && (
-										<Card type="custom" padding={16} className="docs-preview-page">
-											<h1>{page.title}</h1>
-											<article ref={article} onClick={handleArticleClick} dangerouslySetInnerHTML={{ __html: page.html }} />
-										</Card>
+									{view === "docs" ? (
+										page && (
+											<Card
+												type="custom"
+												padding={16}
+												className="docs-preview-page"
+											>
+												<h1>{page.title}</h1>
+												<article
+													ref={article}
+													onClick={handleArticleClick}
+													dangerouslySetInnerHTML={{
+														__html: page.html,
+													}}
+												/>
+											</Card>
+										)
 									) : (
 										<>
-											{!trackerSha ? <DocsStatus>{trackerTitle
-												? "This tracker has no linked Gremlin commit."
-												: "Select a tracker in the Activity to see its changes."}</DocsStatus>
-												: changeError ? <DocsStatus error onRetry={retry}>{changeError}</DocsStatus>
-												: !currentResult && <DocsStatus loading>Reading the commit diff…</DocsStatus>}
+											{!trackerSha ? (
+												<DocsStatus>
+													{trackerTitle
+														? "This tracker has no linked Gremlin commit."
+														: "Select a tracker in the Activity to see its changes."}
+												</DocsStatus>
+											) : changeError ? (
+												<DocsStatus
+													error
+													onRetry={retry}
+												>
+													{changeError}
+												</DocsStatus>
+											) : (
+												!currentResult && (
+													<DocsStatus loading>
+														Reading the commit diff…
+													</DocsStatus>
+												)
+											)}
 											{change && (
-											<div className="docs-preview-diffs">
-												<h2>
-													{change.title}{" "}
-													<code>
-														{change.sha.slice(0, 8)}
-													</code>
-												</h2>
-												{!change.files.length && (
-													<p>
-														This commit does not change any
-														previewed pages.
-													</p>
-												)}
-												{change.files.map((file) => (
-													<Card
-														type="custom"
-														padding={12}
-														key={file.path}
-														className="docs-preview-diff-card"
-													>
-														<div className="docs-preview-file">
-															<h3>{file.path}</h3>
-															{file.highlights?.[0] && (
-																<Button
-																	text="Open in Docs"
-																	size="sm"
-																	variant="secondary"
-																	onClick={() =>
-																		focusChange(
-																			file.path.replace(
-																				/\.mdx$/,
-																				"",
-																			),
-																			file
-																				.highlights![0],
-																		)
+												<div className="docs-preview-diffs">
+													<h2>
+														{change.title}{" "}
+														<code>
+															{change.sha.slice(
+																0,
+																8,
+															)}
+														</code>
+													</h2>
+													{!change.files.length && (
+														<p>
+															This commit does not
+															change any previewed
+															pages.
+														</p>
+													)}
+													{change.files.map(
+														(file) => (
+															<Card
+																type="custom"
+																padding={12}
+																key={file.path}
+																className="docs-preview-diff-card"
+															>
+																<div className="docs-preview-file">
+																	<h3>
+																		{
+																			file.path
+																		}
+																	</h3>
+																	{file
+																		.highlights?.[0] && (
+																		<Button
+																			text="Open in Docs"
+																			size="sm"
+																			variant="secondary"
+																			onClick={() =>
+																				focusChange(
+																					file.path.replace(
+																						/\.mdx$/,
+																						"",
+																					),
+																					file
+																						.highlights![0],
+																				)
+																			}
+																		/>
+																	)}
+																</div>
+																<div
+																	className="docs-preview-diff"
+																	aria-label={
+																		"Diff for " +
+																		file.path
 																	}
-																/>
-															)}
-														</div>
-														<div
-															className="docs-preview-diff"
-															aria-label={
-																"Diff for " + file.path
-															}
-														>
-															{file.hunks.map(
-																(hunk, hunkIndex) => (
-																	<div
-																		key={hunkIndex}
-																	>
-																		<div className="docs-preview-hunk">
-																			{hunk.label}
-																		</div>
-																		{hunk.lines.map(
-																			(
-																				line,
-																				index,
-																			) => (
-																				<div
-																					key={
-																						index
+																>
+																	{file.hunks.map(
+																		(
+																			hunk,
+																			hunkIndex,
+																		) => (
+																			<div
+																				key={
+																					hunkIndex
+																				}
+																			>
+																				<div className="docs-preview-hunk">
+																					{
+																						hunk.label
 																					}
-																					data-kind={
-																						line.kind
-																					}
-																					className="docs-preview-diff-line"
-																				>
-																					<span aria-hidden="true">
-																						{
-																							line.oldLine
-																						}
-																					</span>
-																					<span aria-hidden="true">
-																						{
-																							line.newLine
-																						}
-																					</span>
-																					<code>
-																						{
-																							line.text
-																						}
-																					</code>
 																				</div>
-																			),
-																		)}
-																	</div>
-																),
-															)}
-														</div>
-													</Card>
-												))}
-											</div>
+																				{hunk.lines.map(
+																					(
+																						line,
+																						index,
+																					) => (
+																						<div
+																							key={
+																								index
+																							}
+																							data-kind={
+																								line.kind
+																							}
+																							className="docs-preview-diff-line"
+																						>
+																							<span aria-hidden="true">
+																								{
+																									line.oldLine
+																								}
+																							</span>
+																							<span aria-hidden="true">
+																								{
+																									line.newLine
+																								}
+																							</span>
+																							<code>
+																								{
+																									line.text
+																								}
+																							</code>
+																						</div>
+																					),
+																				)}
+																			</div>
+																		),
+																	)}
+																</div>
+															</Card>
+														),
+													)}
+												</div>
 											)}
 										</>
 									)}
@@ -598,15 +735,37 @@ export function DocsPreview({
 							aria-label="Docs view"
 							selectedItem={modePanelIds[view]}
 							onItemSelect={(item) => {
-								if (item === modePanelIds.docs) switchMode("docs");
-								if (item === modePanelIds["docs-changes"]) switchMode("docs-changes");
+								if (item === modePanelIds.docs)
+									switchMode("docs");
+								if (item === modePanelIds["docs-changes"])
+									switchMode("docs-changes");
 							}}
 						>
-							<Tooltip asContainer ariaHidden text="Rendered docs" position="top">
-								<TabBar.Item id={modePanelIds.docs} aria-label="Rendered"><BookIcon size={16} /></TabBar.Item>
+							<Tooltip
+								asContainer
+								ariaHidden
+								text="Rendered docs"
+								position="top"
+							>
+								<TabBar.Item
+									id={modePanelIds.docs}
+									aria-label="Rendered"
+								>
+									<BookIcon size={16} />
+								</TabBar.Item>
 							</Tooltip>
-							<Tooltip asContainer ariaHidden text="Diff" position="top">
-								<TabBar.Item id={modePanelIds["docs-changes"]} aria-label="Diff"><AngleBracketsIcon size={16} /></TabBar.Item>
+							<Tooltip
+								asContainer
+								ariaHidden
+								text="Diff"
+								position="top"
+							>
+								<TabBar.Item
+									id={modePanelIds["docs-changes"]}
+									aria-label="Diff"
+								>
+									<AngleBracketsIcon size={16} />
+								</TabBar.Item>
 							</Tooltip>
 						</TabBar>
 						<ActionTooltipButton

@@ -1,8 +1,11 @@
 import type { Paragraph, PhrasingContent, Root, RootContent } from "mdast";
 
 function markInline(node: RootContent | PhrasingContent, source: string) {
-	if (node.type === "strong" && node.position?.start.offset !== undefined &&
-		source.startsWith("__", node.position.start.offset)) {
+	if (
+		node.type === "strong" &&
+		node.position?.start.offset !== undefined &&
+		source.startsWith("__", node.position.start.offset)
+	) {
 		node.data = { ...node.data, hName: "u" };
 	}
 	if ("children" in node) {
@@ -20,12 +23,20 @@ export function trackerDiscordMarkdown() {
 		tree.children = tree.children.flatMap((node): RootContent[] => {
 			if (node.type !== "paragraph" || !node.position) return [node];
 			const firstLine = node.position.start.line - 1;
-			const isSubtext = (line: number) => /^ {0,3}-#[ \t]+/.test(sourceLines[line] ?? "");
-			if (!sourceLines.slice(firstLine, node.position.end.line).some((_, index) => isSubtext(firstLine + index))) return [node];
+			const isSubtext = (line: number) =>
+				/^ {0,3}-#[ \t]+/.test(sourceLines[line] ?? "");
+			if (
+				!sourceLines
+					.slice(firstLine, node.position.end.line)
+					.some((_, index) => isSubtext(firstLine + index))
+			)
+				return [node];
 
-			const lines: { children: PhrasingContent[]; index: number; separator?: PhrasingContent }[] = [
-				{ children: [], index: firstLine },
-			];
+			const lines: {
+				children: PhrasingContent[];
+				index: number;
+				separator?: PhrasingContent;
+			}[] = [{ children: [], index: firstLine }];
 			let current = lines[0];
 			function nextLine(separator: PhrasingContent) {
 				current = { children: [], index: current.index + 1, separator };
@@ -48,9 +59,22 @@ export function trackerDiscordMarkdown() {
 			let paragraph: Paragraph | undefined;
 			for (const line of lines) {
 				const first = line.children[0];
-				if (isSubtext(line.index) && first?.type === "text" && /^-#[ \t]+/.test(first.value)) {
+				if (
+					isSubtext(line.index) &&
+					first?.type === "text" &&
+					/^-#[ \t]+/.test(first.value)
+				) {
 					first.value = first.value.replace(/^-#[ \t]+/, "");
-					blocks.push({ type: "paragraph", children: line.children, data: { hName: "small", hProperties: { className: ["tracker-markdown-subtext"] } } });
+					blocks.push({
+						type: "paragraph",
+						children: line.children,
+						data: {
+							hName: "small",
+							hProperties: {
+								className: ["tracker-markdown-subtext"],
+							},
+						},
+					});
 					paragraph = undefined;
 				} else {
 					if (!paragraph) {

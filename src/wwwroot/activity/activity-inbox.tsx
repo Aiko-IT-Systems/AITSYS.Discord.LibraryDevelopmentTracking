@@ -232,7 +232,10 @@ export function ActivityInbox({
 						aria-label="Inbox views"
 						className="activity-inbox-tabs"
 						onItemSelect={(id) => {
-							if (id === "inbox-attention" || id === "inbox-updates")
+							if (
+								id === "inbox-attention" ||
+								id === "inbox-updates"
+							)
 								setSelectedTab(id);
 						}}
 					>
@@ -243,19 +246,18 @@ export function ActivityInbox({
 							Updates{unread > 0 ? ` (${unread})` : ""}
 						</TabBar.Item>
 					</TabBar>
-					{selectedTab === "inbox-updates" &&
-						unread > 0 && (
-							<ActionTooltipButton
-								aria-label="Mark all read"
-								tooltip="Mark all read"
-								icon={DoubleCheckmarkIcon}
-								size="sm"
-								variant="icon-only"
-								onClick={() =>
-									markRead(updates.map((item) => item.id))
-								}
-							/>
-						)}
+					{selectedTab === "inbox-updates" && unread > 0 && (
+						<ActionTooltipButton
+							aria-label="Mark all read"
+							tooltip="Mark all read"
+							icon={DoubleCheckmarkIcon}
+							size="sm"
+							variant="icon-only"
+							onClick={() =>
+								markRead(updates.map((item) => item.id))
+							}
+						/>
+					)}
 				</div>
 				<ModalBody className="activity-inbox-feed">
 					<TabBar.Panel
