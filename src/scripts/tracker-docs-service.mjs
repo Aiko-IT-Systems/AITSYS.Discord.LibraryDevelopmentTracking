@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { createDocsReader, publishedDocsRef } from "./docs-repository.mjs";
+import { createDocsReader, gitShaPattern, publishedDocsRef } from "./docs-repository.mjs";
 
 const exec = promisify(execFile);
 const repo = resolve(process.env.TRACKER_DOCS_REPO || fileURLToPath(new URL("../../../discord-api-docs", import.meta.url)));
@@ -34,7 +34,9 @@ createServer(async (req, res) => {
 		if (req.method === "GET" && url.pathname === "/change") {
 			const sha = url.searchParams.get("sha");
 			if (!sha || !/^[0-9a-f]{7,40}$/i.test(sha)) return send(400, { message: "Enter a valid commit SHA." });
-			return send(200, await reader.readChange(sha));
+			const head = url.searchParams.get("head") ?? undefined;
+			if (head !== undefined && !gitShaPattern.test(head)) return send(400, { message: "Invalid Docs revision." });
+			return send(200, await reader.readChange(sha, head));
 		}
 		if (req.method === "GET" && url.pathname === "/history") {
 			const shas = [...new Set(url.searchParams.getAll("sha"))];

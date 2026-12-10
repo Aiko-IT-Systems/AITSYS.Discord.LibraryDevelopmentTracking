@@ -56,8 +56,8 @@ export function createDocsReader(repo, { ref = "HEAD", publishedOnly = false, re
 
 	let cachedHead;
 	let cachedBundle;
-	async function readBundle() {
-		const head = (await git("rev-parse", "--verify", ref + "^{commit}")).trim();
+	async function readBundle(snapshotHead) {
+		const head = snapshotHead ?? (await git("rev-parse", "--verify", ref + "^{commit}")).trim();
 		if (head === cachedHead && cachedBundle) return cachedBundle;
 		const [branch, ...sources] = await Promise.all([
 			git("rev-parse", "--abbrev-ref", ref),
@@ -73,12 +73,22 @@ export function createDocsReader(repo, { ref = "HEAD", publishedOnly = false, re
 		return result;
 	}
 
-	async function readChange(commitRef) {
+	async function requirePublished(sha) {
+		if (!publishedOnly) return;
+		const refs = await git("for-each-ref", "--contains=" + sha, "--format=%(refname)", ref, docsArchivePrefix);
+		if (!refs.trim()) throw Object.assign(new Error("Commit is not in published docs history."), { code: 128 });
+	}
+
+	async function readChange(commitRef, snapshotHead) {
 		if (!(shaPattern.test(commitRef) || gitShaPattern.test(commitRef))) throw new Error("Invalid docs commit SHA.");
 		const sha = (await git("rev-parse", "--verify", commitRef + "^{commit}")).trim();
-		if (publishedOnly) {
-			const refs = await git("for-each-ref", "--contains=" + sha, "--format=%(refname)", ref, docsArchivePrefix);
-			if (!refs.trim()) throw Object.assign(new Error("Commit is not in published docs history."), { code: 128 });
+		await requirePublished(sha);
+		if (snapshotHead !== undefined) {
+			if (!gitShaPattern.test(snapshotHead)) throw new Error("Invalid Docs revision.");
+			snapshotHead = snapshotHead.toLowerCase();
+			if ((await git("cat-file", "-t", snapshotHead)).trim() !== "commit")
+				throw Object.assign(new Error("Docs revision is not a commit."), { code: 128 });
+			await requirePublished(snapshotHead);
 		}
 		const title = (await git("show", "-s", "--format=%s", sha)).trim();
 		const patch = await git("show", "--format=", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--first-parent", "--diff-merges=first-parent", "-U3", sha, "--", ...paths);
@@ -109,7 +119,7 @@ export function createDocsReader(repo, { ref = "HEAD", publishedOnly = false, re
 			else if (line.startsWith("\\")) hunk.lines.push({ kind: "meta", text: line });
 		}
 
-		const bundle = await readBundle();
+		const bundle = await readBundle(snapshotHead);
 		for (const file of files) {
 			const current = bundle.pages.find((page) => page.slug + ".mdx" === file.path);
 			if (!current) continue;
@@ -119,7 +129,7 @@ export function createDocsReader(repo, { ref = "HEAD", publishedOnly = false, re
 			const laterDiff = sha === bundle.head ? "" : await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "-U0", sha, bundle.head, "--", file.path);
 			file.highlights = findRenderedChanges(current.blocks, addedLines, laterDiff);
 		}
-		return { sha, title, files };
+		return { sha, title, head: bundle.head, files };
 	}
 
 	async function readHistory(shas) {

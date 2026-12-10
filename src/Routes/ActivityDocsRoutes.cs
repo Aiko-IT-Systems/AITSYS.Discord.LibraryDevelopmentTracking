@@ -43,10 +43,12 @@ internal static class ActivityDocsRoutes
 			if (!await canReadDocs(context, auth)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 			return await ForwardAsync(context, service, secret, HttpMethod.Get, "/docs", token);
 		});
-		docs.MapGet("/change", async (HttpContext context, ActivityAuthService auth, string sha, CancellationToken token) =>
+		docs.MapGet("/change", async (HttpContext context, ActivityAuthService auth, string sha, string? head, CancellationToken token) =>
 		{
 			if (!await canReadDocs(context, auth)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-			return await ForwardAsync(context, service, secret, HttpMethod.Get, "/change" + QueryString.Create("sha", sha), token);
+			var query = QueryString.Create("sha", sha);
+			if (head is not null) query = query.Add("head", head);
+			return await ForwardAsync(context, service, secret, HttpMethod.Get, "/change" + query, token);
 		});
 
 		var admin = app.MapGroup(ApiV1.Admin + "/docs-bundles");

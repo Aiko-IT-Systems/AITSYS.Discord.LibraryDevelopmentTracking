@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createDocsReader, publishedDocsRef } from "./docs-repository.mjs";
+import { createDocsReader, gitShaPattern, publishedDocsRef } from "./docs-repository.mjs";
 
 const shaPattern = /^[0-9a-f]{7,40}$/i;
 const localAddresses = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -40,9 +40,11 @@ export function docsPreviewPlugin() {
 						reply(200, await readBundle());
 					} else if (url.pathname === "/change") {
 						const sha = url.searchParams.get("sha");
+						const head = url.searchParams.get("head") ?? undefined;
 						if (!sha || !shaPattern.test(sha)) reply(400, { error: "The linked Gremlin commit SHA is invalid." });
+						else if (head !== undefined && !gitShaPattern.test(head)) reply(400, { error: "Invalid Docs revision." });
 						else {
-							try { reply(200, await readChange(sha)); }
+							try { reply(200, await readChange(sha, head)); }
 							catch (error) {
 								if (error.code === 128) reply(404, { error: "This commit is not available in the local docs checkout." });
 								else throw error;

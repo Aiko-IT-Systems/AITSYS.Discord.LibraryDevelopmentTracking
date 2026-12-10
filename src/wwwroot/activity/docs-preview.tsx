@@ -23,7 +23,7 @@ type Page = {
 	skippedComponents: string[];
 };
 type Commit = { sha: string; title: string };
-type Bundle = { pages: Page[] };
+type Bundle = { head: string; pages: Page[] };
 type DiffLine = {
 	kind: "context" | "add" | "remove" | "meta";
 	text: string;
@@ -36,8 +36,8 @@ type DiffFile = {
 	highlights?: Highlight[];
 	hunks: { label: string; lines: DiffLine[] }[];
 };
-type Change = Commit & { files: DiffFile[] };
-type ChangeResult = { trackerSha: string; version: number } & (
+type Change = Commit & { head: string; files: DiffFile[] };
+type ChangeResult = { trackerSha: string; head: string; version: number } & (
 	| { change: Change; error?: never }
 	| { error: string; change?: never }
 );
@@ -103,7 +103,11 @@ export function DocsPreview({
 		slug: string;
 		id: number;
 	} | null>(null);
-	const retry = () => setVersion((previous) => previous + 1);
+	const head = bundle?.head;
+	const retry = () => {
+		setBundle(null);
+		setVersion((previous) => previous + 1);
+	};
 	const article = useRef<HTMLElement>(null);
 	const heading = useRef<HTMLDivElement>(null);
 	const scrollPositions = useRef<Partial<Record<DocsPreviewView, [number, number]>>>({});
@@ -140,43 +144,46 @@ export function DocsPreview({
 		const request = new AbortController();
 		setError("");
 		void loadPreview<Bundle>("/", request.signal, authenticated)
-			.then(setBundle)
+			.then((next) => { if (!request.signal.aborted) setBundle(next); })
 			.catch((cause) => {
 				if (!request.signal.aborted) setError(cause.message);
 			});
 		return () => request.abort();
-	}, [version]);
+	}, [authenticated, version]);
 
 	useEffect(() => {
 		setActiveChange(null);
 		setFocusTarget(null);
-	}, [trackerSha]);
+	}, [trackerSha, head]);
 
 	useEffect(() => {
-		if (!trackerSha) return;
+		if (!trackerSha || !head) return;
 		const request = new AbortController();
 		void loadPreview<Change>(
-			"/change?sha=" + encodeURIComponent(trackerSha),
+			"/change?" + new URLSearchParams({ sha: trackerSha, head }),
 			request.signal,
 			authenticated,
 		)
 			.then((change) => {
-				if (!request.signal.aborted)
-					setChangeResult({ trackerSha, version, change });
+				if (request.signal.aborted) return;
+				if (change.head !== head) throw new Error("The diff did not match the open Docs revision. Try again.");
+				setChangeResult({ trackerSha, head, version, change });
 			})
 			.catch((cause) => {
 				if (!request.signal.aborted)
 					setChangeResult({
 						trackerSha,
+						head,
 						version,
 						error: cause.message,
 					});
 			});
 		return () => request.abort();
-	}, [trackerSha, version]);
+	}, [authenticated, trackerSha, head, version]);
 
 	const currentResult =
 		changeResult?.trackerSha === trackerSha &&
+		changeResult.head === head &&
 		changeResult.version === version
 			? changeResult
 			: null;
