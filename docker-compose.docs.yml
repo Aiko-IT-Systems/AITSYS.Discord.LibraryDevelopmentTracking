@@ -1,0 +1,41 @@
+services:
+  activity:
+    environment:
+      TRACKER_DOCS_SERVICE_URL: http://tracker-docs:6978
+      TRACKER_DOCS_SECRET: ${TRACKER_DOCS_SECRET:?Set TRACKER_DOCS_SECRET for the private Docs service}
+    networks:
+      tracker-docs: {}
+
+  tracker-docs:
+    build:
+      context: ./src
+      dockerfile: Dockerfile
+      target: docs-service
+      secrets:
+        - tracker_npmrc
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TRACKER_DOCS_HOST: 0.0.0.0
+      TRACKER_DOCS_REPO: /docs-repo
+      TRACKER_DOCS_SECRET: ${TRACKER_DOCS_SECRET:?Set TRACKER_DOCS_SECRET for the private Docs service}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:6978/history', {headers:{Authorization:'Bearer '+process.env.TRACKER_DOCS_SECRET}}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    volumes:
+      - type: bind
+        source: ${TRACKER_DOCS_REPO_PATH:-../discord-api-docs}
+        target: /docs-repo
+        bind:
+          create_host_path: false
+    networks:
+      - tracker-docs
+
+networks:
+  tracker-docs:
+    internal: true

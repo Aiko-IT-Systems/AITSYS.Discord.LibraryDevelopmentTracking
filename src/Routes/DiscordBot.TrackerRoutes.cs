@@ -24,6 +24,7 @@ public sealed partial class DiscordBot
 	{
 		MapTrackerLifecycleRoutes(this.WebApplication);
 		ActivityEditPresenceRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeaturesAsync);
+		ActivityDocsRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeaturesAsync, CanReadTrackerAdminAsync, CanManageTrackersAsync);
 
 		this.WebApplication.MapGet(ApiV1.Activity + "/tracker-events", (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions, TrackerUpdates updates, CancellationToken cancellationToken) =>
 		{

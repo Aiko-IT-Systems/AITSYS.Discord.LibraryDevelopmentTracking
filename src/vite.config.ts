@@ -1,9 +1,10 @@
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { docsPreviewPlugin } from "./scripts/docs-preview.mjs";
 
 export default defineConfig({
-	plugins: [basicSsl(), react()],
+	plugins: [basicSsl(), react(), docsPreviewPlugin()],
 	server: {
 		host: "127.0.0.1",
 		port: 5173,

@@ -17,7 +17,11 @@
 		"@vitejs/plugin-react": "6.3.0",
 		"esbuild": "0.28.1",
 		"eslint": "10.15.0",
+		"remark-gfm": "4.0.1",
+		"remark-mdx": "3.1.1",
+		"remark-parse": "11.0.0",
 		"typescript": "5.9.3",
+		"unified": "11.0.5",
 		"vite": "8.4.0"
 	},
 	"scripts": {

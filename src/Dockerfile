@@ -12,6 +12,16 @@ RUN --mount=type=secret,id=tracker_npmrc,required=true set -eu; \
 COPY . ./
 RUN npm run build
 
+FROM node:24-bookworm-slim AS docs-service
+RUN apt-get update \
+	&& apt-get install -qq --yes --no-install-recommends git \
+	&& rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=web-build /src/node_modules/ ./node_modules/
+COPY scripts/docs-repository.mjs scripts/docs-preview-render.mjs scripts/import-tracker-docs.mjs scripts/tracker-docs-service.mjs ./scripts/
+USER node
+ENTRYPOINT ["node", "scripts/tracker-docs-service.mjs"]
+
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Debug
 WORKDIR /src
