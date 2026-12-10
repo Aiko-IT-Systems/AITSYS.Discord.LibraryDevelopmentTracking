@@ -82,6 +82,7 @@ export type SessionResponse = {
 	activeGuildId?: string | null;
 	activeChannelId?: string | null;
 	startingPage?: "trackers" | "test-bots";
+	hideTrackerTab?: boolean;
 };
 
 type AuthExchangeResponse = {

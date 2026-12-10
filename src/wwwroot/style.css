@@ -1825,6 +1825,21 @@ button {
 	justify-content: flex-end;
 }
 
+.server-settings-heading .activity-section-actions {
+	flex: 0 1 20rem;
+}
+
+@container (max-width: 520px) {
+	.server-settings-heading .activity-section-actions {
+		flex-basis: 100%;
+	}
+}
+
+.server-settings-picker {
+	inline-size: 100%;
+	min-width: 0;
+}
+
 .activity-server-controls {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;

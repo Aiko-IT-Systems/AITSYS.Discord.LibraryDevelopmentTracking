@@ -53,6 +53,8 @@ function ActivityViewTab({
 }
 
 export function ActivityNavigation({
+	trackerView,
+	canViewTracker,
 	adminView,
 	testingView,
 	docsView,
@@ -74,6 +76,8 @@ export function ActivityNavigation({
 	staffPending,
 	onOpenStaffRequests,
 }: {
+	trackerView: boolean;
+	canViewTracker: boolean;
 	adminView: boolean;
 	testingView: boolean;
 	docsView: DocsPreviewView | null;
@@ -106,38 +110,38 @@ export function ActivityNavigation({
 		>
 			<div
 				className="navigation-primary"
-				data-tracker-view={!adminView && !testingView}
+				data-tracker-view={trackerView || !!docsView}
 			>
 				<header className="sidebar-header">
 					<AppBrandingIcon className="small" />
-					<TabBar
-						type="top-pill"
-						selectedItem={
-							adminView || testingView
-								? null
-								: docsView
-									? "docs"
-									: "trackers"
-						}
-						onItemSelect={selectActivityView}
-						aria-label="Activity view"
-						className="activity-view-tabs"
-					>
-						<ActivityViewTab
-							id="trackers"
-							label="Tracker"
-							icon={ClipboardListIcon}
-						/>
-						{canPreviewDocs && (
-							<ActivityViewTab
-								id="docs"
-								label="Docs"
-								icon={BookIcon}
-							/>
-						)}
-					</TabBar>
+					{(canViewTracker || canPreviewDocs) && (
+						<TabBar
+							type="top-pill"
+							selectedItem={
+								docsView ? "docs" : trackerView ? "trackers" : null
+							}
+							onItemSelect={selectActivityView}
+							aria-label="Activity view"
+							className="activity-view-tabs"
+						>
+							{canViewTracker && (
+								<ActivityViewTab
+									id="trackers"
+									label="Tracker"
+									icon={ClipboardListIcon}
+								/>
+							)}
+							{canPreviewDocs && (
+								<ActivityViewTab
+									id="docs"
+									label="Docs"
+									icon={BookIcon}
+								/>
+							)}
+						</TabBar>
+					)}
 				</header>
-				{!adminView && !testingView && (
+				{(trackerView || docsView) && (
 					<div
 						className="topbar-tracker-controls"
 						onKeyDownCapture={(event) => {
@@ -210,7 +214,7 @@ export function ActivityNavigation({
 					<ActivityInbox
 						open={inboxOpen}
 						onOpenChange={setInboxOpen}
-						trackers={trackers}
+						trackers={canViewTracker ? trackers : []}
 						pendingWork={pendingWorkByFeature}
 						localPreview={localPendingPreview}
 						viewerId={viewer?.id}

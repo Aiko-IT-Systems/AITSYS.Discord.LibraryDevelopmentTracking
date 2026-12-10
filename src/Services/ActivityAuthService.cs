@@ -430,8 +430,8 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			await using var scope = trackerScopeFactory.CreateAsyncScope();
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
-			if (settings?.StartingPage is GuildRoleSettings.ManageAppsStartingPage)
-				response = response with { StartingPage = GuildRoleSettings.ManageAppsStartingPage };
+			if (settings is not null)
+				response = response with { StartingPage = settings.StartingPage, HideTrackerTab = settings.HideTrackerTab };
 		}
 
 		if (this.HasFullAdminOverride(session))

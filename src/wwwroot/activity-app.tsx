@@ -10,6 +10,7 @@ import {
 import { useVisibleRefresh } from "./activity/use-visible-refresh";
 import { Button, RefreshIcon } from "@discord/mana";
 import { ActivityNavigation } from "./activity/activity-navigation";
+import { ActivitySectionStatus } from "./activity/activity-heading";
 import { DocsPreview } from "./activity/docs-preview";
 import { gremlinCommitSha } from "./tracker/gremlin-commit";
 import {
@@ -128,8 +129,7 @@ export function App() {
 	}, [sessionUserId]);
 	const canUseTesting = canManageTrackers || !!testingSnapshot?.guilds.length;
 	const canViewAdmin = canManageTrackers || session?.canViewAdmin === true;
-	const adminView = canViewAdmin && view === "admin";
-	const testingView = canUseTesting && view === "test-bots";
+	const canViewTracker = session?.hideTrackerTab !== true;
 	const [docsAccess, setDocsAccess] = useState<{
 		read: boolean;
 		manage: boolean;
@@ -154,10 +154,27 @@ export function App() {
 		designPresencePreview &&
 		canManageTrackers;
 	const canPreviewDocs = localDocs || docsAccess?.read === true;
+	const fallbackView = canViewTracker
+		? "trackers"
+		: canUseTesting
+			? "test-bots"
+			: canPreviewDocs
+				? "docs"
+				: canViewAdmin
+					? "admin"
+					: null;
+	const activeView =
+		(view === "trackers" && !canViewTracker) ||
+		(view === "test-bots" && !canUseTesting) ||
+		(view === "admin" && !canViewAdmin) ||
+		((view === "docs" || view === "docs-changes") && !canPreviewDocs)
+			? fallbackView
+			: view;
+	const adminView = activeView === "admin";
+	const testingView = activeView === "test-bots";
+	const trackerView = activeView === "trackers";
 	const docsView =
-		canPreviewDocs && (view === "docs" || view === "docs-changes")
-			? view
-			: null;
+		activeView === "docs" || activeView === "docs-changes" ? activeView : null;
 	useVisibleRefresh(
 		sessionUserId ?? false,
 		async (signal) => {
@@ -270,6 +287,7 @@ export function App() {
 			!canPreviewDocs
 		)
 			return;
+		if (nextView === "trackers" && !canViewTracker) return;
 		if (nextView === "test-bots" && !canUseTesting) return;
 		if (nextView === "admin" && !canViewAdmin) return;
 		if (nextView === view) return;
@@ -293,12 +311,14 @@ export function App() {
 							alive && setAuth(message, progress),
 					);
 				if (!alive) return;
-				const customId = await getIncomingCustomId(config);
+				const customId = newSession.hideTrackerTab
+					? undefined
+					: await getIncomingCustomId(config);
 				if (!alive) return;
-				// An explicit tracker link takes precedence over a server's default tab.
+				// Tracker links override the default only when Tracker is shown.
 				if (
 					!customId &&
-					newSession.startingPage === "test-bots" &&
+					(newSession.hideTrackerTab || newSession.startingPage === "test-bots") &&
 					newSession.activeGuildId
 				) {
 					setAuth("Checking Manage Apps access.", 95);
@@ -445,6 +465,8 @@ export function App() {
 			) : (
 				<>
 					<ActivityNavigation
+						trackerView={trackerView}
+						canViewTracker={canViewTracker}
 						adminView={adminView}
 						testingView={testingView}
 						docsView={docsView}
@@ -532,7 +554,7 @@ export function App() {
 								}}
 								refresh={refreshTesting}
 							/>
-						) : (
+						) : trackerView ? (
 							<TrackerDashboard
 								loadingDetails={loadingDetails}
 								hasTrackers={trackers.length > 0}
@@ -554,9 +576,17 @@ export function App() {
 								openLibraryAudit={openLibraryAudit}
 								showError={showError}
 							/>
+						) : (
+							<ActivitySectionStatus
+								loading={!testingLoadFailed && testingSnapshot === null}
+							>
+								{!testingLoadFailed && testingSnapshot === null
+									? "Checking Activity access…"
+									: "No Activity pages are available to you in this server."}
+							</ActivitySectionStatus>
 						)}
 					</main>
-					{trackerUpdateStatus.issue && (
+					{(trackerView || docsView || adminView) && trackerUpdateStatus.issue && (
 						<div className="tracker-update-notice">
 							<span role="status">
 								{trackerUpdateStatus.issue === "disconnected"

@@ -32,6 +32,7 @@ internal sealed class GuildRoleSettings
 	public bool AllowTestingShowcases { get; set; }
 	public string StartingPage { get; set; } = TrackerStartingPage;
 	public bool HideDocsTab { get; set; }
+	public bool HideTrackerTab { get; set; }
 	public bool AllowAppChannelCreation { get; set; }
 	public bool AllowAppChannelCategories { get; set; }
 	public string? AppChannelCategoryId { get; set; }
@@ -94,6 +95,7 @@ internal sealed class GuildRoleSettings
 		settings.Property(row => row.AllowTestingShowcases).HasDefaultValue(false);
 		settings.Property(row => row.StartingPage).HasMaxLength(16).HasDefaultValue(TrackerStartingPage);
 		settings.Property(row => row.HideDocsTab).HasDefaultValue(false);
+		settings.Property(row => row.HideTrackerTab).HasDefaultValue(false);
 		settings.Property(row => row.AllowAppChannelCreation).HasDefaultValue(false);
 		settings.Property(row => row.AllowAppChannelCategories).HasDefaultValue(false);
 		settings.Property(row => row.AppChannelCategoryId).HasMaxLength(20);

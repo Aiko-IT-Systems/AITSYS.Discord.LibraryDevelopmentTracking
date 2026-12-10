@@ -375,14 +375,14 @@ internal static class LibraryCreationHttpSmoke
 			throw new InvalidOperationException("Admin access should remain independent of developer grants.");
 		var admin = (ActivitySession)staffContext.Items[typeof(ActivitySession)]!;
 		var launch = await auth.CompleteSessionResponseAsync(admin, admin.ToResponse(), default);
-		if (launch.StartingPage is not GuildRoleSettings.ManageAppsStartingPage
+		if (launch.StartingPage is not GuildRoleSettings.ManageAppsStartingPage || !launch.HideTrackerTab
 			|| await DiscordBot.CanReadActivityDocsAsync(staffContext, auth))
 			throw new InvalidOperationException("The selected launch server must choose Manage Apps and hide Docs, even for an otherwise eligible viewer.");
 		foreach (var elsewhere in new[] { admin with { LaunchContext = null }, admin with { LaunchContext = admin.LaunchContext! with { GuildId = 123456789012345678 } } })
 		{
 			staffContext.Items[typeof(ActivitySession)] = elsewhere;
 			var response = await auth.CompleteSessionResponseAsync(elsewhere, elsewhere.ToResponse(), default);
-			if (response.StartingPage is not GuildRoleSettings.TrackerStartingPage
+			if (response.StartingPage is not GuildRoleSettings.TrackerStartingPage || response.HideTrackerTab
 				|| !await DiscordBot.CanReadActivityDocsAsync(staffContext, auth))
 				throw new InvalidOperationException("Other servers and DMs must keep their own landing and Docs behavior.");
 		}
@@ -643,7 +643,7 @@ internal static class LibraryCreationHttpSmoke
 		if (invalidPage.StatusCode != HttpStatusCode.BadRequest)
 			throw new InvalidOperationException("Only Tracker and Manage Apps can be configured as starting pages.");
 		using var saved = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role, allowTestingShowcases = true,
-			startingPage = GuildRoleSettings.ManageAppsStartingPage, hideDocsTab = true }, token);
+			startingPage = GuildRoleSettings.ManageAppsStartingPage, hideDocsTab = true, hideTrackerTab = true }, token);
 		using var stale = await client.PutAsJsonAsync(other, new { expectedRevision = revision, userRoleId = role }, token);
 		var updated = await client.GetFromJsonAsync<JsonElement>(other, token);
 		if (crossServer.StatusCode != HttpStatusCode.BadRequest || saved.StatusCode != HttpStatusCode.OK
@@ -674,8 +674,10 @@ internal static class LibraryCreationHttpSmoke
 		if (!withMapping.GetProperty("allowTestingShowcases").GetBoolean()
 			|| withMapping.GetProperty("startingPage").GetString() != GuildRoleSettings.ManageAppsStartingPage
 			|| !withMapping.GetProperty("hideDocsTab").GetBoolean()
+			|| !withMapping.GetProperty("hideTrackerTab").GetBoolean()
 			|| first.GetProperty("startingPage").GetString() != GuildRoleSettings.TrackerStartingPage
-			|| first.GetProperty("hideDocsTab").GetBoolean())
+			|| first.GetProperty("hideDocsTab").GetBoolean()
+			|| first.GetProperty("hideTrackerTab").GetBoolean())
 			throw new InvalidOperationException("Saving unrelated settings must preserve Activity settings on the selected server only.");
 		using var revoke = await client.PutAsJsonAsync(other, new
 		{

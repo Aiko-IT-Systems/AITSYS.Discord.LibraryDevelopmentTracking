@@ -35,6 +35,7 @@ type StartingPage = (typeof startingPages)[number]["value"];
 type Draft = Record<RoleField, string | null> & {
 	startingPage: StartingPage;
 	hideDocsTab: boolean;
+	hideTrackerTab: boolean;
 	libraryMappings: Record<string, string>;
 	libraryRoleMappingsEnabled: boolean;
 	autoAssignApplicationRole: boolean;
@@ -69,27 +70,25 @@ const settingsTabs = [
 	{ id: "server-channels", label: "App channels" },
 ] as const;
 type SettingsTab = (typeof settingsTabs)[number]["id"];
-const roleFields: { key: RoleField; label: string; description: string }[] = [
+const roleFields: { key: RoleField; label: string; description?: string }[] = [
 	{
 		key: "applicationRoleId",
 		label: "Application role",
-		description: "Role to give newly added bots.",
+		description: "For newly added bots.",
 	},
 	{
 		key: "libraryDeveloperRoleId",
 		label: "Library Developer role",
-		description: "Also grants library editing when role mappings are on.",
+		description: "Can edit libraries assigned through role mappings.",
 	},
 	{
 		key: "botDeveloperRoleId",
 		label: "Bot Developer role",
-		description:
-			"Can manage their own bots and optionally view unpublished trackers.",
 	},
 	{
 		key: "userRoleId",
 		label: "User role",
-		description: "Can manage their own bots, without extra tracker access.",
+		description: "No extra tracker access.",
 	},
 ];
 
@@ -325,6 +324,7 @@ function draftOf(value: Snapshot): Draft {
 		startingPage:
 			value.startingPage === "test-bots" ? "test-bots" : "trackers",
 		hideDocsTab: value.hideDocsTab ?? false,
+	hideTrackerTab: value.hideTrackerTab ?? false,
 		allowAppChannelCreation: value.allowAppChannelCreation ?? false,
 		allowAppChannelCategories: value.allowAppChannelCategories ?? false,
 		appChannelCategoryId: value.appChannelCategoryId ?? null,
@@ -561,10 +561,11 @@ export function ServerSettingsPanel({
 		<section className="server-settings-panel" aria-label="Server settings">
 			<ActivitySectionHeading
 				title="Server settings"
-				description="Manage roles, library access, and Activity settings for this server."
+				className="server-settings-heading"
+				description="Roles, Activity tabs, library access, and app channels."
 				actions={
 					!!guilds?.length && (
-						<div className="activity-server-controls">
+						<div className="server-settings-picker">
 							<Select<string>
 								label="Server"
 								fullWidth
@@ -573,9 +574,10 @@ export function ServerSettingsPanel({
 								options={guilds.map(
 									({ id, name, isPrimary }) => ({
 										value: id,
-										label: isPrimary
-											? name + " (Primary)"
-											: name,
+										label: name,
+										description: isPrimary
+											? "Primary server"
+											: undefined,
 									}),
 								)}
 								onChange={(value) => {
@@ -662,8 +664,7 @@ export function ServerSettingsPanel({
 								variant="text-sm/normal"
 								color="text-subtle"
 							>
-								Any of these roles lets members request, claim,
-								and manage their own bots.
+								Members with any of these roles can request, claim, and manage bots.
 							</Text>
 							{renderRoleField("libraryDeveloperRoleId")}
 							{renderRoleField("botDeveloperRoleId")}
@@ -698,16 +699,16 @@ export function ServerSettingsPanel({
 							</Text>
 							<SettingRow
 								label="Starting page"
-								description="Choose what opens when members launch the Activity in this server. Tracker links and existing permissions still apply."
+								description="The first page members see when they open the Activity."
 							>
 								<Select<StartingPage>
 									label="Starting page"
 									fullWidth
-									disabled={busy || readOnly}
-									value={draft.startingPage}
-									options={startingPages.map((page) => ({
-										...page,
-									}))}
+									disabled={busy || readOnly || draft.hideTrackerTab}
+									value={
+										draft.hideTrackerTab ? "test-bots" : draft.startingPage
+									}
+									options={[...startingPages]}
 									onChange={(startingPage) =>
 										updateDraft((previous) => ({
 											...previous,
@@ -717,8 +718,24 @@ export function ServerSettingsPanel({
 								/>
 							</SettingRow>
 							<SettingRow
+								label="Tracker tab"
+								description="Hide Tracker and open Manage Apps for members who have access."
+							>
+								<Switch
+									label="Hide Tracker tab"
+									checked={draft.hideTrackerTab}
+									disabled={busy || readOnly}
+									onChange={(hideTrackerTab) =>
+										updateDraft((previous) => ({
+											...previous,
+											hideTrackerTab,
+										}))
+									}
+								/>
+							</SettingRow>
+							<SettingRow
 								label="Docs tab"
-								description="Hide the tracker Docs and Diff views when the Activity launches in this server. This doesn’t change who can see unpublished trackers."
+								description="Hide Docs and Diff in this server. Tracker permissions stay the same."
 							>
 								<Switch
 									label="Hide Docs tab"
@@ -763,7 +780,7 @@ export function ServerSettingsPanel({
 							)}
 							<SettingRow
 								label="Library role mappings"
-								description="Link server roles to specific libraries. Turning this off keeps the mappings but stops granting editing access through them."
+								description="Give roles edit access to specific libraries. Turning this off keeps your mappings."
 							>
 								<Switch
 									label="Enable library role mappings"
@@ -836,7 +853,7 @@ export function ServerSettingsPanel({
 							</Text>
 							<SettingRow
 								label="Allow testing showcases"
-								description="Let members of this server try components that are still in testing. These demos always reply privately."
+								description="Let members try unreleased components in private replies."
 							>
 								<Switch
 									label="Allow testing showcases"
@@ -871,7 +888,7 @@ export function ServerSettingsPanel({
 							</Text>
 							<SettingRow
 								label="Allow app channel creation"
-								description="Let maintainers create app channels for their registered bots from Testing."
+								description="Let maintainers create channels for their bots in Manage Apps."
 							>
 								<Switch
 									label="Allow app channel creation"
@@ -890,7 +907,7 @@ export function ServerSettingsPanel({
 							</SettingRow>
 							<SettingRow
 								label="Default category"
-								description="Individual app channels are created here."
+								description="Where new app channels go."
 							>
 								<Select<string>
 									label="Default category"
@@ -917,7 +934,7 @@ export function ServerSettingsPanel({
 							</SettingRow>
 							<SettingRow
 								label="Allow categories"
-								description="Let maintainers group app channels for multiple bots under one category."
+								description="Let maintainers create categories for app channels."
 							>
 								<Switch
 									label="Allow categories"
@@ -937,7 +954,6 @@ export function ServerSettingsPanel({
 							</SettingRow>
 							<SettingRow
 								label="Place new categories before"
-								description="New categories appear immediately before the selected category."
 							>
 								<Select<string>
 									label="Place new categories before"
@@ -966,7 +982,7 @@ export function ServerSettingsPanel({
 							</SettingRow>
 							<SettingRow
 								label="Sync existing app channels"
-								description="Match live Discord channels to registered bots by application ID. This does not change Discord permissions."
+								description="Link channels to registered bots by app ID. Permissions stay the same."
 							>
 								<Button
 									text="Map / sync"
@@ -1087,7 +1103,7 @@ export function ServerSettingsPanel({
 										kept.
 									</Text>
 								)}
-							{draft.startingPage !==
+							{!draft.hideTrackerTab && draft.startingPage !==
 								draftOf(editor.snapshot).startingPage && (
 								<Text tag="p" variant="text-sm/normal">
 									New Activity launches in this server will
@@ -1099,7 +1115,15 @@ export function ServerSettingsPanel({
 												draft.startingPage,
 										)?.label
 									}
-									. Members without access will open Tracker.
+									, if available.
+								</Text>
+							)}
+							{draft.hideTrackerTab !==
+								draftOf(editor.snapshot).hideTrackerTab && (
+								<Text tag="p" variant="text-sm/normal">
+									{draft.hideTrackerTab
+										? "Tracker will be hidden on new Activity launches."
+										: "Tracker will be visible again on new Activity launches."}
 								</Text>
 							)}
 							{draft.hideDocsTab !==

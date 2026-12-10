@@ -30,7 +30,7 @@ internal static class ActivityGuildSettingsRoutes
 	private sealed record LibraryChoice(Guid Id, string Name, bool IsActive, string? DiscordRoleId, string? Language);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
 		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled, bool? AllowAppChannelCreation, bool? AllowAppChannelCategories, string? AppChannelCategoryId, string? AppChannelBeforeCategoryId,
-		bool? AllowTestingShowcases, string? StartingPage, bool? HideDocsTab);
+		bool? AllowTestingShowcases, string? StartingPage, bool? HideDocsTab, bool? HideTrackerTab);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
@@ -83,6 +83,7 @@ internal static class ActivityGuildSettingsRoutes
 				row.AllowTestingShowcases,
 				row.StartingPage,
 				row.HideDocsTab,
+				row.HideTrackerTab,
 				row.AllowAppChannelCreation,
 				row.AllowAppChannelCategories,
 				row.AppChannelCategoryId,
@@ -207,6 +208,7 @@ internal static class ActivityGuildSettingsRoutes
 				return Error(400, "Choose Tracker or Manage Apps as the starting page.");
 			row.StartingPage = input.StartingPage ?? row.StartingPage;
 			row.HideDocsTab = input.HideDocsTab ?? row.HideDocsTab;
+			row.HideTrackerTab = input.HideTrackerTab ?? row.HideTrackerTab;
 			row.AllowTestingShowcases = input.AllowTestingShowcases ?? row.AllowTestingShowcases;
 			row.AllowAppChannelCreation = allowCreation;
 			row.AllowAppChannelCategories = allowCategories;
