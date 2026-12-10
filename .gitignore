@@ -128,3 +128,4 @@ src/wwwroot/public/chunks/
 /.vscode
 /TRACKER-CONCURRENCY.md
 /.playwright-cli
+/src/.playwright-cli
