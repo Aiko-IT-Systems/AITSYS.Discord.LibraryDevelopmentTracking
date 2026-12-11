@@ -2,8 +2,8 @@
 	"name": "discord-library-development-frontend",
 	"private": true,
 	"dependencies": {
-		"@discord/embedded-app-sdk": "npm:@aitsys/embedded-app-sdk@3.0.0-beta.5",
-		"@discord/mana": "npm:@aitsys/discord-mana@1.1.1",
+		"@discord/embedded-app-sdk": "npm:@aitsys/embedded-app-sdk@3.0.0-beta.6",
+		"@discord/mana": "npm:@aitsys/discord-mana@1.1.2",
 		"chart.js": "4.5.1",
 		"highlight.js": "11.12.0",
 		"react": "19.3.1",
