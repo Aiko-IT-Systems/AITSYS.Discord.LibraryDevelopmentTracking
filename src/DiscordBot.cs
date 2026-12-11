@@ -129,7 +129,7 @@ public sealed partial class DiscordBot
 
 			this.DiscordClient.InteractionCreated += async (c, a) =>
 			{
-				if (a.Interaction.Type is InteractionType.ApplicationCommand && a.Interaction.Data.Name is "launch")
+				if (a.Interaction.Type is InteractionType.ApplicationCommand && a.Interaction.Data.Name is "launch" or "Launch")
 					await a.Interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DisCatSharp.Entities.DiscordInteractionResponseBuilder().WithContent("Launch disable override"));
 			};
 		}
