@@ -126,6 +126,12 @@ public sealed partial class DiscordBot
 				registryGuilds, TrackerScopeFactory, client.Logger, Shutdown.Token);
 			this.DiscordClient.ComponentInteractionCreated += (client, args) => BotJoinInteractions.OnInteractionAsync(args.Interaction,
 				registryGuilds, config.DiscordConfig.DiscordGuild, TrackerScopeFactory, client.Logger, Shutdown.Token);
+
+			this.DiscordClient.InteractionCreated += async (c, a) =>
+			{
+				if (a.Interaction.Type is InteractionType.ApplicationCommand && a.Interaction.Data.Name is "launch")
+					await a.Interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DisCatSharp.Entities.DiscordInteractionResponseBuilder().WithContent("Launch disable override"));
+			};
 		}
 		this.DiscordClient.Ready += async (client, args) =>
 		{
@@ -169,7 +175,7 @@ public sealed partial class DiscordBot
 		this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(1317206872763404478);
 		foreach (var guild in config.DiscordConfig.DiscordGuilds)
 			this.ApplicationCommandsExtension.RegisterGuildCommands<LibraryHouseKeepingCommands>(guild);
-		this.ApplicationCommandsExtension.RegisterEntryPointCommand("View Library Statuses", [InteractionContextType.BotDm, InteractionContextType.Guild, InteractionContextType.PrivateChannel], [ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall]);
+		this.ApplicationCommandsExtension.RegisterEntryPointCommand("View Library Statuses", [InteractionContextType.BotDm, InteractionContextType.Guild, InteractionContextType.PrivateChannel], [ApplicationCommandIntegrationTypes.GuildInstall, ApplicationCommandIntegrationTypes.UserInstall], ApplicationCommandHandlerType.AppHandler);
 	}
 
 	public async Task StartAsync()
