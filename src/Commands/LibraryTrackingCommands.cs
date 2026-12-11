@@ -15,6 +15,7 @@ using DisCatSharp.ApplicationCommands.Attributes;
 using DisCatSharp.ApplicationCommands.Context;
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
+using DisCatSharp.Enums.Core;
 using DisCatSharp.Exceptions;
 using DisCatSharp.Interactivity.Extensions;
 
@@ -344,4 +345,8 @@ public class LibraryTrackingCommands : ApplicationCommandsModule
 			await user.SendMessageAsync($"The library tracker command failed.\n{ex.Message.BlockCode("cs")}\n{ex.StackTrace?.BlockCode("cs") ?? string.Empty}");
 		}
 	}
+
+	[SlashCommand("launch_statistics", "View feature statistics in the Activity")]
+	public async Task LaunchStatisticsAsync(InteractionContext ctx)
+		=> await ctx.CreateResponseAsync(InteractionResponseType.LaunchActivity);
 }
