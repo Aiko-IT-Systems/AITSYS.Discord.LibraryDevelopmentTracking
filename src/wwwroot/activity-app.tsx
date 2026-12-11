@@ -33,6 +33,7 @@ import {
 } from "chart.js";
 import { useState, useRef, useEffect, useEffectEvent } from "react";
 import {
+	ActivityNotVisibleError,
 	ActivityReloadRequiredError,
 	ensureActivitySession,
 	getIncomingCustomId,
@@ -79,6 +80,8 @@ export function App() {
 		recoveryError,
 		dismissRecoveryError,
 	} = useActivitySession();
+	const [authAttempt, setAuthAttempt] = useState(0);
+	const [showAuthRetry, setShowAuthRetry] = useState(false);
 	const [localPendingPreview, setLocalPendingPreview] = useState(false);
 	const [designPresencePreview, setDesignPresencePreview] = useState(false);
 	const localPendingPreviewRef = useRef(false);
@@ -394,7 +397,11 @@ export function App() {
 				await loadTrackers(false, customId);
 				if (alive) setLiveUpdatesReady(true);
 			} catch (cause) {
-				if (alive)
+				if (!alive) return;
+				if (cause instanceof ActivityNotVisibleError) {
+					setAuth("Sign-in paused", 45, cause.message);
+					setShowAuthRetry(true);
+				} else {
 					setAuth(
 						cause instanceof ActivityReloadRequiredError
 							? "Could not authenticate."
@@ -406,13 +413,14 @@ export function App() {
 						),
 						true,
 					);
+				}
 			}
 		})();
 		return () => {
 			alive = false;
 			abort.abort();
 		};
-	}, []);
+	}, [authAttempt]);
 
 	const refreshFromTrackerUpdate = useEffectEvent(async () => {
 		const [refreshed] = await Promise.all([
@@ -486,6 +494,10 @@ export function App() {
 					authProgress={authProgress}
 					authDetail={authDetail}
 					authFailed={authFailed}
+					onRetry={showAuthRetry ? () => {
+						setShowAuthRetry(false);
+						setAuthAttempt((attempt) => attempt + 1);
+					} : undefined}
 				/>
 			) : (
 				<>

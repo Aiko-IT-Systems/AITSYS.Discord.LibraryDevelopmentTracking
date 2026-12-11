@@ -158,6 +158,13 @@ export class ActivityReloadRequiredError extends Error {
 	}
 }
 
+export class ActivityNotVisibleError extends Error {
+	constructor(cause: unknown) {
+		super("Return to the app to finish signing in.", { cause });
+		this.name = "ActivityNotVisibleError";
+	}
+}
+
 /**
  * Ensures the Activity has a backend session and initializes the Discord SDK
  * when embedded. The local mock-session mode skips OAuth; design mode uses the
@@ -326,7 +333,8 @@ async function authorizeWithDiscord(
 			discordSdk,
 			"none",
 		);
-	} catch {
+	} catch (cause) {
+		if (cause instanceof ActivityNotVisibleError) throw cause;
 		onProgress?.("Discord requested consent.", 52);
 		authorizeResult = await requestAuthorizationCode(
 			appId,
@@ -421,13 +429,25 @@ async function requestAuthorizationCode(
 	discordSdk: DiscordSDK,
 	prompt: "none" | "consent",
 ) {
-	return discordSdk.commands.authorize({
-		client_id: appId,
-		response_type: "code",
-		scope: [...OAUTH_SCOPES],
-		// The SDK accepts these supported prompt values, although its published type omits them.
-		// @ts-ignore
-		prompt,
-		state: crypto.randomUUID(),
-	});
+	try {
+		return await discordSdk.commands.authorize({
+			client_id: appId,
+			response_type: "code",
+			scope: [...OAUTH_SCOPES],
+			// The SDK accepts these supported prompt values, although its published type omits them.
+			// @ts-ignore
+			prompt,
+			state: crypto.randomUUID(),
+		});
+	} catch (cause) {
+		// The SDK rejects with the RPC data object rather than an Error instance.
+		if (
+			typeof cause === "object" && cause !== null &&
+			"code" in cause && cause.code === 4002 &&
+			/^Command not available while the app is not visible[.!]?$/i.test(
+				describeActivityError(cause, ""),
+			)
+		) throw new ActivityNotVisibleError(cause);
+		throw cause;
+	}
 }

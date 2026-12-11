@@ -1,4 +1,5 @@
 import {
+	Button,
 	Card,
 	Heading,
 	Modal,
@@ -61,11 +62,13 @@ export function ActivityAuthCard({
 	authProgress,
 	authDetail,
 	authFailed,
+	onRetry,
 }: {
 	authMessage: string;
 	authProgress: number;
 	authDetail: string;
 	authFailed: boolean;
+	onRetry?: () => void;
 }) {
 	return (
 		<Card className="auth-card" padding={16}>
@@ -76,10 +79,12 @@ export function ActivityAuthCard({
 			<Text variant="text-md/normal" color="text-subtle" tag="p">
 				{authMessage}
 			</Text>
-			<ProgressBar
-				value={authProgress}
-				aria-label="Activity authentication"
-			/>
+			{!onRetry && (
+				<ProgressBar
+					value={authProgress}
+					aria-label="Activity authentication"
+				/>
+			)}
 			{authDetail && (
 				<Text
 					variant="text-sm/normal"
@@ -92,6 +97,7 @@ export function ActivityAuthCard({
 					{authDetail}
 				</Text>
 			)}
+			{onRetry && <Button text="Retry" variant="primary" onClick={onRetry} />}
 		</Card>
 	);
 }
