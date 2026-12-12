@@ -158,21 +158,40 @@ public sealed partial class TrackerService
 				|| !string.Equals(releaseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
 			throw new ArgumentException("The release URL must use HTTPS.", nameof(releaseUrl));
 
+		var commitInput = autoTrack ? null : commitUrl?.Trim();
+		var pullRequestInput = pullRequestUrl?.Trim();
+		var commitHash = IsGitHubCommitHash(commitInput);
+		var numberInput = pullRequestInput is not null && pullRequestInput.StartsWith('#') ? pullRequestInput[1..] : pullRequestInput;
+		var pullRequestNumber = int.TryParse(numberInput, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0;
+		ParsedRepositoryUrl? repository = null;
+		if (commitHash || pullRequestNumber)
+		{
+			var linkedLibrary = await this.GetLibraryForImplementationAsync(implementationId, cancellationToken)
+				?? throw new KeyNotFoundException("The implementation was not found.");
+			if (!GitHubPullRequestClient.TryParseRepositoryUrl(linkedLibrary.RepositoryUrl, out repository) || repository is null)
+				throw new ArgumentException("This library has no GitHub repository set. Enter a full GitHub URL instead.",
+					pullRequestNumber ? nameof(pullRequestUrl) : nameof(commitUrl));
+		}
+
 		string? normalizedCommitUrl = null;
-		if (!autoTrack && !string.IsNullOrWhiteSpace(commitUrl) && !TryParseGitHubCommitUrl(commitUrl, out normalizedCommitUrl))
-			throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/commit/{sha} URL.", nameof(commitUrl));
+		if (commitHash)
+			normalizedCommitUrl = $"{repository!.Url}/commit/{commitInput}";
+		else if (!string.IsNullOrEmpty(commitInput) && !TryParseGitHubCommitUrl(commitInput, out normalizedCommitUrl))
+			throw new ArgumentException("Enter a GitHub commit URL or a 4–40 character hexadecimal commit hash.", nameof(commitUrl));
 
 		ParsedPullRequestUrl? parsedPullRequest = null;
 		TrackedPullRequest? pullRequestSnapshot = null;
 		var hasGitHubSnapshot = false;
-		if (!string.IsNullOrWhiteSpace(pullRequestUrl)
-			&& (!GitHubPullRequestClient.TryParsePullRequestUrl(pullRequestUrl, out parsedPullRequest) || parsedPullRequest is null))
-			throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/pull/{number} URL.", nameof(pullRequestUrl));
+		if (pullRequestNumber)
+			parsedPullRequest = new ParsedPullRequestUrl(repository!.Owner, repository.Name, number, $"{repository.Url}/pull/{number}");
+		else if (!string.IsNullOrEmpty(pullRequestInput)
+			&& (!GitHubPullRequestClient.TryParsePullRequestUrl(pullRequestInput, out parsedPullRequest) || parsedPullRequest is null))
+			throw new ArgumentException("Enter a GitHub pull request URL or a positive pull request number.", nameof(pullRequestUrl));
 
 		if (autoTrack)
 		{
 			if (parsedPullRequest is null)
-				throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository}/pull/{number} URL for automatic tracking.", nameof(pullRequestUrl));
+				throw new ArgumentException("Enter a GitHub pull request URL or number for automatic tracking.", nameof(pullRequestUrl));
 
 			var current = await this._db.Implementations.AsNoTracking()
 				.Where(item => item.Id == implementationId)
@@ -517,13 +536,16 @@ public sealed partial class TrackerService
 			|| !string.Equals(segments[2], "commit", StringComparison.OrdinalIgnoreCase)
 			|| segments[0].Length > 100
 			|| segments[1].Length > 100
-			|| segments[3].Length is < 7 or > 40
-			|| !segments[3].All(Uri.IsHexDigit))
+			|| !IsGitHubCommitHash(segments[3]))
 			return false;
 
-		normalizedUrl = $"https://github.com/{segments[0]}/{segments[1].Replace(".git", string.Empty, StringComparison.OrdinalIgnoreCase)}/commit/{segments[3]}";
+		var repository = segments[1].EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? segments[1][..^4] : segments[1];
+		normalizedUrl = $"https://github.com/{segments[0]}/{repository}/commit/{segments[3]}";
 		return true;
 	}
+
+	private static bool IsGitHubCommitHash(string? value)
+		=> value is { Length: >= 4 and <= 40 } && value.All(Uri.IsHexDigit);
 
 	private static void AddAudit(FeatureImplementation implementation, string eventType, string summary, string? previousValue, string? newValue, string source, long? actorDiscordUserId, string? actorName)
 		=> implementation.AuditEntries.Add(CreateAudit(implementation.Id, eventType, summary, previousValue, newValue, source, actorDiscordUserId, actorName));

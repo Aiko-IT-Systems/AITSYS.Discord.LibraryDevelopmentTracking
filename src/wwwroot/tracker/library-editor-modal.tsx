@@ -170,33 +170,33 @@ export function LibraryEditorModal({
 							htmlFor="edit-pull-request-url"
 							className="tracking-status-field"
 						>
-							GitHub pull request URL
+							GitHub pull request
 							{editTrackingMode === "auto" ? " *" : " (optional)"}
 						</Text>
 						<TextInput
 							id="edit-pull-request-url"
-							type="url"
+							type="text"
 							value={editPullRequestUrl}
 							onChange={(value) => {
 								setEditPullRequestUrl(value);
 								clearLibraryEditError("pullRequestUrl");
 							}}
 							error={editLibraryFieldErrors.pullRequestUrl}
-							placeholder="https://github.com/owner/repository/pull/123"
+							placeholder="PR number or GitHub URL"
 							required={editTrackingMode === "auto"}
 							clearable={true}
 						/>
 						{editTrackingMode === "manual" && (
 							<TextInput
-								label="Commit URL (optional)"
-								type="url"
+								label="Commit (optional)"
+								type="text"
 								value={editCommitUrl}
 								onChange={(value) => {
 									setEditCommitUrl(value);
 									clearLibraryEditError("commitUrl");
 								}}
 								error={editLibraryFieldErrors.commitUrl}
-								placeholder="https://github.com/owner/repository/commit/sha"
+								placeholder="Commit hash or GitHub URL"
 								clearable={true}
 							/>
 						)}

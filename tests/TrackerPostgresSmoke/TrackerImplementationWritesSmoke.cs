@@ -87,6 +87,40 @@ internal static class TrackerImplementationWritesSmoke
 			&& replacement is { Number: 43, IsDraft: true, LastSyncOutcome: GitHubSyncOutcome.TokenMissing },
 			"automatic replacement retains the database identity and uses the offline snapshot defaults");
 		Console.WriteLine("Passed: manual implementation edits, note audit, release reuse, and offline PR replacement.");
+		try
+		{
+			await tracker.UpdateImplementationDetailsAsync(implementation.Id, false, ImplementationStatus.InProgress,
+				null, null, "abcd", null, null, actor, "tester", cancellationToken: token);
+			throw new InvalidOperationException("Expected commit shorthand to require a linked repository.");
+		}
+		catch (ArgumentException ex) when (ex.ParamName == "commitUrl" && ex.Message.Contains("no GitHub repository", StringComparison.Ordinal))
+		{
+			// A full URL works without a linked repository; shorthand needs one.
+		}
+
+		library.RepositoryUrl = "https://github.com/TestOrg/ImplementationShorthand.git";
+		await db.SaveChangesAsync(token);
+		const string repository = "https://github.com/TestOrg/ImplementationShorthand";
+		await tracker.UpdateImplementationDetailsAsync(implementation.Id, false, ImplementationStatus.InProgress,
+			" #0044 ", null, " aBcD ", null, null, actor, "tester", expectedImplementationVersion: implementation.Version,
+			expectedLibraryVersion: library.Version, cancellationToken: token);
+		var shorthand = await tracker.GetFeatureAsync(feature.Key, cancellationToken: token);
+		Expect(shorthand?.Libraries.Single() is { CommitUrl: repository + "/commit/aBcD", PullRequest.Url: repository + "/pull/44" },
+			"short hashes and numbered manual PR references save and read back as full URLs");
+
+		const string fullHash = "0123456789abcdef0123456789abcdef01234567";
+		await tracker.UpdateImplementationDetailsAsync(implementation.Id, false, ImplementationStatus.InProgress,
+			pr, null, fullHash, null, null, actor, "tester", cancellationToken: token);
+		var mixed = await tracker.GetFeatureAsync(feature.Key, cancellationToken: token);
+		Expect(mixed?.Libraries.Single() is { CommitUrl: repository + "/commit/" + fullHash, PullRequest.Url: pr },
+			"full hashes expand but explicit PR URLs can still point to another repo");
+
+		await tracker.UpdateImplementationDetailsAsync(implementation.Id, true, ImplementationStatus.NotStarted,
+			"45", null, null, null, null, actor, "tester", cancellationToken: token);
+		var automatic = await db.PullRequests.AsNoTracking().SingleAsync(row => row.ImplementationId == implementation.Id, token);
+		Expect(!implementation.ManualTracking && automatic is { Number: 45, Url: repository + "/pull/45", LastSyncOutcome: GitHubSyncOutcome.TokenMissing },
+			"automatic tracking accepts a plain PR number and stores a full URL");
+		Console.WriteLine("Passed: implementation link shorthand, full URL compatibility, and missing-repository validation.");
 	}
 
 	private static void Expect(bool condition, string message)
