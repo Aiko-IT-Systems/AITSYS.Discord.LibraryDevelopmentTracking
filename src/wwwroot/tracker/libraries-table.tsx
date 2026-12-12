@@ -269,7 +269,7 @@ export function LibrariesTable({
 																? "blurpleLight"
 																: library.status ===
 																	  "Ready For Release"
-																	? "orangeLight"
+																	? "yellowLight"
 																	: "grayMedium"
 												}
 											/>

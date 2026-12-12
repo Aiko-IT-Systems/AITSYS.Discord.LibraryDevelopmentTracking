@@ -132,13 +132,14 @@ public sealed partial class TrackerService
 		if (libraryFilter.Count == 0)
 			return new Dictionary<string, string[]>();
 
-		var cacheKey = $"tracker:pending-work:{(includeUnpublished ? "all" : "public")}:v1";
+		var cacheKey = $"tracker:pending-work:{(includeUnpublished ? "all" : "public")}:v2";
 		var generation = await this._cache.GetGenerationAsync(cancellationToken);
 		var pending = await this._cache.ReadAsync<Dictionary<string, string[]>>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (pending is null)
 		{
 			var rows = await this._db.Implementations.AsNoTracking()
-				.Where(item => item.Feature.IsActive && item.Library.IsActive && item.Status != ImplementationStatus.Released && (includeUnpublished || item.Feature.IsPublic))
+				.Where(item => item.Feature.IsActive && item.Library.IsActive && (includeUnpublished || item.Feature.IsPublic)
+					&& (item.Status == ImplementationStatus.NotStarted || item.Status == ImplementationStatus.InProgress || item.Status == ImplementationStatus.InReview))
 				.Select(item => new { item.FeatureId, item.Library.Name })
 				.ToListAsync(cancellationToken);
 			pending = rows.GroupBy(item => item.FeatureId.ToString())
@@ -206,7 +207,7 @@ public sealed partial class TrackerService
 			ImplementationStatus.NotStarted => "Not Started",
 			ImplementationStatus.InProgress => "In Progress",
 			ImplementationStatus.InReview => "In Review",
-			ImplementationStatus.ReadyForRelease => "Ready For release",
+			ImplementationStatus.ReadyForRelease => "Ready For Release",
 			ImplementationStatus.Released => "Released",
 			_ => status.ToString()
 		};

@@ -686,7 +686,7 @@ h1 {
 }
 
 .status[data-status="ReadyForRelease"] {
-	--status-color: #f0b232;
+	--status-color: #ffce76;
 }
 
 .status[data-status="Released"] {

@@ -35,7 +35,7 @@ internal static class TrackerImplementationWritesSmoke
 		db.Add(implementation);
 		await db.SaveChangesAsync(token);
 		var unpublished = new TrackedFeature { Key = "implementation-write-private", Title = "Unpublished status smoke", IsActive = true, IsPublic = false };
-		db.Add(new FeatureImplementation { Feature = unpublished, Library = library });
+		db.Add(new FeatureImplementation { Feature = unpublished, Library = library, Status = ImplementationStatus.ReadyForRelease });
 		await db.SaveChangesAsync(token);
 		var publicStatuses = await tracker.GetLibraryStatusesAsync(library.Name, includeUnpublished: false, cancellationToken: token);
 		var allStatuses = await tracker.GetLibraryStatusesAsync(library.Name, includeUnpublished: true, cancellationToken: token);
@@ -43,6 +43,10 @@ internal static class TrackerImplementationWritesSmoke
 			&& allStatuses.Count is 2 && allStatuses.Any(row => row.FeatureTitle == unpublished.Title),
 			"library status filters unpublished trackers unless explicitly authorized");
 		Console.WriteLine("Passed: library status visibility.");
+
+		var pending = await tracker.GetPendingWorkAsync([library.Name.ToUpperInvariant()], includeUnpublished: true, cancellationToken: token);
+		Expect(pending.TryGetValue(feature.Id.ToString(), out var pendingLibraries) && pendingLibraries.SequenceEqual([library.Name])
+			&& !pending.ContainsKey(unpublished.Id.ToString()), "Inbox pending work includes unfinished implementations but not release-ready ones");
 
 		const long actor = 123;
 		const string commit = "https://github.com/TestOrg/TrackerLib/commit/abcdef1";
@@ -54,6 +58,10 @@ internal static class TrackerImplementationWritesSmoke
 		await tracker.UpdateImplementationDetailsAsync(implementation.Id, false, ImplementationStatus.Released, pr, "V1", commit, "note", release, actor, "tester",
 			expectedImplementationVersion: implementation.Version, expectedLibraryVersion: library.Version, cancellationToken: token);
 		await tracker.UpdateNotesAsync(implementation.Id, "   ", actor, "tester", expectedVersion: implementation.Version, cancellationToken: token);
+
+		var remaining = await tracker.GetPendingWorkAsync([library.Name], includeUnpublished: true, cancellationToken: token);
+		Expect(remaining.Count is 0, "a status change clears the cached pending Inbox entry");
+		Console.WriteLine("Passed: Inbox pending work excludes release-ready and released implementations.");
 
 		var registeredRelease = await db.Releases.AsNoTracking().SingleAsync(item => item.ImplementationId == implementation.Id, token);
 		var audit = await tracker.GetImplementationAuditAsync(implementation.Id, token);

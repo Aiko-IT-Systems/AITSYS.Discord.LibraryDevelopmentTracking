@@ -16,7 +16,7 @@ export const statusColors: Record<string, string> = {
 	"Not Started": "#80848e",
 	"In Progress": "#da8a3a",
 	"In Review": "#5865f2",
-	"Ready For Release": "#f0b232",
+	"Ready For Release": "#ffce76",
 	Released: "#23a55a",
 };
 

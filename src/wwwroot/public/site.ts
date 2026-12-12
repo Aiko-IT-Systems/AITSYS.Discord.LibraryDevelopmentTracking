@@ -71,7 +71,7 @@ const statuses: StatusOption[] = [
 	{ value: "NotStarted", label: "Not Started", color: "#80848e" },
 	{ value: "InProgress", label: "In Progress", color: "#da8a3a" },
 	{ value: "InReview", label: "In Review", color: "#5865f2" },
-	{ value: "ReadyForRelease", label: "Ready For Release", color: "#f0b232" },
+	{ value: "ReadyForRelease", label: "Ready For Release", color: "#ffce76" },
 	{ value: "Released", label: "Released", color: "#23a55a" }
 ];
 
