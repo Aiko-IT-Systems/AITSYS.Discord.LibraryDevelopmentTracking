@@ -36,7 +36,13 @@ internal static class ShowcaseModals
 						"session", minOptions: 1, required: true)));
 				break;
 			case ShowcaseKind.EntitySelects:
-				modal.AddTextDisplayComponent(new("Pick a cast for a pretend screening. This will not ping anyone, change roles, or post in the selected channel."));
+				modal.AddTextDisplayComponent(new("""
+					### Before the screening
+					Pick a **host** and a few *helpers* for a __pretend screening__.
+					- Choose an audience role and a room like `#screening-room`.
+					- ~~Real invites~~ Just a rehearsal.
+					-# This won't ping anyone, change roles, or post in the room.
+					"""));
 				modal.AddLabelComponent(new("Host", component: new DiscordUserSelectComponent("Select a host", "host", required: true)));
 				modal.AddLabelComponent(new("Helpers", component: new DiscordMentionableSelectComponent("Select users or roles", "helpers", minOptions: 0, maxOptions: 3, required: false)));
 				modal.AddLabelComponent(new("Audience", component: new DiscordRoleSelectComponent("Select a role", "audience", minOptions: 0, required: false)));

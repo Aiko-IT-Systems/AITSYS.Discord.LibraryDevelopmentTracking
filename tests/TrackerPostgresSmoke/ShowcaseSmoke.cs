@@ -149,8 +149,15 @@ internal static class ShowcaseSmoke
 
 		static int[] LabelTypes(JArray form) => [.. form.Where(field => (int)field["type"]! == 18).Select(field => (int)field["component"]!["type"]!)];
 		Expect(Form("string-select").Count == 1 && LabelTypes(Form("string-select")).SequenceEqual([3]), "Studio Reservation demonstrates only String Select in Label");
-		Expect((int)Form("entity-selects")[0]["type"]! == 10 && LabelTypes(Form("entity-selects")).SequenceEqual([5, 7, 6, 8]),
+		var castForm = Form("entity-selects");
+		Expect(castForm.Count == 5 && (int)castForm[0]["type"]! == 10 && LabelTypes(castForm).SequenceEqual([5, 7, 6, 8]),
 			"Screening Cast List covers Text Display and each later select");
+		var castMarkdown = (string)castForm[0]["content"]!;
+		Expect(castMarkdown.StartsWith("### Before the screening\n", StringComparison.Ordinal) &&
+			castMarkdown.Contains("**host**", StringComparison.Ordinal) && castMarkdown.Contains("*helpers*", StringComparison.Ordinal) &&
+			castMarkdown.Contains("__pretend screening__", StringComparison.Ordinal) && castMarkdown.Contains("`#screening-room`", StringComparison.Ordinal) &&
+			castMarkdown.Contains("- ~~Real invites~~", StringComparison.Ordinal) && castMarkdown.Contains("-# This won't ping anyone", StringComparison.Ordinal),
+			"modal Text Display preserves the illustrative Discord Markdown on the wire");
 		Expect(LabelTypes(Form("choice-groups")).SequenceEqual([21, 22, 23]), "Bento covers the three choice controls");
 		Expect(LabelTypes(Form("color-picker")).SequenceEqual([28, 28]), "Color Picker uses two labeled inputs");
 
