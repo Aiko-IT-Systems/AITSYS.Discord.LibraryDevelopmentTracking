@@ -2633,6 +2633,11 @@ button {
 	color: var(--text-secondary);
 }
 
+.testing-server-toggle {
+	inline-size: max-content;
+	overflow-wrap: normal;
+}
+
 .test-bot-list {
 	max-height: clamp(240px, 52dvh, 640px);
 	align-content: start;

@@ -608,6 +608,7 @@ export function TestingSelfServicePanel({
 													heading
 												/>
 												<Button
+													className="testing-server-toggle"
 													text={
 														servers.size === 1
 															? "1 server"
