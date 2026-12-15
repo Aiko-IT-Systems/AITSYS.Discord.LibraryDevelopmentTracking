@@ -220,31 +220,42 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			instance.Location?.ChannelId);
 	}
 
-	public AuthorizationSnapshot Authorize(DiscordApplication application, ulong userId, IEnumerable<ulong> guildIds)
+	private static AuthorizationSnapshot Authorize(DiscordConfig config, ulong userId, IEnumerable<ulong> guildIds, bool viaTeam)
 	{
-		var allowedUsers = new HashSet<ulong>(this._config.DiscordConfig.AllowedUserIds);
-		var allowedGuilds = new HashSet<ulong>(this._config.DiscordConfig.AllowedGuildIds);
-		var teamUserIds = application.Members?.Select(x => x.Id).ToHashSet() ?? [];
-		var providedGuilds = guildIds.ToHashSet();
-
-		var viaWhitelistDisabled = !this._config.DiscordConfig.EnableWhitelist && !this._config.DiscordConfig.UserAllowlistOnly;
-		var viaTeam = teamUserIds.Contains(userId);
-		var viaUserAllowlist = allowedUsers.Contains(userId);
-		var viaGuildAllowlist = providedGuilds.Any(allowedGuilds.Contains);
-		var isAuthorized = this._config.DiscordConfig.UserAllowlistOnly
+		var viaWhitelistDisabled = !config.EnableWhitelist && !config.UserAllowlistOnly;
+		var viaUserAllowlist = config.AllowedUserIds.Contains(userId);
+		var viaGuildAllowlist = guildIds.Any(config.AllowedGuildIds.Contains);
+		var isAuthorized = config.UserAllowlistOnly
 			? viaUserAllowlist
 			: viaWhitelistDisabled || viaTeam || viaUserAllowlist || viaGuildAllowlist;
 
 		return new AuthorizationSnapshot(isAuthorized, viaTeam, viaUserAllowlist, viaGuildAllowlist, viaWhitelistDisabled);
 	}
 
-	public async Task<AuthorizationSnapshot> ReauthorizeAsync(ActivitySession session)
+	public AuthorizationSnapshot Authorize(DiscordApplication application, ulong userId, IEnumerable<ulong> guildIds)
+		=> Authorize(this._config.DiscordConfig, userId, guildIds, application.Members?.Any(member => member.Id == userId) is true);
+
+	public Task<AuthorizationSnapshot> ReauthorizeAsync(ActivitySession session)
 	{
 		if (this.IsDesignModeAdmin)
-			return new AuthorizationSnapshot(true, false, false, false, false);
+			return Task.FromResult(new AuthorizationSnapshot(true, false, false, false, false));
 
-		var application = await this.GetApplicationInfoAsync(forceRefresh: true);
-		return this.Authorize(application, session.UserId, session.GuildIds);
+		return ReauthorizeAsync(this._config.DiscordConfig, session.UserId, session.GuildIds, async () =>
+		{
+			var application = await this.GetApplicationInfoAsync(forceRefresh: true);
+			return application.Members?.Any(member => member.Id == session.UserId) is true;
+		});
+	}
+
+	internal static async Task<AuthorizationSnapshot> ReauthorizeAsync(DiscordConfig config, ulong userId, IEnumerable<ulong> guildIds, Func<Task<bool>> checkTeamMembership)
+	{
+		// Current local rules are sufficient for these decisions. Do not retain a stale team grant.
+		var access = Authorize(config, userId, guildIds, viaTeam: false);
+		if (access.IsAuthorized || config.UserAllowlistOnly)
+			return access;
+
+		var viaTeam = await checkTeamMembership();
+		return access with { IsAuthorized = viaTeam, ViaTeam = viaTeam };
 	}
 
 	public async Task<(string Type, string[]? Libraries)> RefreshLibraryRolesAsync(ActivitySession session, CancellationToken cancellationToken)
