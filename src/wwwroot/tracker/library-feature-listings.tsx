@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import {
 	Chip,
 	ClipboardListIcon,
@@ -30,6 +30,7 @@ import type { PresenceEditor } from "./edit-presence";
 import { useEditPresenceDemo } from "./edit-presence-demo";
 import { ImplementationLink, isOwnLibrary, LibraryNotes, useOwnLibrariesFilter } from "./library-display";
 import type { TrackerDetails } from "./model";
+import { StackedLibraryRow, useStackedLibraryRows } from "./stacked-library-row";
 
 export type LibraryListing = {
 	libraryId: string;
@@ -56,18 +57,6 @@ type LibraryListings = {
 
 // Match the Tracker's existing Pending work filter.
 const pendingStatuses = new Set(["Not Started", "In Progress", "In Review"]);
-
-const stackedListingsQuery = "(max-width: 700px)";
-
-function subscribeToStackedListings(onChange: () => void) {
-	const media = window.matchMedia(stackedListingsQuery);
-	media.addEventListener("change", onChange);
-	return () => media.removeEventListener("change", onChange);
-}
-
-function showStackedListings() {
-	return window.matchMedia(stackedListingsQuery).matches;
-}
 
 export function LibraryFeatureListings({
 	selected,
@@ -106,7 +95,7 @@ export function LibraryFeatureListings({
 	navigableIds: ReadonlySet<string>;
 	onOpenFeature: (id: string) => void;
 }) {
-	const stacked = useSyncExternalStore(subscribeToStackedListings, showStackedListings);
+	const stacked = useStackedLibraryRows();
 	const [listings, setListings] = useState<LibraryListings>({ libraries: [], rows: [] });
 	const [pendingOnly, setPendingOnly] = useState(false);
 	const [search, setSearch] = useState("");
@@ -236,19 +225,10 @@ function LibraryListingRows({ stacked, rows, renderRow }: {
 }) {
 	if (stacked) {
 		return (
-			<ul className="library-listing-stack" aria-label="Library feature listings">
+			<ul className="library-listing-stack" role="list" aria-label="Library feature listings">
 				{rows.map((row) => {
 					const { feature, status, implementation, actions } = renderRow(row);
-					return (
-						<li key={row.featureId} className="library-listing-entry">
-							<h3>{feature}</h3>
-							<dl>
-								<div><dt>Status</dt><dd>{status}</dd></div>
-								<div><dt>Implementation</dt><dd>{implementation}</dd></div>
-							</dl>
-							{actions}
-						</li>
-					);
+					return <StackedLibraryRow key={row.featureId} title={feature} status={status} implementation={implementation} actions={actions} />;
 				})}
 			</ul>
 		);

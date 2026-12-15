@@ -1,4 +1,4 @@
-import { ActivitySectionHeading } from "../activity/activity-heading";
+import { ActivitySectionHeading, ActivitySectionStatus } from "../activity/activity-heading";
 import type { TrackerDetails, Library } from "./model";
 import type { PresenceEditor } from "./edit-presence";
 import { useState, useRef, useMemo } from "react";
@@ -33,6 +33,7 @@ import {
 import { getLanguageIcon } from "../icons";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import { ViewerAvatar } from "../activity/viewer-avatar";
+import { StackedLibraryRow, useStackedLibraryRows } from "./stacked-library-row";
 
 type LibrariesTableProps = {
 	tracker: TrackerDetails;
@@ -59,6 +60,7 @@ export function LibrariesTable({
 	ownLibraryNames,
 	viewerId,
 }: LibrariesTableProps) {
+	const stacked = useStackedLibraryRows();
 	const [librarySearch, setLibrarySearch] = useState("");
 	const [librarySort, setLibrarySort] =
 		useState<LibrarySortOption>("name-ascending");
@@ -124,8 +126,134 @@ export function LibrariesTable({
 			ownLibraryNames,
 		],
 	);
+	function renderRow(library: Library) {
+		const LanguageIcon = getLanguageIcon(
+			library.language,
+		);
+		const canEdit = canEditLibrary(library);
+		const editor =
+			canEdit &&
+			isOwnLibrary(library, ownLibraryNames)
+				? busyEditors[library.id]
+				: undefined;
+		const editBusy =
+			!!editor || openingLibraryId === library.id;
+		const title = (
+			<span className="library-cell">
+				<LanguageIcon
+					size={20}
+					className="library-language-icon"
+				/>
+				{library.isLibraryActive !== false && library.libraryKey ? (
+					<button type="button" className="tracker-cross-link" onClick={() => onOpenLibrary(library.libraryKey!)}>
+						{library.name}
+					</button>
+				) : <Text variant="text-md/normal">{library.name}</Text>}
+			</span>
+		);
+		const status = (
+			<Chip
+				text={library.status}
+				variant={
+					library.status ===
+					"Released"
+						? "greenLight"
+						: library.status ===
+							  "In Progress"
+							? "orangeLight"
+							: library.status ===
+								  "In Review"
+								? "blurpleLight"
+								: library.status ===
+									  "Ready For Release"
+									? "yellowLight"
+									: "grayMedium"
+				}
+			/>
+		);
+		const version = library.version || "—";
+		const implementation = <ImplementationLink library={library} />;
+		const actions = (
+			<div className="library-action-group">
+				<ActionTooltipButton
+					aria-label={
+						editor
+							? "Edit library unavailable while someone else is editing"
+							: "Edit library"
+					}
+					tooltip={
+						editor
+							? `${editor.displayName ?? editor.username} is editing this row`
+							: "Edit library"
+					}
+					variant="primary"
+					size="sm"
+					icon={PencilIcon}
+					disabled={
+						!canEdit || editBusy
+					}
+					loading={editBusy}
+					onClick={() => {
+						if (
+							canEdit &&
+							!editBusy
+						)
+							onEditLibrary(
+								library,
+							);
+					}}
+				/>
+				<ActionTooltipButton
+					aria-label="View implementation history"
+					tooltip="View implementation history"
+					variant="secondary"
+					size="sm"
+					icon={ClipboardListIcon}
+					disabled={!canEdit}
+					onClick={() => {
+						if (canEdit)
+							void onOpenLibraryAudit(
+								library,
+							);
+					}}
+				/>
+				<LibraryNotes
+					name={library.name}
+					note={library.notes}
+				/>
+				{canFilterOwn && (
+					<span
+						className="library-editor-avatar-slot"
+						aria-hidden={
+							editor
+								? undefined
+								: true
+						}
+					>
+						{editor && (
+							<ViewerAvatar
+								viewer={editor}
+								editing
+								className="library-editor-avatar"
+								onError={(
+									cause,
+								) =>
+									console.warn(
+										"Couldn't open the editing member's profile",
+										cause,
+									)
+								}
+							/>
+						)}
+					</span>
+				)}
+			</div>
+		);
+		return { title, status, version, implementation, actions };
+	}
+
 	return (
-		<section className="surface libraries-panel">
+		<section className="surface libraries-panel tracker-library-panel">
 			<ActivitySectionHeading
 				className="surface-heading"
 				title="Libraries"
@@ -183,171 +311,57 @@ export function LibrariesTable({
 					</div>
 				}
 			/>
-			<div className="table-wrap">
-				<Table stickyHeader>
-					<TableHeader>
-						<TableRow>
-							<TableColumn className="library-name-column">
-								Library
-							</TableColumn>
-							<TableColumn>Status</TableColumn>
-							<TableColumn>Version</TableColumn>
-							<TableColumn className="implementation-column">
-								Implementation
-							</TableColumn>
-							<TableColumn className="actions-column">
-								Actions
-							</TableColumn>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{sortedLibraries.length === 0 ? (
+			{stacked ? (
+				sortedLibraries.length === 0 ? (
+					<ActivitySectionStatus>No libraries match these filters.</ActivitySectionStatus>
+				) : (
+					<ul className="library-listing-stack" role="list" aria-label="Library implementations for this feature">
+						{sortedLibraries.map((library) => <StackedLibraryRow key={library.name} {...renderRow(library)} />)}
+					</ul>
+				)
+			) : (
+				<div className="table-wrap">
+					<Table stickyHeader>
+						<TableHeader>
 							<TableRow>
-								<TableCell colSpan={5}>
-									No libraries match these filters.
-								</TableCell>
+								<TableColumn className="library-name-column">
+									Library
+								</TableColumn>
+								<TableColumn>Status</TableColumn>
+								<TableColumn>Version</TableColumn>
+								<TableColumn className="implementation-column">
+									Implementation
+								</TableColumn>
+								<TableColumn className="actions-column">
+									Actions
+								</TableColumn>
 							</TableRow>
-						) : (
-							sortedLibraries.map((library) => {
-								const LanguageIcon = getLanguageIcon(
-									library.language,
-								);
-								const canEdit = canEditLibrary(library);
-								const editor =
-									canEdit &&
-									isOwnLibrary(library, ownLibraryNames)
-										? busyEditors[library.id]
-										: undefined;
-								const editBusy =
-									!!editor || openingLibraryId === library.id;
-								return (
-									<TableRow key={library.name}>
-										<TableCell className="library-name-column">
-											<div className="library-cell">
-												<LanguageIcon
-													size={20}
-													className="library-language-icon"
-												/>
-												{library.isLibraryActive !== false && library.libraryKey ? (
-													<button type="button" className="tracker-cross-link" onClick={() => onOpenLibrary(library.libraryKey!)}>
-														{library.name}
-													</button>
-												) : <Text variant="text-md/normal">{library.name}</Text>}
-											</div>
-										</TableCell>
-										<TableCell>
-											<Chip
-												text={library.status}
-												variant={
-													library.status ===
-													"Released"
-														? "greenLight"
-														: library.status ===
-															  "In Progress"
-															? "orangeLight"
-															: library.status ===
-																  "In Review"
-																? "blurpleLight"
-																: library.status ===
-																	  "Ready For Release"
-																	? "yellowLight"
-																	: "grayMedium"
-												}
-											/>
-										</TableCell>
-										<TableCell>
-											<div className="version-cell">
-												{library.version || "—"}
-											</div>
-										</TableCell>
-										<TableCell className="implementation-column">
-											<ImplementationLink
-												library={library}
-											/>
-										</TableCell>
-										<TableCell className="actions-column">
-											<div className="library-action-group">
-												<ActionTooltipButton
-													aria-label={
-														editor
-															? "Edit library unavailable while someone else is editing"
-															: "Edit library"
-													}
-													tooltip={
-														editor
-															? `${editor.displayName ?? editor.username} is editing this row`
-															: "Edit library"
-													}
-													variant="primary"
-													size="sm"
-													icon={PencilIcon}
-													disabled={
-														!canEdit || editBusy
-													}
-													loading={editBusy}
-													onClick={() => {
-														if (
-															canEdit &&
-															!editBusy
-														)
-															onEditLibrary(
-																library,
-															);
-													}}
-												/>
-												<ActionTooltipButton
-													aria-label="View implementation history"
-													tooltip="View implementation history"
-													variant="secondary"
-													size="sm"
-													icon={ClipboardListIcon}
-													disabled={!canEdit}
-													onClick={() => {
-														if (canEdit)
-															void onOpenLibraryAudit(
-																library,
-															);
-													}}
-												/>
-												<LibraryNotes
-													name={library.name}
-													note={library.notes}
-												/>
-												{canFilterOwn && (
-													<span
-														className="library-editor-avatar-slot"
-														aria-hidden={
-															editor
-																? undefined
-																: true
-														}
-													>
-														{editor && (
-															<ViewerAvatar
-																viewer={editor}
-																editing
-																className="library-editor-avatar"
-																onError={(
-																	cause,
-																) =>
-																	console.warn(
-																		"Couldn't open the editing member's profile",
-																		cause,
-																	)
-																}
-															/>
-														)}
-													</span>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								);
-							})
-						)}
-					</TableBody>
-				</Table>
-			</div>
+						</TableHeader>
+						<TableBody>
+							{sortedLibraries.length === 0 ? (
+								<TableRow>
+									<TableCell colSpan={5}>
+										No libraries match these filters.
+									</TableCell>
+								</TableRow>
+							) : (
+								sortedLibraries.map((library) => {
+									const { title, status, version, implementation, actions } = renderRow(library);
+									return (
+										<TableRow key={library.name}>
+											<TableCell className="library-name-column">{title}</TableCell>
+											<TableCell>{status}</TableCell>
+											<TableCell><div className="version-cell">{version}</div></TableCell>
+											<TableCell className="implementation-column">{implementation}</TableCell>
+											<TableCell className="actions-column">{actions}</TableCell>
+										</TableRow>
+									);
+								})
+							)}
+						</TableBody>
+					</Table>
+				</div>
+			)}
 		</section>
 	);
 }

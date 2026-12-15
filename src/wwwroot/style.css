@@ -4082,6 +4082,39 @@ tr.docs-preview-changed> :first-child {
 }
 
 @media (max-width: 700px) {
+	.tracker-library-panel {
+		inline-size: 100%;
+	}
+
+	.tracker-library-panel > .surface-heading,
+	.tracker-library-panel > .activity-section-status {
+		padding: 10px 12px;
+	}
+
+	.tracker-library-panel > .surface-heading {
+		min-height: 0;
+		gap: var(--space-8, 8px);
+	}
+
+	.tracker-library-panel > .surface-heading > .activity-section-copy,
+	.tracker-library-panel > .surface-heading > .activity-section-actions {
+		flex: none;
+	}
+
+	.tracker-library-panel > .surface-heading > .activity-section-actions {
+		display: block;
+		container-type: normal;
+	}
+
+	.tracker-library-panel .library-table-controls {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.tracker-library-panel .library-table-controls > :first-child {
+		grid-column: 1 / -1;
+		justify-self: start;
+	}
+
 	.libraries-page {
 		gap: var(--space-12, 12px);
 	}
@@ -4165,6 +4198,10 @@ tr.docs-preview-changed> :first-child {
 .library-listing-entry h3 {
 	font: inherit;
 	font-weight: 600;
+}
+
+.library-listing-entry .library-cell {
+	min-inline-size: 0;
 }
 
 .library-listing-entry dl {
