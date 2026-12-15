@@ -102,14 +102,15 @@ public sealed partial class TrackerService
 			.ThenByDescending(item => item.Feature.DiscordReleaseDate ?? DateOnly.FromDateTime(item.Feature.CreatedAt.UtcDateTime))
 			.ThenByDescending(item => item.Feature.SortOrder)
 			.ThenBy(item => item.Feature.Title)
-			.Select(item => new { item.LibraryId, item.Library.Name, item.Library.Language, item.Library.Key, item.Library.RepositoryUrl, item.Library.DiscordRoleId, item.FeatureId, item.Feature.Title, item.Status,
-				Url = item.PullRequest == null ? null : item.PullRequest.Url, Number = item.PullRequest == null ? (int?)null : item.PullRequest.Number, item.ReferenceUrl })
+			.Select(item => new { item.Id, item.LibraryId, item.Library.Name, item.Library.Language, item.Library.Key, item.Library.RepositoryUrl, item.Library.DiscordRoleId, item.FeatureId, item.Feature.Title, item.Status,
+				Url = item.PullRequest == null ? null : item.PullRequest.Url, Number = item.PullRequest == null ? (int?)null : item.PullRequest.Number, item.ReferenceUrl,
+				HasNote = item.Notes != null && item.Notes != "" })
 			.ToListAsync(cancellationToken);
 		var roleMappings = await GuildRoleSettings.ReadLibraryRolesAsync(this._db, this._config.DiscordConfig, cancellationToken);
 		return new LibraryListingsDto(libraries, [.. rows.Select(row => new LibraryFeatureListingDto(row.LibraryId, row.Name, row.Language, row.Key, row.RepositoryUrl,
 			GetLibraryRoleName(row.DiscordRoleId, roleMappings), row.FeatureId, row.Title,
 			GetStatusLabel(row.Status), GitHubPullRequestClient.TryParsePullRequestUrl(row.Url, out _) ? row.Url : null, row.Number,
-			TryParseGitHubCommitUrl(row.ReferenceUrl, out var commitUrl) ? commitUrl : null))]);
+			TryParseGitHubCommitUrl(row.ReferenceUrl, out var commitUrl) ? commitUrl : null, row.HasNote, row.Id))]);
 	}
 
 	public async Task<FeatureDetailsDto?> GetFeatureAsync(string key, bool includeUnpublished = true, CancellationToken cancellationToken = default)

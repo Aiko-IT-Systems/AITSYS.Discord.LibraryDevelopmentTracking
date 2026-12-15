@@ -40,12 +40,20 @@ export function useLibraryEditPresence(
 	featureId: string | null,
 	listen: boolean,
 	fetchActivityJson: ActivityFetcher,
+	libraryKey?: string,
 ) {
 	const [tab] = useState(() => crypto.randomUUID());
 	const [snapshot, setSnapshot] = useState<{
-		featureId: string;
+		path: string;
 		editors: BusyEditors;
 	} | null>(null);
+	const path = listen
+		? libraryKey
+			? `/api/v1/activity/libraries/${encodeURIComponent(libraryKey)}/edit-presence`
+			: featureId
+				? `/api/v1/activity/trackers/${encodeURIComponent(featureId)}/edit-presence`
+				: null
+		: null;
 	const currentFeature = useRef(featureId);
 	currentFeature.current = featureId;
 	const watchCleanup = useRef<(() => void) | null>(null);
@@ -61,18 +69,16 @@ export function useLibraryEditPresence(
 	}, []);
 
 	useEffect(() => {
-		if (!featureId || !listen || typeof EventSource === "undefined") return;
+		if (!path || typeof EventSource === "undefined") return;
 		let stream: EventSource;
 		try {
-			stream = new EventSource(
-				`/api/v1/activity/trackers/${encodeURIComponent(featureId)}/edit-presence?tab=${tab}`,
-			);
+			stream = new EventSource(`${path}?tab=${tab}`);
 		} catch {
 			return;
 		}
 		const clear = () =>
 			setSnapshot((previous) =>
-				previous?.featureId === featureId ? null : previous,
+				previous?.path === path ? null : previous,
 			);
 		let deadline: number | undefined;
 		const resetDeadline = () => {
@@ -85,10 +91,10 @@ export function useLibraryEditPresence(
 					(event as MessageEvent<string>).data,
 				) as BusyEditors;
 				setSnapshot((previous) =>
-					previous?.featureId === featureId &&
+					previous?.path === path &&
 					sameEditors(previous.editors, editors)
 						? previous
-						: { featureId, editors },
+						: { path, editors },
 				);
 				resetDeadline();
 			} catch {
@@ -101,7 +107,7 @@ export function useLibraryEditPresence(
 			stream.close();
 			clear();
 		};
-	}, [featureId, listen, tab]);
+	}, [path, tab]);
 
 	function release(id: string, leaseId: string) {
 		void fetch(
@@ -142,14 +148,9 @@ export function useLibraryEditPresence(
 		if (result.state === "busy" && result.editor) {
 			const editor = result.editor;
 			onBusy?.();
-			setSnapshot((previous) => ({
-				featureId: target,
-				editors: {
-					...(previous?.featureId === target
-						? previous.editors
-						: empty),
-					[id]: editor,
-				},
+			if (path) setSnapshot((previous) => ({
+				path,
+				editors: { ...(previous?.path === path ? previous.editors : empty), [id]: editor },
 			}));
 			return false;
 		}
@@ -219,7 +220,7 @@ export function useLibraryEditPresence(
 		start,
 		stop,
 		busyEditors:
-			listen && snapshot?.featureId === featureId
+			path && snapshot?.path === path
 				? snapshot.editors
 				: empty,
 	};

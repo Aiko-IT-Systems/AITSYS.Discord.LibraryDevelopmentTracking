@@ -26,10 +26,14 @@ import { getLanguageIcon, GitHubIcon } from "../icons";
 import { describeActivityError, HttpError } from "../activity/http";
 import { ViewerAvatar } from "../activity/viewer-avatar";
 import { isGitHubRepositoryUrl } from "./field-values";
-import { ImplementationLink, isOwnLibrary, useOwnLibrariesFilter } from "./library-display";
+import type { PresenceEditor } from "./edit-presence";
+import { useEditPresenceDemo } from "./edit-presence-demo";
+import { ImplementationLink, isOwnLibrary, LibraryNotes, useOwnLibrariesFilter } from "./library-display";
+import type { TrackerDetails } from "./model";
 
 export type LibraryListing = {
 	libraryId: string;
+	implementationId: string;
 	libraryKey: string;
 	libraryName: string;
 	libraryRoleName: string | null;
@@ -40,6 +44,7 @@ export type LibraryListing = {
 	status: string;
 	pullRequestUrl: string | null;
 	commitUrl: string | null;
+	hasNote: boolean;
 };
 
 type CatalogLibrary = { id: string; key: string; name: string; language: string; repositoryUrl: string | null; version: number };
@@ -54,13 +59,16 @@ const pendingStatuses = new Set(["Not Started", "In Progress", "In Review"]);
 
 export function LibraryFeatureListings({
 	selected,
-	viewerId,
+	viewer,
 	ownLibraryNames,
 	onSelect,
 	canEdit,
 	canEditMetadata,
 	onMetadataSaved,
 	loadingAction,
+	busyEditors,
+	demoPresence,
+	ownEditingId,
 	onAction,
 	revision,
 	onLinkError,
@@ -69,16 +77,19 @@ export function LibraryFeatureListings({
 	onOpenFeature,
 }: {
 	selected: string;
-	viewerId: string;
+	viewer: PresenceEditor;
 	ownLibraryNames: readonly string[];
 	onSelect: (key: string) => void;
 	canEdit: (row: LibraryListing) => boolean;
 	canEditMetadata: (library: { name: string; libraryRoleName?: string | null }) => boolean;
 	onMetadataSaved: () => void;
 	loadingAction: string | null;
+	busyEditors: Record<string, PresenceEditor>;
+	demoPresence: boolean;
+	ownEditingId: string | null;
 	onAction: (row: LibraryListing, action: "edit" | "history") => void;
 	revision: number;
-	onLinkError: (cause: unknown) => void;
+	onLinkError: (cause: unknown, title?: string) => void;
 	fetchActivityJson: <T>(path: string, init?: RequestInit) => Promise<T>;
 	navigableIds: ReadonlySet<string>;
 	onOpenFeature: (id: string) => void;
@@ -87,7 +98,7 @@ export function LibraryFeatureListings({
 	const [pendingOnly, setPendingOnly] = useState(false);
 	const [search, setSearch] = useState("");
 	const canFilterOwn = ownLibraryNames.length > 0;
-	const [ownOnly, setOwnOnly] = useOwnLibrariesFilter(viewerId, canFilterOwn);
+	const [ownOnly, setOwnOnly] = useOwnLibrariesFilter(viewer.id, canFilterOwn);
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 	const [attempt, setAttempt] = useState(0);
 	const loadListings = useEffectEvent((signal: AbortSignal) =>
@@ -119,7 +130,20 @@ export function LibraryFeatureListings({
 	const filteredRows = featureRows.filter((row) =>
 		(!pendingOnly || pendingStatuses.has(row.status)) && (!query || row.featureTitle.toLocaleLowerCase().includes(query)),
 	);
-	const showActions = filteredRows.some(canEdit);
+	const ownsSelection = !!library && isOwnLibrary({ name: library.name, libraryRoleName: ownedRoleNames.get(library.key) }, ownLibraryNames);
+	const editors = useEditPresenceDemo(
+		demoPresence && ownsSelection,
+		library?.key ?? null,
+		filteredRows.filter(canEdit).map((row) => row.implementationId),
+		viewer,
+		ownEditingId,
+		busyEditors,
+	);
+	async function loadNote(row: LibraryListing, signal: AbortSignal) {
+		const tracker = await fetchActivityJson<TrackerDetails>(`/api/v1/activity/trackers/${encodeURIComponent(row.featureId)}`, { signal });
+		return tracker.isActive === false ? null : tracker.libraries.find((item) => item.libraryKey === row.libraryKey && item.isLibraryActive !== false)?.notes ?? null;
+	}
+
 	return (
 		<section aria-labelledby="libraries-heading" className="libraries-page">
 			<div className="docs-preview-heading library-page-heading">
@@ -156,31 +180,44 @@ export function LibraryFeatureListings({
 										<TableColumn>Feature</TableColumn>
 										<TableColumn>Status</TableColumn>
 										<TableColumn className="implementation-column">Implementation</TableColumn>
-										{showActions && <TableColumn>Actions</TableColumn>}
+										<TableColumn>Actions</TableColumn>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{filteredRows.map((row) => (
-										<TableRow key={row.featureId}>
-											<TableCell>{navigableIds.has(row.featureId)
-												? <button type="button" className="tracker-cross-link" onClick={() => onOpenFeature(row.featureId)}>{row.featureTitle}</button>
-												: row.featureTitle}</TableCell>
-											<TableCell><Chip text={row.status} variant={row.status === "Released" ? "greenLight" : row.status === "In Progress" ? "orangeLight" : row.status === "In Review" ? "blurpleLight" : row.status === "Ready For Release" ? "yellowLight" : "grayMedium"} /></TableCell>
-											<TableCell className="implementation-column">
-												<ImplementationLink library={{ pullRequest: row.pullRequestUrl ? { url: row.pullRequestUrl } : null, commitUrl: row.commitUrl }} onError={onLinkError} />
-											</TableCell>
-											{showActions && <TableCell>{canEdit(row) && (
-												<div className="library-action-group">
-													<ActionTooltipButton aria-label={"Edit " + row.featureTitle} tooltip="Edit library status"
-														variant="primary" size="sm" icon={PencilIcon} disabled={loadingAction !== null}
-														loading={loadingAction === row.featureId + ":edit"} onClick={() => onAction(row, "edit")} />
-													<ActionTooltipButton aria-label={"View history for " + row.featureTitle} tooltip="View implementation history"
-														variant="secondary" size="sm" icon={ClipboardListIcon} disabled={loadingAction !== null}
-														loading={loadingAction === row.featureId + ":history"} onClick={() => onAction(row, "history")} />
-												</div>
-											)}</TableCell>}
-										</TableRow>
-									))}
+									{filteredRows.map((row) => {
+										const editable = canEdit(row);
+										const editor = editable && ownsSelection ? editors[row.implementationId] : undefined;
+										return (
+											<TableRow key={row.featureId}>
+												<TableCell>{navigableIds.has(row.featureId)
+													? <button type="button" className="tracker-cross-link" onClick={() => onOpenFeature(row.featureId)}>{row.featureTitle}</button>
+													: row.featureTitle}</TableCell>
+												<TableCell><Chip text={row.status} variant={row.status === "Released" ? "greenLight" : row.status === "In Progress" ? "orangeLight" : row.status === "In Review" ? "blurpleLight" : row.status === "Ready For Release" ? "yellowLight" : "grayMedium"} /></TableCell>
+												<TableCell className="implementation-column">
+													<ImplementationLink library={{ pullRequest: row.pullRequestUrl ? { url: row.pullRequestUrl } : null, commitUrl: row.commitUrl }} onError={onLinkError} />
+												</TableCell>
+												<TableCell>
+													<div className="library-action-group">
+														{editable && <>
+															<ActionTooltipButton aria-label={editor ? "Edit unavailable while someone else is editing " + row.featureTitle : "Edit " + row.featureTitle}
+																tooltip={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library status"}
+																variant="primary" size="sm" icon={PencilIcon} disabled={loadingAction !== null || !!editor}
+																loading={!!editor || loadingAction === row.featureId + ":edit"} onClick={() => onAction(row, "edit")} />
+															<ActionTooltipButton aria-label={"View history for " + row.featureTitle} tooltip="View implementation history"
+																variant="secondary" size="sm" icon={ClipboardListIcon} disabled={loadingAction !== null}
+																loading={loadingAction === row.featureId + ":history"} onClick={() => onAction(row, "history")} />
+														</>}
+														<LibraryNotes name={row.featureTitle} loadNote={row.hasNote ? (signal) => loadNote(row, signal) : undefined} />
+														{ownsSelection && (
+															<span className="library-editor-avatar-slot" aria-hidden={editor ? undefined : true}>
+																{editor && <ViewerAvatar viewer={editor} editing className="library-editor-avatar" onError={onLinkError} />}
+															</span>
+														)}
+													</div>
+												</TableCell>
+											</TableRow>
+										);
+									})}
 								</TableBody>
 							</Table>
 						)}

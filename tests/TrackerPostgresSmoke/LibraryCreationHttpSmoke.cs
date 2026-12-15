@@ -16,6 +16,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp;
+using DisCatSharp.Entities;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -65,6 +66,13 @@ internal static class LibraryCreationHttpSmoke
 		builder.Services.AddDistributedMemoryCache();
 		builder.Services.AddSingleton<TrackerReadCache>();
 		builder.Services.AddSingleton<TrackerUpdates>();
+		var redisPort = int.TryParse(Environment.GetEnvironmentVariable("TRACKER_SMOKE_REDIS_PORT"), out var configuredRedisPort)
+			&& configuredRedisPort is > 0 and <= 65535 ? configuredRedisPort : (int?)null;
+		if (redisPort is { } port)
+		{
+			builder.Services.AddSingleton<ActivitySessionStore>();
+			builder.Services.AddSingleton(services => new TrackerEditPresence($"127.0.0.1:{port}", services.GetRequiredService<ILogger<TrackerEditPresence>>()));
+		}
 		using var mediaFixture = new TrackerLifecycleHttpSmoke.MediaFixture();
 		builder.Services.AddSingleton(mediaFixture.Store);
 		builder.Services.AddScoped<TrackerService>();
@@ -79,6 +87,10 @@ internal static class LibraryCreationHttpSmoke
 		app.Use(middleware);
 		app.Use((context, next) =>
 		{
+			if (redisPort.HasValue && context.Request.Headers.TryGetValue("X-Smoke-Presence", out var sessionId)
+				&& context.RequestServices.GetRequiredService<ActivitySessionStore>().GetSession(sessionId.ToString()) is { } presenceSession)
+				context.Items[typeof(ActivitySession)] = presenceSession;
+
 			if (context.Request.Headers.TryGetValue("X-Smoke-User", out var value) && ulong.TryParse(value, out var userId))
 			{
 				var now = DateTimeOffset.UtcNow;
@@ -106,11 +118,15 @@ internal static class LibraryCreationHttpSmoke
 		ActivityGuildSettingsRoutes.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
 		ActivityTestBotSelfService.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
 		TestingAppChannelRoutes.Map(app, discord, config.DiscordConfig, true);
+		if (redisPort.HasValue)
+			ActivityEditPresenceRoutes.Map(app, (_, _) => Task.FromResult(false));
 		await using (var seedScope = app.Services.CreateAsyncScope())
 			await GuildRoleSettings.SeedLegacyAsync(seedScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), config.DiscordConfig, cancellationToken);
 
 		await app.StartAsync(cancellationToken);
 		using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+		if (redisPort.HasValue)
+			await VerifyLibraryPresenceAsync(app.Services, client, cancellationToken);
 		await using (var settingsScope = app.Services.CreateAsyncScope())
 			await VerifyServerSettingsAsync(client, settingsScope.ServiceProvider.GetRequiredService<TrackerDbContext>(), cancellationToken);
 		await VerifyReadOnlyAdminRoutesAsync(client, cancellationToken);
@@ -161,6 +177,73 @@ internal static class LibraryCreationHttpSmoke
 		Console.WriteLine("Passed: library create HTTP conflicts return 409 and unrelated database failures still return 500.");
 		await TrackerLifecycleHttpSmoke.VerifyAsync(client, db, mediaFixture, cancellationToken);
 		await LibraryLifecycleHttpSmoke.VerifyAsync(client, db, cancellationToken);
+	}
+
+	private static async Task VerifyLibraryPresenceAsync(IServiceProvider services, HttpClient client, CancellationToken token)
+	{
+		await using var scope = services.CreateAsyncScope();
+		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+		var library = new TrackedLibrary { Key = "presence-fixture", Name = "Presence fixture", Language = "C#" };
+		var other = new TrackedLibrary { Key = "presence-other", Name = "Other presence fixture", Language = "C#" };
+		var published = new TrackedFeature { Key = "presence-public", Title = "Presence public", IsPublic = true };
+		var unpublished = new TrackedFeature { Key = "presence-private", Title = "Presence private", IsPublic = false };
+		var visible = new FeatureImplementation { Feature = published, Library = library };
+		var hidden = new FeatureImplementation { Feature = unpublished, Library = library };
+		var unrelated = new FeatureImplementation { Feature = published, Library = other };
+		db.Implementations.AddRange(visible, hidden, unrelated);
+		await db.SaveChangesAsync(token);
+
+		var user = Newtonsoft.Json.JsonConvert.DeserializeObject<DiscordUser>("""{"id":"123456789012345690","username":"fixture"}""")!;
+		var sessions = services.GetRequiredService<ActivitySessionStore>();
+		var session = sessions.CreateSession(user, new(true, false, false, true, false), [],
+			new("fixture", "Bearer", 3600, "fixture", "identify", DateTimeOffset.UtcNow.AddHours(1)),
+			TimeSpan.FromMinutes(1), type: "Library Developer", libraries: [library.Id.ToString()]);
+		var leaseTab = Guid.NewGuid();
+		var leaseId = Guid.NewGuid();
+		var reader = Guid.NewGuid();
+		var actor = new TrackerEditPresence.Editor(session.UserId.ToString(), "fixture", "Fixture editor", null);
+		var presence = services.GetRequiredService<TrackerEditPresence>();
+		foreach (var row in new[] { visible, hidden, unrelated })
+			if ((await presence.ClaimAsync(row.Id, leaseTab, leaseId, actor, false, token)).State != "acquired")
+				throw new InvalidOperationException("The disposable Redis did not acquire the fixture lease.");
+
+		async Task<HttpResponseMessage> ReadAsync(string path)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Get, path);
+			request.Headers.Add("X-Smoke-Presence", session.SessionId);
+			return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+		}
+		async Task<Dictionary<Guid, TrackerEditPresence.Editor>> SnapshotAsync(string path)
+		{
+			using var response = await ReadAsync(path);
+			if (response.StatusCode is not HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "text/event-stream"
+				|| response.Headers.CacheControl?.NoStore != true)
+				throw new InvalidOperationException("Expected a no-store presence stream.");
+			using var lines = new StreamReader(await response.Content.ReadAsStreamAsync(token));
+			while (await lines.ReadLineAsync(token) is { } line)
+				if (line.StartsWith("data:", StringComparison.Ordinal))
+					return JsonSerializer.Deserialize<Dictionary<Guid, TrackerEditPresence.Editor>>(line[5..], new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+			throw new InvalidOperationException("Missing presence event.");
+		}
+
+		var libraryPath = $"/api/v1/activity/libraries/{library.Key}/edit-presence";
+		using var otherResponse = await ReadAsync($"/api/v1/activity/libraries/{other.Key}/edit-presence?tab={reader}");
+		using var anonymous = await client.GetAsync($"{libraryPath}?tab={reader}", token);
+		var listed = await SnapshotAsync($"{libraryPath}?tab={reader}");
+		var tracked = await SnapshotAsync($"/api/v1/activity/trackers/{published.Id}/edit-presence?tab={reader}");
+		var own = await SnapshotAsync($"{libraryPath}?tab={leaseTab}");
+		await presence.ReleaseAsync(visible.Id, actor.Id, leaseTab, leaseId, token);
+		var released = await SnapshotAsync($"{libraryPath}?tab={reader}");
+		if (otherResponse.StatusCode is not HttpStatusCode.NoContent || anonymous.StatusCode is not HttpStatusCode.NoContent
+			|| listed.Count != 1 || listed.GetValueOrDefault(visible.Id) != actor
+			|| tracked.Count != 1 || tracked.GetValueOrDefault(visible.Id) != actor || own.Count != 0 || released.Count != 0)
+			throw new InvalidOperationException("Libraries and Tracker should share only visible, owned, other-tab editor leases.");
+
+		sessions.RemoveSession(session.SessionId);
+		db.Features.RemoveRange(published, unpublished);
+		db.Libraries.RemoveRange(library, other);
+		await db.SaveChangesAsync(token);
+		Console.WriteLine("Passed: shared edit presence, scoped library visibility, own-tab exclusion and release.");
 	}
 
 	private static async Task VerifyAdditionalBotServerAsync(HttpClient client, TrackerDbContext db, CancellationToken token)

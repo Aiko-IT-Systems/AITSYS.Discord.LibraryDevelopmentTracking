@@ -29,9 +29,25 @@ internal static class ActivityEditPresenceRoutes
 				{ Type: "Library Developer" or "Admin" or "Employee", Libraries.Length: > 0 } session)
 				return Results.NoContent();
 
-			context.Response.Headers.CacheControl = "no-store";
-			context.Response.Headers["X-Accel-Buffering"] = "no";
-			return Results.ServerSentEvents(ReadAsync(featureId, tab, session.SessionId, await canViewUnpublished(context, auth), auth, sessions, db, presence, token));
+			return await OpenStreamAsync(context, featureId, null, tab, session, auth, sessions, db, presence, token);
+		});
+
+		app.MapGet(ApiV1.Activity + "/libraries/{libraryKey}/edit-presence", async (string libraryKey, Guid tab, HttpContext context,
+			ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence, CancellationToken token) =>
+		{
+			if (tab == Guid.Empty)
+				return Results.BadRequest();
+			if (context.Items[typeof(ActivitySession)] is not ActivitySession
+				{ Type: "Library Developer" or "Admin" or "Employee", Libraries: { Length: > 0 } assigned } session)
+				return Results.NoContent();
+
+			var own = await auth.ResolveTrackerLibrariesAsync(assigned, token);
+			var ownedIds = own.Select(item => item.Id).ToArray();
+			var libraryId = await db.Libraries.AsNoTracking().Where(item => item.Key == libraryKey && item.IsActive && ownedIds.Contains(item.Id))
+				.Select(item => (Guid?)item.Id).SingleOrDefaultAsync(token);
+			return libraryId.HasValue
+				? await OpenStreamAsync(context, null, libraryId, tab, session, auth, sessions, db, presence, token)
+				: Results.NoContent();
 		});
 
 		app.MapPut(ApiV1.Activity + "/implementations/{id:guid}/edit-presence", async (Guid id, PresenceRequest request, HttpContext context,
@@ -70,9 +86,17 @@ internal static class ActivityEditPresenceRoutes
 				await presence.ReleaseAsync(id, session.UserId.ToString(CultureInfo.InvariantCulture), tab, leaseId, token);
 			return Results.NoContent();
 		});
+
+		async Task<IResult> OpenStreamAsync(HttpContext context, Guid? featureId, Guid? libraryId, Guid tab, ActivitySession session,
+			ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence, CancellationToken token)
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			context.Response.Headers["X-Accel-Buffering"] = "no";
+			return Results.ServerSentEvents(ReadAsync(featureId, libraryId, tab, session.SessionId, await canViewUnpublished(context, auth), auth, sessions, db, presence, token));
+		}
 	}
 
-	private static async IAsyncEnumerable<SseItem<IReadOnlyDictionary<Guid, TrackerEditPresence.Editor>>> ReadAsync(Guid featureId, Guid tab,
+	private static async IAsyncEnumerable<SseItem<IReadOnlyDictionary<Guid, TrackerEditPresence.Editor>>> ReadAsync(Guid? featureId, Guid? libraryId, Guid tab,
 		string sessionId, bool includeUnpublished, ActivityAuthService auth, ActivitySessionStore sessions, TrackerDbContext db, TrackerEditPresence presence,
 		[EnumeratorCancellation] CancellationToken token)
 	{
@@ -94,10 +118,15 @@ internal static class ActivityEditPresenceRoutes
 
 			var own = await auth.ResolveTrackerLibrariesAsync(libraries, token);
 			var libraryIds = own.Select(item => item.Id).ToArray();
-			var ids = await db.Implementations.AsNoTracking().Where(item => item.FeatureId == featureId
-				&& item.Feature.IsActive && (includeUnpublished || item.Feature.IsPublic)
-				&& item.Library.IsActive && libraryIds.Contains(item.LibraryId))
-				.Select(item => item.Id).ToArrayAsync(token);
+			if (libraryId is { } selected && !libraryIds.Contains(selected))
+				yield break;
+
+			var query = db.Implementations.AsNoTracking().Where(item => item.Feature.IsActive
+				&& (includeUnpublished || item.Feature.IsPublic) && item.Library.IsActive);
+			query = libraryId is { } selectedLibrary
+				? query.Where(item => item.LibraryId == selectedLibrary)
+				: query.Where(item => item.FeatureId == featureId && libraryIds.Contains(item.LibraryId));
+			var ids = await query.Select(item => item.Id).ToArrayAsync(token);
 			var snapshot = ids.Length is 0
 				? new Dictionary<Guid, TrackerEditPresence.Editor>()
 				: await presence.ReadAsync(ids, session.UserId.ToString(CultureInfo.InvariantCulture), tab, token);

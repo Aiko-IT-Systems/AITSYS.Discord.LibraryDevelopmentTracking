@@ -463,17 +463,20 @@ export function App() {
 		isOwnLibrary(library, viewer?.libraries);
 	const observesLibraryPresence =
 		!!viewer &&
-		!adminView &&
+		trackerView &&
 		!trackerDisabled &&
 		(canManageTrackers || viewer.type === "Library Developer") &&
 		!!currentTracker?.libraries.some(
 			(library) =>
 				library.isLibraryActive !== false && seesOwnLibrary(library),
 		);
+	const observesListingPresence = librariesView && !!selectedLibraryKey &&
+		!!viewer?.libraries?.length && (canManageTrackers || viewer.type === "Library Developer");
 	const editPresence = useLibraryEditPresence(
 		currentTracker?.id ?? null,
-		observesLibraryPresence,
+		observesLibraryPresence || observesListingPresence,
 		fetchActivityJson,
+		librariesView ? selectedLibraryKey : undefined,
 	);
 	const libraryEditor = useLibraryEditor({
 		editPresence,
@@ -644,7 +647,7 @@ export function App() {
 							<LibraryFeatureListings
 								key={libraryScope}
 								selected={selectedLibraryKey}
-								viewerId={session.user.id}
+								viewer={session.user}
 								ownLibraryNames={session.user.libraries ?? []}
 								onSelect={selectLibrary}
 								canEditMetadata={canEditLibrary}
@@ -659,9 +662,12 @@ export function App() {
 								}}
 								canEdit={(row) => canEditLibrary({ name: row.libraryName, libraryRoleName: row.libraryRoleName })}
 								loadingAction={loadingLibraryAction}
+								busyEditors={editPresence.busyEditors}
+								demoPresence={designPresencePreview && observesListingPresence}
+								ownEditingId={libraryEditor.editLibrary?.id ?? libraryEditor.openingLibraryId}
 								onAction={(row, action) => void openLibraryListingAction(row, action)}
 								revision={libraryListingsRevision}
-								onLinkError={(cause) => showError(cause, "Could not open implementation link.")}
+								onLinkError={(cause, title) => showError(cause, title ?? "Could not open implementation link.")}
 								fetchActivityJson={fetchActivityJson}
 								navigableIds={new Set(trackers.map((tracker) => tracker.id))}
 								onOpenFeature={(id) => {

@@ -109,7 +109,8 @@ internal static class TrackerLifecycleHttpSmoke
 		var archived = new TrackedLibrary { Key = "library-listings-archived", Name = "Archived fixture", Language = "C#", IsActive = false };
 		var empty = new TrackedLibrary { Key = "library-listings-empty", Name = "Active library without visible rows", Language = "C#" };
 		db.Libraries.Add(empty);
-		var open = new FeatureImplementation { Feature = published, Library = disabled.Library, Status = ImplementationStatus.InReview };
+		const string note = "Only fetch this note when opened.";
+		var open = new FeatureImplementation { Feature = published, Library = disabled.Library, Status = ImplementationStatus.InReview, Notes = note };
 		open.PullRequest = new() { RepositoryOwner = "TestOrg", RepositoryName = "LifecycleFixture", Number = 42, Url = url };
 		var commitOnly = new TrackedFeature { Key = "library-listings-commit", Title = "Commit-only listing", IsPublic = true };
 		db.Implementations.AddRange(open,
@@ -126,13 +127,14 @@ internal static class TrackerLifecycleHttpSmoke
 			&& adminRows.All(item => item.LibraryKey != empty.Key), "picker uses the active catalog, including libraries without rows");
 		var entry = adminRows.Single(item => item.LibraryId == disabled.Library.Id && item.FeatureId == published.Id);
 		Expect(adminResponse.Headers.CacheControl?.NoStore == true && entry.PullRequestUrl == url && entry.PullRequestNumber == 42 && entry.Status == "In Review"
-			&& entry.LibraryKey == disabled.Library.Key && entry.RepositoryUrl == disabled.Library.RepositoryUrl,
-			"projected listing returns status and PR without shared caching");
+			&& entry.LibraryKey == disabled.Library.Key && entry.RepositoryUrl == disabled.Library.RepositoryUrl
+			&& entry.ImplementationId == open.Id && entry.HasNote && !(await adminResponse.Content.ReadAsStringAsync(token)).Contains(note, StringComparison.Ordinal),
+			"projected listing returns the implementation ID and note availability, not note text");
 		Expect(adminRows.Any(item => item.FeatureId == unpublished.Id)
 			&& adminRows.All(item => item.FeatureId != disabled.Feature.Id && item.LibraryId != archived.Id),
 			"privileged listing includes unpublished but excludes disabled and archived entries");
 
-		Expect(adminRows.Single(item => item.FeatureId == commitOnly.Id) is { PullRequestUrl: null, CommitUrl: commit }, "commit-only implementations include their reference");
+		Expect(adminRows.Single(item => item.FeatureId == commitOnly.Id) is { PullRequestUrl: null, CommitUrl: commit, HasNote: false }, "commit-only implementations include their reference");
 
 		using var readerResponse = await SendRestrictedAsync(client, HttpMethod.Get, path, token);
 		readerResponse.EnsureSuccessStatusCode();

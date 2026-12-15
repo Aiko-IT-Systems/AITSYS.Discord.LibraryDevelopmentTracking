@@ -7,7 +7,7 @@ import {
 	BasePopover,
 } from "@discord/mana";
 import { openActivityLink } from "../activity/discord-actions";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ActionTooltipButton } from "../action-tooltip-button";
 
 export function isOwnLibrary(
@@ -151,12 +151,27 @@ export function ImplementationLink({ library, onError }: { library: Implementati
 export function LibraryNotes({
 	name,
 	note,
+	loadNote,
 }: {
 	name: string;
 	note?: string | null;
+	loadNote?: (signal: AbortSignal) => Promise<string | null>;
 }) {
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const [open, setOpen] = useState(false);
+	const [loaded, setLoaded] = useState<string | null>(null);
+	const available = !!note || !!loadNote;
+	const lazy = !!loadNote;
+	const requestNote = useEffectEvent((signal: AbortSignal) => loadNote?.(signal));
+	useEffect(() => {
+		if (!open || !lazy) return;
+		const controller = new AbortController();
+		void requestNote(controller.signal)?.then(
+			(value) => { if (!controller.signal.aborted) setLoaded(value || "No implementation note."); },
+			() => { if (!controller.signal.aborted) setLoaded("Couldn’t load the note. Close and reopen to retry."); },
+		);
+		return () => controller.abort();
+	}, [open, lazy]);
 	return (
 		<>
 			<ActionTooltipButton
@@ -167,22 +182,27 @@ export function LibraryNotes({
 				icon={CircleInfoIcon}
 				aria-label={`View notes for ${name}`}
 				tooltip={
-					note ? `View notes for ${name}` : "No implementation note"
+					available ? `View notes for ${name}` : "No implementation note"
 				}
-				disabled={!note}
-				aria-expanded={open}
-				onClick={() => setOpen((current) => !current)}
+				disabled={!available}
+				aria-expanded={open && available}
+				onClick={() => {
+					setLoaded(null);
+					setOpen(!open);
+				}}
 			/>
 			<BasePopover
 				targetElementRef={triggerRef}
-				shouldShow={open && !!note}
+				shouldShow={open && available}
 				onRequestClose={() => setOpen(false)}
 				position="top"
 				align="center"
 				aria-label={`Notes for ${name}`}
 				className="note-popover"
 			>
-				<div className="note-popover-body">{note}</div>
+				<div className="note-popover-body" aria-live={lazy ? "polite" : undefined}>
+					{note ?? loaded ?? "Loading note…"}
+				</div>
 			</BasePopover>
 		</>
 	);
