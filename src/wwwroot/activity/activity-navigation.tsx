@@ -3,6 +3,7 @@ import {
 	BookIcon,
 	ClipboardListIcon,
 	Combobox,
+	FileIcon,
 	TabBar,
 	Tooltip,
 	type IconComponent,
@@ -142,7 +143,7 @@ export function ActivityNavigation({
 								<ActivityViewTab
 									id="docs"
 									label="Docs"
-									icon={BookIcon}
+									icon={FileIcon}
 								/>
 							)}
 						</TabBar>

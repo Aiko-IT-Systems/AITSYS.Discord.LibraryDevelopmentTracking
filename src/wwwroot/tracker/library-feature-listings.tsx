@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
 	Chip,
 	ClipboardListIcon,
@@ -57,6 +57,18 @@ type LibraryListings = {
 // Match the Tracker's existing Pending work filter.
 const pendingStatuses = new Set(["Not Started", "In Progress", "In Review"]);
 
+const stackedListingsQuery = "(max-width: 700px)";
+
+function subscribeToStackedListings(onChange: () => void) {
+	const media = window.matchMedia(stackedListingsQuery);
+	media.addEventListener("change", onChange);
+	return () => media.removeEventListener("change", onChange);
+}
+
+function showStackedListings() {
+	return window.matchMedia(stackedListingsQuery).matches;
+}
+
 export function LibraryFeatureListings({
 	selected,
 	viewer,
@@ -94,6 +106,7 @@ export function LibraryFeatureListings({
 	navigableIds: ReadonlySet<string>;
 	onOpenFeature: (id: string) => void;
 }) {
+	const stacked = useSyncExternalStore(subscribeToStackedListings, showStackedListings);
 	const [listings, setListings] = useState<LibraryListings>({ libraries: [], rows: [] });
 	const [pendingOnly, setPendingOnly] = useState(false);
 	const [search, setSearch] = useState("");
@@ -144,6 +157,36 @@ export function LibraryFeatureListings({
 		return tracker.isActive === false ? null : tracker.libraries.find((item) => item.libraryKey === row.libraryKey && item.isLibraryActive !== false)?.notes ?? null;
 	}
 
+	function renderRow(row: LibraryListing): ListingCells {
+		const editable = canEdit(row);
+		const editor = editable && ownsSelection ? editors[row.implementationId] : undefined;
+		const feature = navigableIds.has(row.featureId)
+			? <button type="button" className="tracker-cross-link" onClick={() => onOpenFeature(row.featureId)}>{row.featureTitle}</button>
+			: row.featureTitle;
+		const status = <Chip text={row.status} variant={row.status === "Released" ? "greenLight" : row.status === "In Progress" ? "orangeLight" : row.status === "In Review" ? "blurpleLight" : row.status === "Ready For Release" ? "yellowLight" : "grayMedium"} />;
+		const implementation = <ImplementationLink library={{ pullRequest: row.pullRequestUrl ? { url: row.pullRequestUrl } : null, commitUrl: row.commitUrl }} onError={onLinkError} />;
+		const actions = (
+			<div className="library-action-group">
+				{editable && <>
+					<ActionTooltipButton aria-label={editor ? "Edit unavailable while someone else is editing " + row.featureTitle : "Edit " + row.featureTitle}
+						tooltip={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library status"}
+						variant="primary" size="sm" icon={PencilIcon} disabled={loadingAction !== null || !!editor}
+						loading={!!editor || loadingAction === row.featureId + ":edit"} onClick={() => onAction(row, "edit")} />
+					<ActionTooltipButton aria-label={"View history for " + row.featureTitle} tooltip="View implementation history"
+						variant="secondary" size="sm" icon={ClipboardListIcon} disabled={loadingAction !== null}
+						loading={loadingAction === row.featureId + ":history"} onClick={() => onAction(row, "history")} />
+				</>}
+				<LibraryNotes name={row.featureTitle} loadNote={row.hasNote ? (signal) => loadNote(row, signal) : undefined} />
+				{ownsSelection && (
+					<span className="library-editor-avatar-slot" aria-hidden={editor ? undefined : true}>
+						{editor && <ViewerAvatar viewer={editor} editing className="library-editor-avatar" onError={onLinkError} />}
+					</span>
+				)}
+			</div>
+		);
+		return { feature, status, implementation, actions };
+	}
+
 	return (
 		<section aria-labelledby="libraries-heading" className="libraries-page">
 			<div className="docs-preview-heading library-page-heading">
@@ -174,57 +217,67 @@ export function LibraryFeatureListings({
 						{!library ? <ActivitySectionStatus>{options.length ? "Choose a library to see its feature listings." : "None of your assigned libraries are active."}</ActivitySectionStatus> : filteredRows.length === 0 ? (
 							<ActivitySectionStatus>{!featureRows.length ? "No visible feature listings for this library yet." : query ? "No implementations match these filters." : "No implementations need work."}</ActivitySectionStatus>
 						) : (
-							<Table key={library.key} aria-label="Library feature listings" stickyHeader containerClassName="library-listing-scroll">
-								<TableHeader>
-									<TableRow>
-										<TableColumn>Feature</TableColumn>
-										<TableColumn>Status</TableColumn>
-										<TableColumn className="implementation-column">Implementation</TableColumn>
-										<TableColumn>Actions</TableColumn>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{filteredRows.map((row) => {
-										const editable = canEdit(row);
-										const editor = editable && ownsSelection ? editors[row.implementationId] : undefined;
-										return (
-											<TableRow key={row.featureId}>
-												<TableCell>{navigableIds.has(row.featureId)
-													? <button type="button" className="tracker-cross-link" onClick={() => onOpenFeature(row.featureId)}>{row.featureTitle}</button>
-													: row.featureTitle}</TableCell>
-												<TableCell><Chip text={row.status} variant={row.status === "Released" ? "greenLight" : row.status === "In Progress" ? "orangeLight" : row.status === "In Review" ? "blurpleLight" : row.status === "Ready For Release" ? "yellowLight" : "grayMedium"} /></TableCell>
-												<TableCell className="implementation-column">
-													<ImplementationLink library={{ pullRequest: row.pullRequestUrl ? { url: row.pullRequestUrl } : null, commitUrl: row.commitUrl }} onError={onLinkError} />
-												</TableCell>
-												<TableCell>
-													<div className="library-action-group">
-														{editable && <>
-															<ActionTooltipButton aria-label={editor ? "Edit unavailable while someone else is editing " + row.featureTitle : "Edit " + row.featureTitle}
-																tooltip={editor ? `${editor.displayName ?? editor.username} is editing this row` : "Edit library status"}
-																variant="primary" size="sm" icon={PencilIcon} disabled={loadingAction !== null || !!editor}
-																loading={!!editor || loadingAction === row.featureId + ":edit"} onClick={() => onAction(row, "edit")} />
-															<ActionTooltipButton aria-label={"View history for " + row.featureTitle} tooltip="View implementation history"
-																variant="secondary" size="sm" icon={ClipboardListIcon} disabled={loadingAction !== null}
-																loading={loadingAction === row.featureId + ":history"} onClick={() => onAction(row, "history")} />
-														</>}
-														<LibraryNotes name={row.featureTitle} loadNote={row.hasNote ? (signal) => loadNote(row, signal) : undefined} />
-														{ownsSelection && (
-															<span className="library-editor-avatar-slot" aria-hidden={editor ? undefined : true}>
-																{editor && <ViewerAvatar viewer={editor} editing className="library-editor-avatar" onError={onLinkError} />}
-															</span>
-														)}
-													</div>
-												</TableCell>
-											</TableRow>
-										);
-									})}
-								</TableBody>
-							</Table>
+							<LibraryListingRows key={library.key} stacked={stacked} rows={filteredRows} renderRow={renderRow} />
 						)}
 					</section>
 				</>
 			)}
 		</section>
+	);
+}
+
+
+type ListingCells = Record<"feature" | "status" | "implementation" | "actions", ReactNode>;
+
+function LibraryListingRows({ stacked, rows, renderRow }: {
+	stacked: boolean;
+	rows: LibraryListing[];
+	renderRow: (row: LibraryListing) => ListingCells;
+}) {
+	if (stacked) {
+		return (
+			<ul className="library-listing-stack" aria-label="Library feature listings">
+				{rows.map((row) => {
+					const { feature, status, implementation, actions } = renderRow(row);
+					return (
+						<li key={row.featureId} className="library-listing-entry">
+							<h3>{feature}</h3>
+							<dl>
+								<div><dt>Status</dt><dd>{status}</dd></div>
+								<div><dt>Implementation</dt><dd>{implementation}</dd></div>
+							</dl>
+							{actions}
+						</li>
+					);
+				})}
+			</ul>
+		);
+	}
+
+	return (
+		<Table aria-label="Library feature listings" stickyHeader containerClassName="library-listing-scroll">
+			<TableHeader>
+				<TableRow>
+					<TableColumn>Feature</TableColumn>
+					<TableColumn>Status</TableColumn>
+					<TableColumn className="implementation-column">Implementation</TableColumn>
+					<TableColumn>Actions</TableColumn>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{rows.map((row) => {
+					const { feature, status, implementation, actions } = renderRow(row);
+					return (
+						<TableRow key={row.featureId}>
+							<TableCell>{feature}</TableCell>
+							<TableCell>{status}</TableCell>
+							<TableCell className="implementation-column">{implementation}</TableCell>
+							<TableCell>{actions}</TableCell>
+						</TableRow>
+					);
+				})}
+			</TableBody>
+		</Table>
 	);
 }
 
