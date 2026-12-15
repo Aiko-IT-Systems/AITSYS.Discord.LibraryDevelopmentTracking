@@ -42,6 +42,35 @@ if (args is ["--activity-access"])
 	Expect(await ActivityAuthService.HasManagedServerMembershipAsync(config, VerifyMembership, default),
 		"staff in the primary managed server get write access");
 	Console.WriteLine("Passed: Activity staff membership uses managed servers and rechecks on each write.");
+
+	var whitelist = new DiscordConfig { EnableWhitelist = true, AllowedUserIds = [100], AllowedGuildIds = [200] };
+	var lookups = 0;
+	var inApplicationTeam = true;
+	Task<bool> CheckApplicationTeam()
+	{
+		lookups++;
+		return Task.FromResult(inApplicationTeam);
+	}
+	var invitedUser = await ActivityAuthService.ReauthorizeAsync(whitelist, 100, [], CheckApplicationTeam);
+	var invitedGuild = await ActivityAuthService.ReauthorizeAsync(whitelist, 101, [200], CheckApplicationTeam);
+	var openAccess = await ActivityAuthService.ReauthorizeAsync(new DiscordConfig { EnableWhitelist = false }, 101, [], CheckApplicationTeam);
+	whitelist.UserAllowlistOnly = true;
+	var onlyUser = await ActivityAuthService.ReauthorizeAsync(whitelist, 100, [], CheckApplicationTeam);
+	var rejectsGuild = await ActivityAuthService.ReauthorizeAsync(whitelist, 101, [200], CheckApplicationTeam);
+	Expect(invitedUser is { IsAuthorized: true, ViaUserAllowlist: true }
+		&& invitedGuild is { IsAuthorized: true, ViaGuildAllowlist: true }
+		&& openAccess is { IsAuthorized: true, ViaWhitelistDisabled: true }
+		&& onlyUser.IsAuthorized && !rejectsGuild.IsAuthorized && lookups is 0,
+		"explicit local authorization decisions never fetch application data");
+	whitelist.UserAllowlistOnly = false;
+	Expect(await ActivityAuthService.ReauthorizeAsync(whitelist, 101, [], CheckApplicationTeam) is { IsAuthorized: true, ViaTeam: true },
+		"app-team access is available when no local grant applies");
+	inApplicationTeam = false;
+	Expect(!(await ActivityAuthService.ReauthorizeAsync(whitelist, 101, [], CheckApplicationTeam)).IsAuthorized && lookups is 2,
+		"team-only access rechecks and does not retain a revoked grant");
+	Console.WriteLine("Passed: Activity skips redundant application lookups without retaining team access.");
+	using var authTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+	await ActivityTokenHttpSmoke.VerifyAsync(authTimeout.Token);
 	return;
 }
 

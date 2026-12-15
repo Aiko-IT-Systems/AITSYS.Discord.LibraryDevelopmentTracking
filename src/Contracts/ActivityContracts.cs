@@ -18,7 +18,7 @@ internal sealed record AuthConfigResponse(
 
 internal sealed record AuthExchangeRequest(string Code, string? InstanceId, string? GuildId, string? ChannelId);
 
-internal sealed record AuthExchangeResponse(SessionResponse Session);
+internal sealed record AuthExchangeResponse(SessionResponse Session, Guid? ExchangeId = null);
 
 internal sealed record AccessTokenResponse(string AccessToken, DateTimeOffset ExpiresAt);
 

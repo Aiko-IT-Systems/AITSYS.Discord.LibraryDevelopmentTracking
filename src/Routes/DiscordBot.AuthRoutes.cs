@@ -80,40 +80,11 @@ public sealed partial class DiscordBot
 				: Results.Json(session.ToResponse());
 		}).AllowAnonymous();
 
-		this.WebApplication.MapPost(ApiV1.Auth + "/token", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions) =>
-		{
-			if (auth.IsLocalDevAllowed(context.Request))
-				return Results.BadRequest(new { message = "Discord access tokens are unavailable in local development mode." });
-
-			var sessionCookie = context.Request.Cookies[ActivityAuthService.SessionCookieName];
-			var session = sessions.GetSession(sessionCookie);
-			if (session is null)
-			{
-				ExpireSessionCookieIfPresent(context, sessionCookie);
-				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
-			}
-
-			var forceRefresh = string.Equals(
-				context.Request.Query["forceRefresh"],
-				bool.TrueString,
-				StringComparison.OrdinalIgnoreCase);
-
-			try
-			{
-				var token = await auth.GetValidAccessTokenAsync(sessions, session, forceRefresh);
-				return Results.Json(new AccessTokenResponse(token.AccessToken, token.ExpiresAt));
-			}
-			catch (Exception ex)
-			{
-				this.WebApplication.Logger.LogWarning(ex, "Failed to obtain Discord access token for activity user {UserId}.", session.UserId);
-				sessions.RemoveSession(session.SessionId);
-				ExpireSessionCookieIfPresent(context, sessionCookie);
-				return Results.Json(new { message = "Discord authentication expired. Please authenticate again." }, statusCode: StatusCodes.Status401Unauthorized);
-			}
-		});
+		MapActivityTokenRoute(this.WebApplication);
 
 		this.WebApplication.MapPost(ApiV1.Auth + "/exchange", async (HttpContext context, AuthExchangeRequest payload, ActivityAuthService auth, ActivitySessionStore sessions) =>
 		{
+			context.Response.Headers.CacheControl = "no-store";
 			if (auth.IsLocalDevAllowed(context.Request))
 				return Results.Json(new AuthExchangeResponse(await BuildLocalDevSessionAsync(auth, context.RequestAborted)));
 
@@ -134,7 +105,7 @@ public sealed partial class DiscordBot
 					ActivityAuthService.SessionCookieName,
 					session.SessionId,
 					CreateSessionCookieOptions(ttl, ShouldPartitionCookies(context.Request)));
-				return Results.Json(new AuthExchangeResponse(sessionResponse));
+				return Results.Json(new AuthExchangeResponse(sessionResponse, session.ExchangeId));
 			}
 			catch (UnauthorizedAccessException ex)
 			{
@@ -151,6 +122,48 @@ public sealed partial class DiscordBot
 				return Results.Json(new { message = "Discord authentication failed." }, statusCode: StatusCodes.Status401Unauthorized);
 			}
 		}).AllowAnonymous();
+	}
+
+	internal static void MapActivityTokenRoute(WebApplication app)
+	{
+		app.MapPost(ApiV1.Auth + "/token", async (HttpContext context, ActivityAuthService auth, ActivitySessionStore sessions) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			if (auth.IsLocalDevAllowed(context.Request))
+				return Results.BadRequest(new { message = "Discord access tokens are unavailable in local development mode." });
+
+			var sessionCookie = context.Request.Cookies[ActivityAuthService.SessionCookieName];
+			var session = sessions.GetSession(sessionCookie);
+			if (session is null)
+			{
+				ExpireSessionCookieIfPresent(context, sessionCookie);
+				return Results.Json(new { message = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+			}
+
+			// Bind the exchange response to the cookie that arrived, not to whichever session a different frame last set.
+			if (context.Request.Headers.TryGetValue("X-Activity-Exchange", out var exchange)
+				&& (!Guid.TryParseExact(exchange.ToString(), "D", out var exchangeId) || exchangeId != session.ExchangeId))
+				return Results.Json(new { message = "The new Activity session cookie did not match. Reopen the Activity and try again." },
+					statusCode: StatusCodes.Status401Unauthorized);
+
+			var forceRefresh = string.Equals(
+				context.Request.Query["forceRefresh"],
+				bool.TrueString,
+				StringComparison.OrdinalIgnoreCase);
+
+			try
+			{
+				var token = await auth.GetValidAccessTokenAsync(sessions, session, forceRefresh);
+				return Results.Json(new AccessTokenResponse(token.AccessToken, token.ExpiresAt));
+			}
+			catch (Exception ex)
+			{
+				app.Logger.LogWarning(ex, "Failed to obtain Discord access token for activity user {UserId}.", session.UserId);
+				sessions.RemoveSession(session.SessionId);
+				ExpireSessionCookieIfPresent(context, sessionCookie);
+				return Results.Json(new { message = "Discord authentication expired. Please authenticate again." }, statusCode: StatusCodes.Status401Unauthorized);
+			}
+		});
 	}
 
 	private void MapActivityLogoutRoute()

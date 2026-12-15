@@ -34,7 +34,8 @@ internal sealed class ActivitySessionStore
 			now,
 			now.Add(ttl),
 			type,
-			libraries);
+			libraries,
+			Guid.NewGuid());
 
 		lock (this._gate)
 		{

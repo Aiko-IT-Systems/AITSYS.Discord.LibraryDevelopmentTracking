@@ -26,7 +26,8 @@ internal sealed record ActivitySession(
 	DateTimeOffset CreatedAt,
 	DateTimeOffset ExpiresAt,
 	string Type,
-	string[]? Libraries = null)
+	string[]? Libraries = null,
+	Guid? ExchangeId = null)
 {
 	public SessionResponse ToResponse(bool localDev = false)
 		=> this.BuildResponse(this.Authorization, this.Type, this.Libraries, localDev);

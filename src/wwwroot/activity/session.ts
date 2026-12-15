@@ -87,6 +87,7 @@ export type SessionResponse = {
 
 type AuthExchangeResponse = {
 	session: SessionResponse;
+	exchangeId?: string | null;
 };
 
 type AccessTokenResponse = {
@@ -241,12 +242,13 @@ async function establishActivitySession(onProgress: AuthProgress) {
 		}
 	}
 
-	await authorizeWithDiscord(config.appId, discordSdk, onProgress);
+	const exchange = await authorizeWithDiscord(config.appId, discordSdk, onProgress);
 	// Never reuse a previous session’s token after exchanging a new code.
 	setCachedAccessToken(null);
 
-	onProgress("Finalizing Discord session.", 82);
-	const session = await getSession();
+	// Older backends need the session probe. Current ones check the exact new
+	// HttpOnly cookie on the token request we already need for SDK auth.
+	const session = exchange.exchangeId ? exchange.session : await getSession();
 	if (!session) {
 		throw new Error(
 			"Discord authentication succeeded, but the session cookie was not established.",
@@ -254,7 +256,7 @@ async function establishActivitySession(onProgress: AuthProgress) {
 	}
 
 	onProgress("Authenticating Discord client.", 90);
-	await authenticateDiscordClient(discordSdk);
+	await authenticateDiscordClient(discordSdk, exchange.exchangeId ?? undefined);
 
 	return { config, session };
 }
@@ -394,9 +396,9 @@ function setCachedAccessToken(
 	};
 }
 
-async function getActivityAccessToken() {
+async function getActivityAccessToken(exchangeId?: string) {
 	if (
-		cachedAccessToken &&
+		!exchangeId && cachedAccessToken &&
 		cachedAccessToken.expiresAtMs > Date.now() + 30_000
 	) {
 		return cachedAccessToken.accessToken;
@@ -411,14 +413,14 @@ async function getActivityAccessToken() {
 
 	const tokenResponse = await fetchJson<AccessTokenResponse>(
 		"/api/v1/activity/auth/token",
-		{ method: "POST" },
+		{ method: "POST", cache: "no-store", headers: exchangeId ? { "X-Activity-Exchange": exchangeId } : undefined },
 	);
 	setCachedAccessToken(tokenResponse.accessToken, tokenResponse.expiresAt);
 	return tokenResponse.accessToken;
 }
 
-async function authenticateDiscordClient(discordSdk: DiscordSDK) {
-	const accessToken = await getActivityAccessToken();
+async function authenticateDiscordClient(discordSdk: DiscordSDK, exchangeId?: string) {
+	const accessToken = await getActivityAccessToken(exchangeId);
 	await discordSdk.commands.authenticate({
 		access_token: accessToken,
 	});
