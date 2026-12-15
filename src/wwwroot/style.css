@@ -4053,6 +4053,10 @@ tr.docs-preview-changed> :first-child {
 	min-inline-size: 0;
 }
 
+.library-listing-card .library-listing-scroll {
+	max-block-size: clamp(12rem, 55dvh, 26rem);
+}
+
 .library-listing-card > .surface-heading > .activity-section-actions {
 	flex: 0 1 32rem;
 }

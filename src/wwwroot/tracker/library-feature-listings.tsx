@@ -150,41 +150,39 @@ export function LibraryFeatureListings({
 						{!library ? <ActivitySectionStatus>{options.length ? "Choose a library to see its feature listings." : "None of your assigned libraries are active."}</ActivitySectionStatus> : filteredRows.length === 0 ? (
 							<ActivitySectionStatus>{!featureRows.length ? "No visible feature listings for this library yet." : query ? "No implementations match these filters." : "No implementations need work."}</ActivitySectionStatus>
 						) : (
-							<div className="table-wrap">
-								<Table aria-label="Library feature listings">
-									<TableHeader>
-										<TableRow>
-											<TableColumn>Feature</TableColumn>
-											<TableColumn>Status</TableColumn>
-											<TableColumn className="implementation-column">Implementation</TableColumn>
-											{showActions && <TableColumn>Actions</TableColumn>}
+							<Table key={library.key} aria-label="Library feature listings" stickyHeader containerClassName="library-listing-scroll">
+								<TableHeader>
+									<TableRow>
+										<TableColumn>Feature</TableColumn>
+										<TableColumn>Status</TableColumn>
+										<TableColumn className="implementation-column">Implementation</TableColumn>
+										{showActions && <TableColumn>Actions</TableColumn>}
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{filteredRows.map((row) => (
+										<TableRow key={row.featureId}>
+											<TableCell>{navigableIds.has(row.featureId)
+												? <button type="button" className="tracker-cross-link" onClick={() => onOpenFeature(row.featureId)}>{row.featureTitle}</button>
+												: row.featureTitle}</TableCell>
+											<TableCell><Chip text={row.status} variant={row.status === "Released" ? "greenLight" : row.status === "In Progress" ? "orangeLight" : row.status === "In Review" ? "blurpleLight" : row.status === "Ready For Release" ? "yellowLight" : "grayMedium"} /></TableCell>
+											<TableCell className="implementation-column">
+												<ImplementationLink library={{ pullRequest: row.pullRequestUrl ? { url: row.pullRequestUrl } : null, commitUrl: row.commitUrl }} onError={onLinkError} />
+											</TableCell>
+											{showActions && <TableCell>{canEdit(row) && (
+												<div className="library-action-group">
+													<ActionTooltipButton aria-label={"Edit " + row.featureTitle} tooltip="Edit library status"
+														variant="primary" size="sm" icon={PencilIcon} disabled={loadingAction !== null}
+														loading={loadingAction === row.featureId + ":edit"} onClick={() => onAction(row, "edit")} />
+													<ActionTooltipButton aria-label={"View history for " + row.featureTitle} tooltip="View implementation history"
+														variant="secondary" size="sm" icon={ClipboardListIcon} disabled={loadingAction !== null}
+														loading={loadingAction === row.featureId + ":history"} onClick={() => onAction(row, "history")} />
+												</div>
+											)}</TableCell>}
 										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{filteredRows.map((row) => (
-											<TableRow key={row.featureId}>
-												<TableCell>{navigableIds.has(row.featureId)
-													? <button type="button" className="tracker-cross-link" onClick={() => onOpenFeature(row.featureId)}>{row.featureTitle}</button>
-													: row.featureTitle}</TableCell>
-												<TableCell><Chip text={row.status} variant={row.status === "Released" ? "greenLight" : row.status === "In Progress" ? "orangeLight" : row.status === "In Review" ? "blurpleLight" : row.status === "Ready For Release" ? "yellowLight" : "grayMedium"} /></TableCell>
-												<TableCell className="implementation-column">
-													<ImplementationLink library={{ pullRequest: row.pullRequestUrl ? { url: row.pullRequestUrl } : null, commitUrl: row.commitUrl }} onError={onLinkError} />
-												</TableCell>
-												{showActions && <TableCell>{canEdit(row) && (
-													<div className="library-action-group">
-														<ActionTooltipButton aria-label={"Edit " + row.featureTitle} tooltip="Edit library status"
-															variant="primary" size="sm" icon={PencilIcon} disabled={loadingAction !== null}
-															loading={loadingAction === row.featureId + ":edit"} onClick={() => onAction(row, "edit")} />
-														<ActionTooltipButton aria-label={"View history for " + row.featureTitle} tooltip="View implementation history"
-															variant="secondary" size="sm" icon={ClipboardListIcon} disabled={loadingAction !== null}
-															loading={loadingAction === row.featureId + ":history"} onClick={() => onAction(row, "history")} />
-													</div>
-												)}</TableCell>}
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
-							</div>
+									))}
+								</TableBody>
+							</Table>
 						)}
 					</section>
 				</>
