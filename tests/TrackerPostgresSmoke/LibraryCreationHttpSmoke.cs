@@ -99,6 +99,10 @@ internal static class LibraryCreationHttpSmoke
 		typeof(DiscordBot).GetMethod("MapTrackerLifecycleRoutes", BindingFlags.Static | BindingFlags.NonPublic)!
 			.Invoke(null, [app]);
 
+		DiscordBot.MapLibraryMetadataRoutes(app, config.DiscordConfig, (context, _, id, _) =>
+			Task.FromResult(context.Items[typeof(ActivitySession)] is ActivitySession { UserId: 123456789012345690 }
+				&& Guid.TryParse(context.Request.Headers["X-Smoke-Assigned-Library"], out var assignedId) && id == assignedId));
+
 		ActivityGuildSettingsRoutes.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
 		ActivityTestBotSelfService.Map(app, discord, config.DiscordConfig, true, AuthorizeFixture<ActivityAuthService>(), AuthorizeReadFixture<ActivityAuthService>());
 		TestingAppChannelRoutes.Map(app, discord, config.DiscordConfig, true);

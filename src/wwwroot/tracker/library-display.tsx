@@ -6,13 +6,12 @@ import {
 	CircleInfoIcon,
 	BasePopover,
 } from "@discord/mana";
-import { isGitHubRepositoryUrl } from "./field-values";
 import { openActivityLink } from "../activity/discord-actions";
 import { useRef, useState } from "react";
 import { ActionTooltipButton } from "../action-tooltip-button";
 
 export function isOwnLibrary(
-	library: Library,
+	library: Pick<Library, "name" | "libraryRoleName">,
 	assignedNames: readonly string[] | undefined,
 ) {
 	const currentName = library.name.toLowerCase();
@@ -23,6 +22,29 @@ export function isOwnLibrary(
 			return match === currentName || match === configuredName;
 		}) === true
 	);
+}
+
+export function useOwnLibrariesFilter(viewerId: string, canFilterOwn: boolean) {
+	const storageKey = `library-tracking:show-only-my-libraries:${viewerId}`;
+	function readPreference() {
+		try {
+			return window.localStorage.getItem(storageKey) === "true";
+		} catch {
+			return false;
+		}
+	}
+	const [preference, setPreference] = useState(() => ({ storageKey, enabled: readPreference() }));
+	const enabled = canFilterOwn && (preference.storageKey === storageKey ? preference.enabled : readPreference());
+
+	return [enabled, (next: boolean) => {
+		if (!canFilterOwn) return;
+		setPreference({ storageKey, enabled: next });
+		try {
+			window.localStorage.setItem(storageKey, String(next));
+		} catch {
+			// The current view still works when browser storage is unavailable.
+		}
+	}] as const;
 }
 
 export const librarySortCollator = new Intl.Collator(undefined, {
@@ -47,7 +69,11 @@ export const librarySortOptions: RadioGroupOption[] = [
 	{ value: "status-descending", name: "Status (Released first)" },
 ];
 
-export function getImplementationLinkUrl(library: Library): string | null {
+type ImplementationReference = Pick<Library, "commitUrl" | "implementationUrl"> & {
+	pullRequest?: Pick<NonNullable<Library["pullRequest"]>, "url"> | null;
+};
+
+export function getImplementationLinkUrl(library: ImplementationReference): string | null {
 	return (
 		library.pullRequest?.url ??
 		library.commitUrl ??
@@ -56,7 +82,7 @@ export function getImplementationLinkUrl(library: Library): string | null {
 	);
 }
 
-export function getImplementationLinkLabel(library: Library): string {
+export function getImplementationLinkLabel(library: ImplementationReference): string {
 	const pullRequestUrl =
 		library.pullRequest?.url ?? library.implementationUrl;
 	if (pullRequestUrl) {
@@ -83,7 +109,7 @@ export function getImplementationLinkLabel(library: Library): string {
 				commitSegmentIndex >= 0
 					? pathSegments[commitSegmentIndex + 1]
 					: null;
-			if (commitSha && /^[a-f\d]{7,40}$/i.test(commitSha)) {
+			if (commitSha && /^[a-f\d]{4,40}$/i.test(commitSha)) {
 				return `${commitSha.slice(0, 7)}`;
 			}
 		} catch {
@@ -94,35 +120,7 @@ export function getImplementationLinkLabel(library: Library): string {
 	return "Open";
 }
 
-export function LibraryLink({ library }: { library: Library }) {
-	const url = library.repositoryUrl;
-	if (!url || !isGitHubRepositoryUrl(url)) {
-		return <Text variant="text-md/normal">{library.name}</Text>;
-	}
-
-	return (
-		<Anchor
-			href={url}
-			aria-label={`Open ${library.name} GitHub repository`}
-			onClick={(event) => {
-				if (
-					event.button !== 0 ||
-					event.metaKey ||
-					event.ctrlKey ||
-					event.shiftKey ||
-					event.altKey
-				)
-					return;
-				event.preventDefault();
-				void openActivityLink(url);
-			}}
-		>
-			{library.name}
-		</Anchor>
-	);
-}
-
-export function ImplementationLink({ library }: { library: Library }) {
+export function ImplementationLink({ library, onError }: { library: ImplementationReference; onError?: (error: unknown) => void }) {
 	const url = getImplementationLinkUrl(library);
 	if (!url) return <>—</>;
 
@@ -141,7 +139,8 @@ export function ImplementationLink({ library }: { library: Library }) {
 				)
 					return;
 				event.preventDefault();
-				void openActivityLink(url);
+				const opening = openActivityLink(url);
+				if (onError) void opening.catch(onError);
 			}}
 		>
 			{label}

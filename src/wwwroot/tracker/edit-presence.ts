@@ -131,17 +131,17 @@ export function useLibraryEditPresence(
 		}
 	}
 
-	async function start(id: string) {
-		const target = featureId;
-		if (!target) return false;
+	async function start(id: string, target = featureId, signal?: AbortSignal, onBusy?: () => void) {
+		if (!target || signal?.aborted) return false;
 		const leaseId = crypto.randomUUID();
 		const result = await claim(id, leaseId, false);
-		if (disposed.current || currentFeature.current !== target) {
+		if (disposed.current || (signal ? signal.aborted : currentFeature.current !== target)) {
 			if (result.state === "acquired") release(id, leaseId);
 			return false;
 		}
 		if (result.state === "busy" && result.editor) {
 			const editor = result.editor;
+			onBusy?.();
 			setSnapshot((previous) => ({
 				featureId: target,
 				editors: {

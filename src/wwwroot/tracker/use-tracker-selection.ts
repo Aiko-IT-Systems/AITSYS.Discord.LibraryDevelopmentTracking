@@ -38,6 +38,7 @@ export function useTrackerSelection({
 	async function fetchFeatureDetails(
 		id: string,
 		refresh = false,
+		signal?: AbortSignal,
 	): Promise<TrackerDetails> {
 		const suffix = refresh ? "?refresh=true" : "";
 		const result = await fetchActivityJson<
@@ -45,7 +46,7 @@ export function useTrackerSelection({
 				documentationUrl?: string | null;
 				updatedAt?: string | null;
 			}
-		>(`/api/v1/activity/trackers/${encodeURIComponent(id)}${suffix}`);
+		>(`/api/v1/activity/trackers/${encodeURIComponent(id)}${suffix}`, { signal });
 		return {
 			...result,
 			lastEditedAt: result.updatedAt ?? null,
@@ -222,5 +223,6 @@ export function useTrackerSelection({
 		refreshing,
 		loadTrackers,
 		selectTracker,
+		fetchFeatureDetails,
 	};
 }

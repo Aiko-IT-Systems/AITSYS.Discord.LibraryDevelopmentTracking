@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
@@ -29,11 +30,11 @@ internal static class TrackerLifecycleHttpSmoke
 			IsPublic = true
 		};
 		var mediaKey = await mediaFixture.CreateFileAsync(token);
-		feature.References.Add(new() { Kind = FeatureReferenceKind.DocumentationPullRequest, Url = "https://github.com/TestOrg/TrackerLib/pull/42" });
+		feature.References.Add(new() { Kind = FeatureReferenceKind.DocumentationPullRequest, Url = "https://github.com/TestOrg/LifecycleFixture/pull/42" });
 		feature.Media.Add(new() { StorageKey = mediaKey, ContentType = "image/png", Description = "Fixture" });
-		var library = new TrackedLibrary { Key = "lifecycle-fixture", Name = "Lifecycle fixture", Language = "C#" };
+		var library = new TrackedLibrary { Key = "lifecycle-fixture", Name = "Lifecycle fixture", Language = "C#", RepositoryUrl = "https://github.com/TestOrg/LifecycleFixture" };
 		var implementation = new FeatureImplementation { Feature = feature, Library = library };
-		implementation.PullRequest = new() { RepositoryOwner = "TestOrg", RepositoryName = "TrackerLib", Number = 42, Url = "https://github.com/TestOrg/TrackerLib/pull/42" };
+		implementation.PullRequest = new() { RepositoryOwner = "TestOrg", RepositoryName = "LifecycleFixture", Number = 42, Url = "https://github.com/TestOrg/LifecycleFixture/pull/42" };
 		implementation.Releases.Add(new() { Version = "1.0" });
 		implementation.StatusEvents.Add(new() { Source = "smoke", NewStatus = ImplementationStatus.NotStarted });
 		implementation.AuditEntries.Add(new() { Source = "smoke", EventType = "created", Summary = "Fixture" });
@@ -44,6 +45,8 @@ internal static class TrackerLifecycleHttpSmoke
 		var delete = $"/api/v1/admin/trackers/{feature.Id:D}";
 		const string list = "/api/v1/activity/trackers";
 
+		await VerifyLibraryListingsAsync(client, db, implementation, token);
+		await VerifyLibraryMetadataAsync(client, db, token);
 		var adminList = await client.GetFromJsonAsync<JsonElement>(list, token);
 		Expect(adminList.EnumerateArray().Any(item => item.GetProperty("id").GetGuid() == importedId
 			&& item.GetProperty("customId").GetString() == $"feature-{importedId:N}" && !item.GetProperty("isActive").GetBoolean()),
@@ -94,6 +97,102 @@ internal static class TrackerLifecycleHttpSmoke
 		using (var response = await client.GetAsync(path, token))
 			Expect(response.StatusCode is HttpStatusCode.NotFound, "deleted details are not served from cache");
 		Console.WriteLine("Passed: restricted disabled details and revision-gated tracker deletion, including associated rows and media.");
+	}
+
+	private static async Task VerifyLibraryListingsAsync(HttpClient client, TrackerDbContext db, FeatureImplementation disabled, CancellationToken token)
+	{
+		const string url = "https://github.com/TestOrg/LifecycleFixture/pull/42";
+		const string commit = "https://github.com/TestOrg/LifecycleFixture/commit/abcdef012345";
+		const string path = "/api/v1/activity/library-feature-listings";
+		var published = new TrackedFeature { Key = "library-listings-public", Title = "Public listing", IsPublic = true };
+		var unpublished = new TrackedFeature { Key = "library-listings-private", Title = "Private listing", IsPublic = false };
+		var archived = new TrackedLibrary { Key = "library-listings-archived", Name = "Archived fixture", Language = "C#", IsActive = false };
+		var empty = new TrackedLibrary { Key = "library-listings-empty", Name = "Active library without visible rows", Language = "C#" };
+		db.Libraries.Add(empty);
+		var open = new FeatureImplementation { Feature = published, Library = disabled.Library, Status = ImplementationStatus.InReview };
+		open.PullRequest = new() { RepositoryOwner = "TestOrg", RepositoryName = "LifecycleFixture", Number = 42, Url = url };
+		var commitOnly = new TrackedFeature { Key = "library-listings-commit", Title = "Commit-only listing", IsPublic = true };
+		db.Implementations.AddRange(open,
+			new FeatureImplementation { Feature = commitOnly, Library = disabled.Library, ReferenceUrl = commit },
+			new FeatureImplementation { Feature = unpublished, Library = disabled.Library },
+			new FeatureImplementation { Feature = published, Library = archived });
+		await db.SaveChangesAsync(token);
+
+		using var adminResponse = await client.GetAsync(path, token);
+		adminResponse.EnsureSuccessStatusCode();
+		var adminListings = await adminResponse.Content.ReadFromJsonAsync<LibraryListingsDto>(token) ?? throw new InvalidOperationException("Missing library listings response.");
+		var adminRows = adminListings.Rows;
+		Expect(adminListings.Libraries.Any(item => item.Key == empty.Key) && adminListings.Libraries.All(item => item.Key != archived.Key)
+			&& adminRows.All(item => item.LibraryKey != empty.Key), "picker uses the active catalog, including libraries without rows");
+		var entry = adminRows.Single(item => item.LibraryId == disabled.Library.Id && item.FeatureId == published.Id);
+		Expect(adminResponse.Headers.CacheControl?.NoStore == true && entry.PullRequestUrl == url && entry.PullRequestNumber == 42 && entry.Status == "In Review"
+			&& entry.LibraryKey == disabled.Library.Key && entry.RepositoryUrl == disabled.Library.RepositoryUrl,
+			"projected listing returns status and PR without shared caching");
+		Expect(adminRows.Any(item => item.FeatureId == unpublished.Id)
+			&& adminRows.All(item => item.FeatureId != disabled.Feature.Id && item.LibraryId != archived.Id),
+			"privileged listing includes unpublished but excludes disabled and archived entries");
+
+		Expect(adminRows.Single(item => item.FeatureId == commitOnly.Id) is { PullRequestUrl: null, CommitUrl: commit }, "commit-only implementations include their reference");
+
+		using var readerResponse = await SendRestrictedAsync(client, HttpMethod.Get, path, token);
+		readerResponse.EnsureSuccessStatusCode();
+		var readerListings = await readerResponse.Content.ReadFromJsonAsync<LibraryListingsDto>(token) ?? throw new InvalidOperationException("Missing library listings response.");
+		var readerRows = readerListings.Rows;
+		Expect(readerListings.Libraries.Any(item => item.Key == empty.Key), "the public picker also uses the active catalog");
+		Expect(readerRows.Any(item => item.FeatureId == published.Id)
+			&& readerRows.All(item => item.FeatureId != unpublished.Id && item.FeatureId != disabled.Feature.Id && item.LibraryId != archived.Id),
+			"restricted listing does not expose unpublished, disabled, or archived entries");
+		db.Features.RemoveRange(published, unpublished, commitOnly);
+		db.Libraries.RemoveRange(archived, empty);
+		await db.SaveChangesAsync(token);
+		Console.WriteLine("Passed: library listings permissions and pull-request projection.");
+	}
+
+	private static async Task VerifyLibraryMetadataAsync(HttpClient client, TrackerDbContext db, CancellationToken token)
+	{
+		var own = new TrackedLibrary { Key = "metadata-own", Name = "Own library fixture", Language = "Rust" };
+		var other = new TrackedLibrary { Key = "metadata-other", Name = "Other library fixture", Language = "C#" };
+		var archived = new TrackedLibrary { Key = "metadata-archived", Name = "Archived metadata fixture", Language = "Java", IsActive = false };
+		db.Libraries.AddRange(own, other, archived);
+		await db.SaveChangesAsync(token);
+
+		async Task<HttpResponseMessage> PutAsync(TrackedLibrary target, Guid assignedId, uint version, string url, bool signedIn = true)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/activity/libraries/{target.Id:D}/metadata")
+			{
+				Content = JsonContent.Create(new { name = "Renamed library fixture", language = "TypeScript", repositoryUrl = url, expectedVersion = version })
+			};
+			if (signedIn)
+				request.Headers.Add("X-Smoke-User", "123456789012345690");
+			request.Headers.Add("X-Smoke-Assigned-Library", assignedId.ToString("D"));
+			return await client.SendAsync(request, token);
+		}
+
+		const string url = "https://github.com/TestOrg/LibraryMetadataFixture";
+		using (var anonymous = await PutAsync(own, own.Id, own.Version, url, false))
+			Expect(anonymous.StatusCode == HttpStatusCode.Forbidden, "metadata rejects unauthenticated writers");
+		using (var forbidden = await PutAsync(other, own.Id, other.Version, url))
+			Expect(forbidden.StatusCode == HttpStatusCode.Forbidden, "metadata rejects a different library");
+		using (var invalid = await PutAsync(own, own.Id, own.Version, "https://example.com/not-github"))
+			Expect(invalid.StatusCode == HttpStatusCode.BadRequest, "metadata validates the GitHub repository");
+		using (var inactive = await PutAsync(archived, archived.Id, archived.Version, url))
+			Expect(inactive.StatusCode == HttpStatusCode.NotFound, "metadata rejects archived libraries");
+		using (var edit = await PutAsync(own, own.Id, own.Version, url))
+		{
+			var updated = await edit.Content.ReadFromJsonAsync<JsonElement>(token);
+			Expect(edit.IsSuccessStatusCode && updated.GetProperty("key").GetString() == own.Key
+				&& updated.GetProperty("name").GetString() == "Renamed library fixture"
+				&& updated.GetProperty("language").GetString() == "TypeScript"
+				&& updated.GetProperty("repositoryUrl").GetString() == url, "assigned library metadata updates while keeping the stable key");
+		}
+		using (var stale = await PutAsync(own, own.Id, own.Version, url))
+			Expect(stale.StatusCode == HttpStatusCode.Conflict, "metadata rejects stale revisions");
+		Expect(await db.Libraries.AsNoTracking().AnyAsync(item => item.Id == other.Id && item.Name == other.Name, token)
+			&& await db.Libraries.AsNoTracking().AnyAsync(item => item.Id == archived.Id && !item.IsActive && item.Name == archived.Name, token),
+			"rejected edits do not change another library or its archived status");
+		db.ChangeTracker.Clear();
+		await db.Libraries.Where(item => item.Id == own.Id || item.Id == other.Id || item.Id == archived.Id).ExecuteDeleteAsync(token);
+		Console.WriteLine("Passed: assigned-library metadata HTTP authorization, validation and revisions.");
 	}
 
 	private static async Task<HttpResponseMessage> SendRestrictedAsync(HttpClient client, HttpMethod method, string path, CancellationToken token)

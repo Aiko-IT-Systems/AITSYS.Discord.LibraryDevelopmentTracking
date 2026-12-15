@@ -5,9 +5,9 @@ import { useState, useRef, useMemo } from "react";
 import {
 	type LibrarySortOption,
 	isOwnLibrary,
+	useOwnLibrariesFilter,
 	librarySortCollator,
 	librarySortOptions,
-	LibraryLink,
 	ImplementationLink,
 	LibraryNotes,
 } from "./library-display";
@@ -38,6 +38,7 @@ type LibrariesTableProps = {
 	tracker: TrackerDetails;
 	canEditLibrary: (library: Library) => boolean;
 	onEditLibrary: (library: Library) => void;
+	onOpenLibrary: (key: string) => void;
 	busyEditors: Record<string, PresenceEditor>;
 	openingLibraryId: string | null;
 	onOpenLibraryAudit: (library: Library) => void;
@@ -50,6 +51,7 @@ export function LibrariesTable({
 	tracker,
 	canEditLibrary,
 	onEditLibrary,
+	onOpenLibrary,
 	busyEditors,
 	openingLibraryId,
 	onOpenLibraryAudit,
@@ -60,30 +62,7 @@ export function LibrariesTable({
 	const [librarySearch, setLibrarySearch] = useState("");
 	const [librarySort, setLibrarySort] =
 		useState<LibrarySortOption>("name-ascending");
-	const ownLibrariesFilterStorageKey = `library-tracking:show-only-my-libraries:${viewerId}`;
-	const [ownLibrariesFilter, setOwnLibrariesFilter] = useState(() => {
-		if (!canFilterOwn) return false;
-		try {
-			return (
-				window.localStorage.getItem(ownLibrariesFilterStorageKey) ===
-				"true"
-			);
-		} catch {
-			return false;
-		}
-	});
-	const updateOwnLibrariesFilter = (enabled: boolean) => {
-		if (!canFilterOwn) return;
-		setOwnLibrariesFilter(enabled);
-		try {
-			window.localStorage.setItem(
-				ownLibrariesFilterStorageKey,
-				String(enabled),
-			);
-		} catch {
-			// Keep the in-memory toggle usable when browser storage is unavailable.
-		}
-	};
+	const [ownLibrariesFilter, updateOwnLibrariesFilter] = useOwnLibrariesFilter(viewerId, canFilterOwn);
 	const [librarySortMenuOpen, setLibrarySortMenuOpen] = useState(false);
 	const librarySortButtonRef = useRef<HTMLButtonElement>(null);
 	const libraryQuery = librarySearch.trim().toLocaleLowerCase();
@@ -249,9 +228,11 @@ export function LibrariesTable({
 													size={20}
 													className="library-language-icon"
 												/>
-												<LibraryLink
-													library={library}
-												/>
+												{library.isLibraryActive !== false && library.libraryKey ? (
+													<button type="button" className="tracker-cross-link" onClick={() => onOpenLibrary(library.libraryKey!)}>
+														{library.name}
+													</button>
+												) : <Text variant="text-md/normal">{library.name}</Text>}
 											</div>
 										</TableCell>
 										<TableCell>

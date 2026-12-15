@@ -45,6 +45,31 @@ if (args is ["--activity-access"])
 	return;
 }
 
+var teamLibrary = Guid.NewGuid();
+var anotherLibrary = Guid.NewGuid();
+var teamMappings = new Dictionary<ulong, string>
+{
+	[1001] = teamLibrary.ToString(),
+	[1002] = "Legacy name",
+	[1003] = "current name",
+	[1004] = anotherLibrary.ToString()
+};
+var boundTeamRoles = new HashSet<string> { "1002" };
+Expect(ActivityLibraryTeamRoutes.MatchLibraryRoles(teamMappings, boundTeamRoles, teamLibrary, "Current name", "1002")
+	.SetEquals([1001UL, 1002UL]), "team mapping accepts explicit and bound legacy roles after rename");
+Expect(ActivityLibraryTeamRoutes.MatchLibraryRoles(teamMappings, boundTeamRoles, anotherLibrary, "Current name", null)
+	.SetEquals([1003UL, 1004UL]), "team mapping only falls back to an unbound legacy name");
+var testTeamRoles = new HashSet<ulong> { 1001 };
+Expect(ActivityLibraryTeamRoutes.IsLibraryDeveloper(false, [1000, 1001], 1000, testTeamRoles)
+	&& !ActivityLibraryTeamRoutes.IsLibraryDeveloper(false, [1000], 1000, testTeamRoles)
+	&& !ActivityLibraryTeamRoutes.IsLibraryDeveloper(false, [1001], 1000, testTeamRoles)
+	&& !ActivityLibraryTeamRoutes.IsLibraryDeveloper(true, [1000, 1001], 1000, testTeamRoles)
+	&& !ActivityLibraryTeamRoutes.IsLibraryDeveloper(false, [1000], 1000, new HashSet<ulong> { 1000 }),
+	"team listing requires a human with both distinct role assignments");
+Console.WriteLine("Passed: library team mappings and role intersection.");
+if (args is ["--library-team"])
+	return;
+
 ShowcaseSmoke.Verify();
 if (args is ["--showcases"])
 	return;

@@ -55,6 +55,7 @@ export type LanguageBreakdown = {
 
 export type Library = {
 	id: string;
+	libraryKey?: string;
 	implementationRevision?: number;
 	isLibraryActive?: boolean;
 	libraryRoleName?: string | null;

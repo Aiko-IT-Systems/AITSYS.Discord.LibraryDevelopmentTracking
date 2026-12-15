@@ -50,6 +50,7 @@ export function TrackerDashboard({
 	libraryEditor,
 	demoEditors,
 	openLibraryAudit,
+	onOpenLibrary,
 	showError,
 	onOpenDocs,
 }: {
@@ -67,6 +68,7 @@ export function TrackerDashboard({
 	libraryEditor: LibraryEditorController;
 	demoEditors: Record<string, PresenceEditor>;
 	openLibraryAudit: (library: Library) => Promise<void>;
+	onOpenLibrary: (key: string) => void;
 	showError: (cause: unknown, title?: string) => void;
 }) {
 	const trackerDisabled = currentTracker?.isActive === false;
@@ -548,6 +550,7 @@ export function TrackerDashboard({
 							<LibrariesTable
 								key={viewer.id}
 								tracker={currentTracker}
+								onOpenLibrary={onOpenLibrary}
 								canEditLibrary={canEditLibrary}
 								onEditLibrary={(library) =>
 									void libraryEditor.openLibraryEditor(

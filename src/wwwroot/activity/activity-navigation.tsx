@@ -54,6 +54,7 @@ function ActivityViewTab({
 
 export function ActivityNavigation({
 	trackerView,
+	librariesView,
 	canViewTracker,
 	adminView,
 	testingView,
@@ -78,6 +79,7 @@ export function ActivityNavigation({
 	onOpenStaffRequests,
 }: {
 	trackerView: boolean;
+	librariesView: boolean;
 	canViewTracker: boolean;
 	adminView: boolean;
 	testingView: boolean;
@@ -120,7 +122,7 @@ export function ActivityNavigation({
 						<TabBar
 							type="top-pill"
 							selectedItem={
-								docsView ? "docs" : trackerView ? "trackers" : null
+								docsView ? "docs" : trackerView ? "trackers" : librariesView ? "libraries" : null
 							}
 							onItemSelect={selectActivityView}
 							aria-label="Activity view"
@@ -132,6 +134,9 @@ export function ActivityNavigation({
 									label="Tracker"
 									icon={ClipboardListIcon}
 								/>
+							)}
+							{canViewTracker && (
+								<ActivityViewTab id="libraries" label="Libraries" icon={BookIcon} />
 							)}
 							{canPreviewDocs && (
 								<ActivityViewTab

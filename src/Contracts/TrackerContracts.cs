@@ -13,6 +13,10 @@ public sealed record FeatureReferenceDto(string Kind, string Url);
 public sealed record FeatureMediaDto(Guid Id, string Description, string ContentType, int SortOrder, string Url, bool IsPublic);
 public sealed record SetFeatureMediaPublicRequest(bool IsPublic);
 public sealed record FeatureMediaFile(string Path, string ContentType);
+public sealed record LibraryListingsDto(IReadOnlyList<LibraryListingOptionDto> Libraries, IReadOnlyList<LibraryFeatureListingDto> Rows);
+public sealed record LibraryListingOptionDto(Guid Id, string Key, string Name, string Language, string? RepositoryUrl, uint Version);
+public sealed record LibraryFeatureListingDto(Guid LibraryId, string LibraryName, string Language, string LibraryKey, string? RepositoryUrl, string? LibraryRoleName, Guid FeatureId, string FeatureTitle, string Status, string? PullRequestUrl, int? PullRequestNumber, string? CommitUrl);
+
 public sealed record LibraryFeatureStatusDto(string FeatureTitle, string Status);
 public sealed record FeatureDetailsDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, string? DocumentationUrl, DateTimeOffset UpdatedAt, string? PublicPageUrl, IReadOnlyList<StatusCountDto> StatusCounts, IReadOnlyList<LanguageCountDto> LanguageBreakdown, IReadOnlyList<ImplementationDto> Libraries, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media, bool IsActive = true);
 public sealed record StatusCountDto(string Name, int Count);

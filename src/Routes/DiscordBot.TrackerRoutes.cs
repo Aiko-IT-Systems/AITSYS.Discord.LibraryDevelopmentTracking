@@ -23,6 +23,8 @@ public sealed partial class DiscordBot
 	private void MapActivityTrackerRoutes(Config config)
 	{
 		MapTrackerLifecycleRoutes(this.WebApplication);
+		MapLibraryMetadataRoutes(this.WebApplication, config.DiscordConfig, CanEditLibraryMetadataAsync);
+		ActivityLibraryTeamRoutes.Map(this.WebApplication, this.DiscordClient, config.DiscordConfig);
 		ActivityEditPresenceRoutes.Map(this.WebApplication, CanViewUnpublishedActivityFeaturesAsync);
 		ActivityDocsRoutes.Map(this.WebApplication, CanReadActivityDocsAsync, CanReadTrackerAdminAsync, CanManageTrackersAsync);
 
@@ -203,6 +205,49 @@ public sealed partial class DiscordBot
 		});
 	}
 
+	private static async Task<bool> CanEditLibraryMetadataAsync(HttpContext context, ActivityAuthService auth, Guid id, CancellationToken token)
+		=> auth.IsLocalDevAllowed(context.Request)
+			|| (context.Items[typeof(ActivitySession)] is ActivitySession session
+				&& await auth.CanEditTrackerLibraryAsync(session, id, token));
+
+	internal static void MapLibraryMetadataRoutes(WebApplication app, DiscordConfig config,
+		Func<HttpContext, ActivityAuthService, Guid, CancellationToken, Task<bool>> authorize)
+	{
+		app.MapPut(ApiV1.Activity + "/libraries/{id:guid}/metadata", async (HttpContext context, ActivityAuthService auth,
+			TrackerService tracker, TrackerDbContext db, Guid id, ActivityLibraryManagement.EditRequest request, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "private, no-store";
+			if (!await authorize(context, auth, id, token))
+				return Results.Json(new { message = "You can only edit a library assigned to you." }, statusCode: StatusCodes.Status403Forbidden);
+
+			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
+			try
+			{
+				if (request.Name?.Any(char.IsControl) == true || request.Language?.Any(char.IsControl) == true)
+					return Results.BadRequest(new { message = "Library name and language must be single-line text." });
+				var roleMapping = await GuildRoleSettings.ReadLibraryRolesAsync(db, config, token);
+				return Results.Json(await ActivityLibraryManagement.EditAsync(tracker, id, request, roleMapping,
+					checked((long)(session?.UserId ?? 0)), session?.Username ?? "Local development", token, requireActive: true));
+			}
+			catch (ArgumentException ex)
+			{
+				return Results.BadRequest(new { message = ex.Message });
+			}
+			catch (KeyNotFoundException ex)
+			{
+				return Results.NotFound(new { message = ex.Message });
+			}
+			catch (DbUpdateConcurrencyException)
+			{
+				return Results.Conflict(new { message = "Library settings changed. Close this dialog and reopen it before editing." });
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Results.Conflict(new { message = ex.Message });
+			}
+		});
+	}
+
 	internal static void MapTrackerLifecycleRoutes(WebApplication app)
 	{
 		app.MapGet(ApiV1.Activity + "/trackers", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
@@ -210,6 +255,12 @@ public sealed partial class DiscordBot
 			context.Response.Headers.CacheControl = "no-store";
 			return Results.Json(await tracker.GetFeaturesAsync(await CanViewUnpublishedActivityFeaturesAsync(context, auth), includeDisabled: await CanViewDisabledTrackersAsync(context, auth),
 				cancellationToken: cancellationToken));
+		});
+
+		app.MapGet(ApiV1.Activity + "/library-feature-listings", async (HttpContext context, ActivityAuthService auth, TrackerService tracker, CancellationToken cancellationToken) =>
+		{
+			context.Response.Headers.CacheControl = "no-store";
+			return Results.Json(await tracker.GetLibraryFeatureListingsAsync(await CanViewUnpublishedActivityFeaturesAsync(context, auth), cancellationToken));
 		});
 
 		app.MapGet(ApiV1.Activity + "/trackers/{featureKey}", async (HttpContext context, ActivityAuthService auth, string featureKey, TrackerService tracker, CancellationToken cancellationToken) =>

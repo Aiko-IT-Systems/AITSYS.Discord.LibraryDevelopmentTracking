@@ -3,15 +3,16 @@ import { useState, useRef, type SubmitEvent } from "react";
 import type { Library, LibraryEditField } from "./model";
 
 type LibraryEditorOptions = {
-	hasTracker: boolean;
-	editPresence: { start: (id: string) => Promise<boolean>; stop: () => void };
+	editPresence: {
+		start: (id: string, featureId?: string, signal?: AbortSignal, onBusy?: () => void) => Promise<boolean>;
+		stop: () => void;
+	};
 	clearError: () => void;
 	fetchActivityJson: ActivityJsonFetcher;
 	reloadTrackers: () => Promise<unknown>;
 };
 
 export function useLibraryEditor({
-	hasTracker,
 	editPresence,
 	clearError,
 	fetchActivityJson,
@@ -39,12 +40,12 @@ export function useLibraryEditor({
 	const [editNotes, setEditNotes] = useState("");
 	const [editReleaseUrl, setEditReleaseUrl] = useState("");
 
-	async function openLibraryEditor(library: Library) {
+	async function openLibraryEditor(library: Library, featureId?: string, signal?: AbortSignal, onBusy?: () => void) {
 		if (editLibrary || openingLibrary.current) return;
 		openingLibrary.current = true;
 		setOpeningLibraryId(library.id);
 		try {
-			if (!(await editPresence.start(library.id))) return;
+			if (!(await editPresence.start(library.id, featureId, signal, onBusy))) return;
 		} finally {
 			openingLibrary.current = false;
 			setOpeningLibraryId(null);
@@ -82,7 +83,7 @@ export function useLibraryEditor({
 
 	async function submitLibraryEdit(event: SubmitEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!editLibrary || !hasTracker) return;
+		if (!editLibrary) return;
 		setEditLibraryError(null);
 		setEditLibraryFieldErrors({});
 		setEditLibraryBusy(true);

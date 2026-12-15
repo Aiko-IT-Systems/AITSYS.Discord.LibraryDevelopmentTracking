@@ -185,7 +185,7 @@ public sealed partial class TrackerService
 
 	internal async Task<ActivityLibraryManagement.Library> EditLibraryAsync(Guid libraryId, string name, string language,
 		string? repositoryUrl, uint expectedVersion, IReadOnlyDictionary<ulong, string> roleMapping, long actorId, string actorName,
-		CancellationToken cancellationToken)
+		CancellationToken cancellationToken, bool requireActive = false)
 	{
 		var cleanName = name.Trim();
 		if (cleanName.Length is 0 or > 160)
@@ -197,6 +197,8 @@ public sealed partial class TrackerService
 		await using var transaction = await this._db.BeginCatalogWriteAsync(cancellationToken);
 		var library = await this._db.Libraries.FirstOrDefaultAsync(item => item.Id == libraryId, cancellationToken)
 			?? throw new KeyNotFoundException("The library was not found.");
+		if (requireActive && !library.IsActive)
+			throw new KeyNotFoundException("The active library was not found.");
 		if (library.Version != expectedVersion)
 			throw new DbUpdateConcurrencyException("The library preview is stale.");
 

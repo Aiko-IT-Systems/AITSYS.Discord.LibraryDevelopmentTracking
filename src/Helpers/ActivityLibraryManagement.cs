@@ -87,7 +87,7 @@ internal static class ActivityLibraryManagement
 	}
 
 	internal static Task<Library> EditAsync(TrackerService tracker, Guid id, EditRequest request, IReadOnlyDictionary<ulong, string> roleMapping,
-		long actorId, string actorName, CancellationToken cancellationToken)
+		long actorId, string actorName, CancellationToken cancellationToken, bool requireActive = false)
 	{
 		if (request.ExpectedVersion is not uint version || version is 0)
 			throw new ArgumentException("Reload the library before editing it.");
@@ -95,7 +95,7 @@ internal static class ActivityLibraryManagement
 		var repositoryUrl = string.IsNullOrWhiteSpace(request.RepositoryUrl) ? null : SafeRepositoryUrl(request.RepositoryUrl.Trim())
 			?? throw new ArgumentException("Enter a valid https://github.com/{owner}/{repository} URL.");
 		return tracker.EditLibraryAsync(id, request.Name ?? string.Empty, request.Language ?? string.Empty, repositoryUrl, version,
-			roleMapping, actorId, actorName, cancellationToken);
+			roleMapping, actorId, actorName, cancellationToken, requireActive);
 	}
 
 	private static string? SafeRepositoryUrl(string? value)

@@ -88,6 +88,30 @@ public sealed partial class TrackerService
 		return [.. rows.Select(row => new LibraryFeatureStatusDto(row.Title, GetStatusLabel(row.Status)))];
 	}
 
+	internal async Task<LibraryListingsDto> GetLibraryFeatureListingsAsync(bool includeUnpublished, CancellationToken cancellationToken)
+	{
+		var libraries = await this._db.Libraries.AsNoTracking()
+			.Where(library => library.IsActive)
+			.OrderBy(library => library.Name)
+			.ThenBy(library => library.Key)
+			.Select(library => new LibraryListingOptionDto(library.Id, library.Key, library.Name, library.Language, library.RepositoryUrl, library.Version))
+			.ToListAsync(cancellationToken);
+		var rows = await this._db.Implementations.AsNoTracking()
+			.Where(item => item.Library.IsActive && item.Feature.IsActive && (includeUnpublished || item.Feature.IsPublic))
+			.OrderBy(item => item.Library.Name)
+			.ThenByDescending(item => item.Feature.DiscordReleaseDate ?? DateOnly.FromDateTime(item.Feature.CreatedAt.UtcDateTime))
+			.ThenByDescending(item => item.Feature.SortOrder)
+			.ThenBy(item => item.Feature.Title)
+			.Select(item => new { item.LibraryId, item.Library.Name, item.Library.Language, item.Library.Key, item.Library.RepositoryUrl, item.Library.DiscordRoleId, item.FeatureId, item.Feature.Title, item.Status,
+				Url = item.PullRequest == null ? null : item.PullRequest.Url, Number = item.PullRequest == null ? (int?)null : item.PullRequest.Number, item.ReferenceUrl })
+			.ToListAsync(cancellationToken);
+		var roleMappings = await GuildRoleSettings.ReadLibraryRolesAsync(this._db, this._config.DiscordConfig, cancellationToken);
+		return new LibraryListingsDto(libraries, [.. rows.Select(row => new LibraryFeatureListingDto(row.LibraryId, row.Name, row.Language, row.Key, row.RepositoryUrl,
+			GetLibraryRoleName(row.DiscordRoleId, roleMappings), row.FeatureId, row.Title,
+			GetStatusLabel(row.Status), GitHubPullRequestClient.TryParsePullRequestUrl(row.Url, out _) ? row.Url : null, row.Number,
+			TryParseGitHubCommitUrl(row.ReferenceUrl, out var commitUrl) ? commitUrl : null))]);
+	}
+
 	public async Task<FeatureDetailsDto?> GetFeatureAsync(string key, bool includeUnpublished = true, CancellationToken cancellationToken = default)
 	{
 		var cacheKey = GetFeatureDetailsCacheKey(key, includeUnpublished);
@@ -197,9 +221,11 @@ public sealed partial class TrackerService
 			implementation.Version,
 			implementation.Library.Version,
 			implementation.Library.IsActive,
-			ulong.TryParse(implementation.Library.DiscordRoleId, out var roleId)
-				? (roleMappings.TryGetValue(roleId, out var target) && !Guid.TryParse(target, out _) ? target : null) : null);
+			GetLibraryRoleName(implementation.Library.DiscordRoleId, roleMappings));
 	}
+
+	private static string? GetLibraryRoleName(string? roleId, IReadOnlyDictionary<ulong, string> roleMappings)
+		=> ulong.TryParse(roleId, out var id) && roleMappings.TryGetValue(id, out var target) && !Guid.TryParse(target, out _) ? target : null;
 
 	private static string GetStatusLabel(ImplementationStatus status)
 		=> status switch

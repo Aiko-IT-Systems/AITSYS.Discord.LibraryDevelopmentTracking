@@ -19,6 +19,7 @@ import {
 } from "./activity/session-feedback";
 import { AdminWorkspace } from "./admin/admin-workspace";
 import { ShareChartModal } from "./tracker/share-chart-modal";
+import { LibraryFeatureListings, type LibraryListing } from "./tracker/library-feature-listings";
 import { TrackerDashboard } from "./tracker/tracker-dashboard";
 import {
 	Chart,
@@ -37,6 +38,7 @@ import {
 	ActivityReloadRequiredError,
 	ensureActivitySession,
 	getIncomingCustomId,
+	getSession,
 } from "./activity/session";
 import type { Library } from "./tracker/model";
 import { describeActivityError, fetchJson } from "./activity/http";
@@ -100,7 +102,7 @@ export function App() {
 		message: string;
 	} | null>(null);
 	const [view, setView] = useState<
-		"trackers" | "test-bots" | "admin" | "docs" | "docs-changes"
+		"trackers" | "libraries" | "test-bots" | "admin" | "docs" | "docs-changes"
 	>("trackers");
 	const mainContentRef = useRef<HTMLElement>(null);
 	const activityShellRef = useRef<HTMLDivElement>(null);
@@ -192,7 +194,7 @@ export function App() {
 					? "admin"
 					: null;
 	const activeView =
-		(view === "trackers" && !canViewTracker) ||
+		((view === "trackers" || view === "libraries") && !canViewTracker) ||
 		(view === "test-bots" && !canUseTesting) ||
 		(view === "admin" && !canViewAdmin) ||
 		((view === "docs" || view === "docs-changes") && !canPreviewDocs)
@@ -201,6 +203,16 @@ export function App() {
 	const adminView = activeView === "admin";
 	const testingView = activeView === "test-bots";
 	const trackerView = activeView === "trackers";
+	const librariesView = activeView === "libraries";
+	const libraryScope = (sessionUserId ?? "") + ":" + (session?.activeGuildId ?? "");
+	const [librarySelection, setLibrarySelection] = useState<{ scope: string; key: string } | null>(null);
+	const selectedLibraryKey = librarySelection?.scope === libraryScope ? librarySelection.key : "";
+	const libraryRequest = useRef<AbortController | null>(null);
+	const [loadingLibraryAction, setLoadingLibraryAction] = useState<string | null>(null);
+	useEffect(() => {
+		return () => libraryRequest.current?.abort();
+	}, [librariesView, libraryScope, selectedLibraryKey]);
+	const [libraryListingsRevision, setLibraryListingsRevision] = useState(0);
 	const docsView =
 		activeView === "docs" || activeView === "docs-changes" ? activeView : null;
 	useVisibleRefresh(
@@ -257,6 +269,7 @@ export function App() {
 		loadingDetails,
 		loadTrackers,
 		selectTracker,
+		fetchFeatureDetails,
 	} = useTrackerSelection({
 		fetchActivityJson,
 		localPendingPreviewRef,
@@ -304,6 +317,7 @@ export function App() {
 	function selectActivityView(nextView: string | number) {
 		if (
 			nextView !== "trackers" &&
+			nextView !== "libraries" &&
 			nextView !== "admin" &&
 			nextView !== "test-bots" &&
 			nextView !== "docs" &&
@@ -315,7 +329,7 @@ export function App() {
 			!canPreviewDocs
 		)
 			return;
-		if (nextView === "trackers" && !canViewTracker) return;
+		if ((nextView === "trackers" || nextView === "libraries") && !canViewTracker) return;
 		if (nextView === "test-bots" && !canUseTesting) return;
 		if (nextView === "admin" && !canViewAdmin) return;
 		if (nextView === view) return;
@@ -423,6 +437,7 @@ export function App() {
 	}, [authAttempt]);
 
 	const refreshFromTrackerUpdate = useEffectEvent(async () => {
+		if (librariesView) setLibraryListingsRevision((value) => value + 1);
 		const [refreshed] = await Promise.all([
 			loadTrackers(true),
 			adminView ? featureAdmin.loadFeatureVisibility(true) : null,
@@ -462,10 +477,12 @@ export function App() {
 	);
 	const libraryEditor = useLibraryEditor({
 		editPresence,
-		hasTracker: !!currentTracker,
 		clearError,
 		fetchActivityJson,
-		reloadTrackers: () => loadTrackers(true),
+		reloadTrackers: () => {
+			if (librariesView) setLibraryListingsRevision((value) => value + 1);
+			return loadTrackers(true);
+		},
 	});
 	const demoEditors = useEditPresenceDemo(
 		designPresencePreview && observesLibraryPresence,
@@ -481,11 +498,41 @@ export function App() {
 		libraryEditor.editLibrary?.id ?? libraryEditor.openingLibraryId,
 		editPresence.busyEditors,
 	);
-	const canEditLibrary = (library: Library) =>
+	const canEditLibrary = (library: Pick<Library, "name" | "libraryRoleName" | "isLibraryActive">) =>
 		library.isLibraryActive !== false &&
 		!!viewer &&
 		(canManageTrackers ||
-			(viewer.type === "Library Developer" && seesOwnLibrary(library)));
+			(viewer.type === "Library Developer" && isOwnLibrary(library, viewer.libraries)));
+
+	function selectLibrary(key: string) {
+		setLibrarySelection({ scope: libraryScope, key });
+	}
+
+	async function openLibraryListingAction(row: LibraryListing, action: "edit" | "history") {
+		if (!librariesView || libraryEditor.editLibrary || (libraryRequest.current && !libraryRequest.current.signal.aborted)) return;
+		const request = new AbortController();
+		libraryRequest.current = request;
+		setLoadingLibraryAction(row.featureId + ":" + action);
+		try {
+			const tracker = await fetchFeatureDetails(row.featureId, true, request.signal);
+			if (request.signal.aborted) return;
+			const library = tracker.libraries.find((item) => item.libraryKey === row.libraryKey);
+			if (tracker.isActive === false || !library || !canEditLibrary(library)) {
+				showError(new Error("This listing is no longer available to edit."));
+				return;
+			}
+			if (action === "history") await openLibraryAudit(library);
+			else await libraryEditor.openLibraryEditor(library, tracker.id, request.signal, () =>
+				showError(new Error("Someone else is editing this listing."), "Listing is busy"));
+		} catch (cause) {
+			if (!request.signal.aborted) showError(cause, "Could not open this listing");
+		} finally {
+			if (libraryRequest.current === request) {
+				libraryRequest.current = null;
+				setLoadingLibraryAction(null);
+			}
+		}
+	}
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
 			{!session ? (
@@ -503,6 +550,7 @@ export function App() {
 				<>
 					<ActivityNavigation
 						trackerView={trackerView}
+						librariesView={librariesView}
 						canViewTracker={canViewTracker}
 						adminView={adminView}
 						testingView={testingView}
@@ -592,6 +640,35 @@ export function App() {
 								}}
 								refresh={refreshTesting}
 							/>
+						) : librariesView ? (
+							<LibraryFeatureListings
+								key={libraryScope}
+								selected={selectedLibraryKey}
+								viewerId={session.user.id}
+								ownLibraryNames={session.user.libraries ?? []}
+								onSelect={selectLibrary}
+								canEditMetadata={canEditLibrary}
+								onMetadataSaved={() => {
+									setLibraryListingsRevision((value) => value + 1);
+									void loadTrackers(true).catch((cause) => showError(cause, "Saved, but the Tracker list couldn’t refresh."));
+									void getSession().then((next) => {
+										if (next) setSession((current) =>
+											current?.user.id === next.user.id && current.activeGuildId === next.activeGuildId ? next : current,
+										);
+									}).catch(() => {});
+								}}
+								canEdit={(row) => canEditLibrary({ name: row.libraryName, libraryRoleName: row.libraryRoleName })}
+								loadingAction={loadingLibraryAction}
+								onAction={(row, action) => void openLibraryListingAction(row, action)}
+								revision={libraryListingsRevision}
+								onLinkError={(cause) => showError(cause, "Could not open implementation link.")}
+								fetchActivityJson={fetchActivityJson}
+								navigableIds={new Set(trackers.map((tracker) => tracker.id))}
+								onOpenFeature={(id) => {
+									selectActivityView("trackers");
+									void selectTracker(id);
+								}}
+							/>
 						) : trackerView ? (
 							<TrackerDashboard
 								loadingDetails={loadingDetails}
@@ -610,6 +687,10 @@ export function App() {
 								languageChart={languageChart}
 								canEditLibrary={canEditLibrary}
 								libraryEditor={libraryEditor}
+								onOpenLibrary={(key) => {
+									selectLibrary(key);
+									selectActivityView("libraries");
+								}}
 								demoEditors={demoEditors}
 								openLibraryAudit={openLibraryAudit}
 								showError={showError}
@@ -624,7 +705,7 @@ export function App() {
 							</ActivitySectionStatus>
 						)}
 					</main>
-					{(trackerView || docsView || adminView) && trackerUpdateStatus.issue && (
+					{(trackerView || librariesView || docsView || adminView) && trackerUpdateStatus.issue && (
 						<div className="tracker-update-notice">
 							<span role="status">
 								{trackerUpdateStatus.issue === "disconnected"
