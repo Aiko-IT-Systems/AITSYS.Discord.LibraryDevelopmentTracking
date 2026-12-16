@@ -18,6 +18,19 @@ using Npgsql;
 
 using StackExchange.Redis;
 
+if (args is ["--app-channel-diagnostics"])
+{
+	const string sample = """{"permission_overwrites":{"2":{"id":{"_errors":[{"code":"NUMBER_TYPE_COERCE","message":"private-value"}]}}},"private-key":{"_errors":[{"code":"private-code","message":"secret"}]}}""";
+	Expect(TestingAppChannelRoutes.DescribeCreateValidation(sample) == "body.other, body.permission_overwrites.2.id:NUMBER_TYPE_COERCE",
+		"diagnostics report validation fields and codes without raw response data");
+	Expect(TestingAppChannelRoutes.DescribeCreateValidation("not JSON") == "unavailable"
+		&& TestingAppChannelRoutes.DescribeCreateValidation(null) == "unavailable"
+		&& TestingAppChannelRoutes.DescribeCreateValidation("{}") == "none",
+		"missing and malformed Discord diagnostics are safe");
+	Console.WriteLine("Passed: App Channel rejection diagnostics.");
+	return;
+}
+
 if (args is ["--activity-access"])
 {
 	ActivityProxyLaunchSmoke.Verify();

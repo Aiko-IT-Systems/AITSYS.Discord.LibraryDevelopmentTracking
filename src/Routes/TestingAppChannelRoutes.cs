@@ -3,6 +3,7 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
@@ -155,6 +156,8 @@ internal static partial class TestingAppChannelRoutes
 				return Error(409, "Another channel change is in progress. Try again in a moment.");
 			var created = new List<string>();
 			var updated = 0;
+			var creatingAppChannel = false;
+			var overwriteCount = 0;
 			try
 			{
 				var access = await AuthorizeAsync(context, db, discord, configured, guildId, token);
@@ -302,10 +305,13 @@ internal static partial class TestingAppChannelRoutes
 				foreach (var appId in apps)
 				{
 					var childName = input.Category ? BotChannelName(access.Apps[appId].Name, appId) : name;
+					var overwrites = existingCategory is null ? BuildOverwrites(id, input.Private, people, [])
+						: existingCategory.PermissionOverwrites.Select(overwrite => new DiscordOverwriteBuilder(overwrite)).ToArray();
+					overwriteCount = overwrites.Length;
+					creatingAppChannel = true;
 					var channel = await access.Guild.CreateApplicationChannelAsync(childName, appId, parent,
-						overwrites: existingCategory is null ? BuildOverwrites(id, input.Private, people, [])
-							: existingCategory.PermissionOverwrites.Select(overwrite => new DiscordOverwriteBuilder(overwrite)),
-						reason: reason, cancellationToken: token);
+						overwrites: overwrites, reason: reason, cancellationToken: token);
+					creatingAppChannel = false;
 					created.Add(DiscordSnowflake.Format(channel.Id));
 					var read = await discord.GetChannelAsync(channel.Id, fetch: true, cancellationToken: token);
 					var expectedPrivate = existingCategory is null ? input.Private : IsPrivate(existingCategory, id);
@@ -332,7 +338,11 @@ internal static partial class TestingAppChannelRoutes
 			}
 			catch (Exception ex) when (IsDiscordError(ex) || ex is DbUpdateException)
 			{
-				logger.LogWarning(ex, "A Testing channel operation did not finish in guild {GuildId}.", id);
+				if (creatingAppChannel && ex is BadRequestException rejected)
+					logger.LogWarning("Discord rejected App Channel creation in guild {GuildId}. HTTP 400, Discord code {DiscordCode}, validation {Validation}, requested private {RequestedPrivate}, overwrite count {OverwriteCount}, trace {TraceId}.",
+						id, rejected.Code, DescribeCreateValidation(rejected.Errors), input.Private, overwriteCount, context.TraceIdentifier);
+				else
+					logger.LogWarning(ex, "A Testing channel operation did not finish in guild {GuildId}.", id);
 				return Partial(created, updated, "Discord could not finish the channel change. Refresh before retrying.");
 			}
 			finally
@@ -340,6 +350,55 @@ internal static partial class TestingAppChannelRoutes
 				gate.Release();
 			}
 		});
+	}
+
+	internal static string DescribeCreateValidation(string? errors)
+	{
+		if (errors is null || errors.Length > 16_384)
+			return "unavailable";
+		try
+		{
+			using var document = JsonDocument.Parse(errors, new JsonDocumentOptions { MaxDepth = 12 });
+			var fields = new HashSet<string>(StringComparer.Ordinal);
+			Visit(document.RootElement, "body");
+			return fields.Count is 0 ? "none" : string.Join(", ", fields.Order(StringComparer.Ordinal));
+
+			void Visit(JsonElement element, string path)
+			{
+				if (fields.Count >= 12 || element.ValueKind != JsonValueKind.Object)
+					return;
+				foreach (var property in element.EnumerateObject())
+				{
+					if (fields.Count >= 12)
+						break;
+					if (property.NameEquals("_errors") && property.Value.ValueKind == JsonValueKind.Array)
+					{
+						foreach (var error in property.Value.EnumerateArray())
+						{
+							var code = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var value)
+								&& value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+							fields.Add(code is { Length: > 0 and <= 64 } && code.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_')
+								? $"{path}:{code}" : path);
+							if (fields.Count >= 12)
+								break;
+						}
+						continue;
+					}
+					// Only schema names and small array indices. Never log Discord's free-form messages or submitted values.
+					var key = property.Name switch
+					{
+						"name" or "type" or "parent_id" or "application_id" or "permission_overwrites" or "allow" or "deny" or "id" or "flags" => property.Name,
+						var index when index.Length is > 0 and <= 2 && index.All(char.IsAsciiDigit) => index,
+						_ => "other"
+					};
+					Visit(property.Value, $"{path}.{key}");
+				}
+			}
+		}
+		catch (JsonException)
+		{
+			return "unavailable";
+		}
 	}
 
 	private static async Task<bool> RollBackCategoryAsync(DiscordClient discord, Access access, DiscordChannel created, string reason, ILogger logger)
