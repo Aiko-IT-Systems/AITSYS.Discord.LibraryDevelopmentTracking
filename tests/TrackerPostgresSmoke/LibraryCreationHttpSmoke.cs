@@ -567,12 +567,43 @@ internal static class LibraryCreationHttpSmoke
 		if (staleAdd.StatusCode != HttpStatusCode.Conflict)
 			throw new InvalidOperationException("A stale category add must be rejected.");
 		using var withExtra = await SendAsync(HttpMethod.Get);
-		var expanded = (await withExtra.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		var snapshotAfterAdd = await withExtra.Content.ReadFromJsonAsync<JsonElement>(token);
+		var expanded = snapshotAfterAdd.GetProperty("channels").EnumerateArray().ToArray();
 		var extra = expanded.Single(channel => channel.GetProperty("name").GetString() == "more-testing");
 		if (extra.GetProperty("parentId").GetString() != categoryId || !extra.GetProperty("isPrivate").GetBoolean()
 			|| extra.GetProperty("guestIds").EnumerateArray().Single().GetString() != "987654321098765401")
 			throw new InvalidOperationException("A new channel must inherit the category's privacy and allowlist.");
-		category = expanded.Single(channel => channel.GetProperty("isCategory").GetBoolean());
+		var moveSnapshot = snapshotAfterAdd;
+		var defaultId = moveSnapshot.GetProperty("defaultCategoryId").GetString();
+		var move = new { moveOnly = true, channelId = extra.GetProperty("id").GetString(),
+			revision = extra.GetProperty("revision").GetString(), targetCategoryId = defaultId,
+			categoryRevision = moveSnapshot.GetProperty("defaultCategoryRevision").GetString() };
+		using var rejectedMove = await SendAsync(HttpMethod.Post, move, "987654321098765402");
+		if (rejectedMove.StatusCode != HttpStatusCode.NotFound)
+			throw new InvalidOperationException("Another preview user cannot move the app channel.");
+		using var noDestination = await SendAsync(HttpMethod.Post, move with { targetCategoryId = (string?)null });
+		if (noDestination.StatusCode != HttpStatusCode.BadRequest)
+			throw new InvalidOperationException("Moving cannot clear the category.");
+		using var staleDestination = await SendAsync(HttpMethod.Post, move with { categoryRevision = "old" });
+		if (staleDestination.StatusCode != HttpStatusCode.Conflict)
+			throw new InvalidOperationException("Moving requires a fresh destination revision.");
+		using var moved = await SendAsync(HttpMethod.Post, move);
+		moved.EnsureSuccessStatusCode();
+		using var movedSnapshot = await SendAsync(HttpMethod.Get);
+		var movedItems = (await movedSnapshot.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		var movedRow = movedItems.Single(channel => channel.GetProperty("name").GetString() == "more-testing");
+		var custom = movedItems.Single(channel => channel.GetProperty("id").GetString() == categoryId);
+		if (movedRow.GetProperty("parentId").GetString() != defaultId || !movedRow.GetProperty("isPrivate").GetBoolean()
+			|| movedRow.GetProperty("guestIds").EnumerateArray().Single().GetString() != "987654321098765401")
+			throw new InvalidOperationException("Moving to the default category must preserve private access.");
+		using var movedBack = await SendAsync(HttpMethod.Post, move with { revision = movedRow.GetProperty("revision").GetString(),
+			targetCategoryId = categoryId, categoryRevision = custom.GetProperty("revision").GetString() });
+		movedBack.EnsureSuccessStatusCode();
+		using var afterMove = await SendAsync(HttpMethod.Get);
+		var restored = (await afterMove.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		if (restored.Single(channel => channel.GetProperty("name").GetString() == "more-testing").GetProperty("parentId").GetString() != categoryId)
+			throw new InvalidOperationException("Moving to the custom category must preserve the channel ID and restore its parent.");
+		category = restored.Single(channel => channel.GetProperty("isCategory").GetBoolean());
 		var edit = new { channelId = categoryId, revision = category.GetProperty("revision").GetString(), @private = false };
 		using var updated = await SendAsync(HttpMethod.Post, edit);
 		updated.EnsureSuccessStatusCode();

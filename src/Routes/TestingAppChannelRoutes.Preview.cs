@@ -44,6 +44,8 @@ internal static partial class TestingAppChannelRoutes
 				DiscordSnowflake.TryParseCanonical(row.AppId, out var app) ? app : null, TrackerAppChannelProtection.PreviewTrackerId);
 			bool ProtectedTarget(ChannelRow row)
 				=> ProtectedChannel(row) || (row.IsCategory && rows.Any(child => child.ParentId == row.Id && ProtectedChannel(child)));
+			string DefaultRevision() => $"{settings.AppChannelCategoryId}:" + string.Join(",", rows.Where(row => row.ParentId == settings.AppChannelCategoryId)
+				.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => $"{row.Id}:{row.Revision}"));
 			var capacity = MeasureCapacity(rows.Select(row => (row.IsCategory ? ChannelType.Category : ChannelType.Application,
 				DiscordSnowflake.TryParseCanonical(row.ParentId, out var parentId) ? (ulong?)parentId : null)));
 			if (input is null)
@@ -55,6 +57,11 @@ internal static partial class TestingAppChannelRoutes
 						Protected = protectedTarget,
 						Editable = settings.AllowAppChannelCreation && row.Editable && !protectedTarget,
 						Deletable = settings.AllowAppChannelCreation && row.Deletable && !protectedTarget,
+						CanMove = settings.AllowAppChannelCreation && !row.IsCategory && !protectedTarget,
+						MoveCategoryIds = !row.IsCategory && settings.AllowAppChannelCategories && !protectedTarget
+							? [.. rows.Where(category => category.IsCategory && category.CanAddChannel && !ProtectedTarget(category)
+								&& category.IsPrivate == row.IsPrivate && row.GuestIds.ToHashSet(StringComparer.Ordinal).SetEquals(category.GuestIds))
+								.Select(category => category.Id)] : [],
 						CanAddChannel = settings.AllowAppChannelCreation && row.IsCategory && settings.AllowAppChannelCategories && !protectedTarget,
 						ChildSlots = settings.AllowAppChannelCreation && row.IsCategory && row.CanAddChannel && !protectedTarget && DiscordSnowflake.TryParseCanonical(row.Id, out var categoryId)
 							? capacity.ChildSlots(categoryId, selfService: true) : null,
@@ -64,9 +71,12 @@ internal static partial class TestingAppChannelRoutes
 				})], settings.AllowAppChannelCreation && settings.AllowAppChannelCategories, canCreate, settings.AllowAppChannelCreation,
 					settings.AllowAppChannelCreation ? capacity.ServerChannels : null,
 					settings.AllowAppChannelCreation && settings.AllowAppChannelCategories ? capacity.ServerCategories : null,
-					canCreate && DiscordSnowflake.TryParseCanonical(settings.AppChannelCategoryId, out var defaultId) ? capacity.ChildSlots(defaultId) : null));
+					canCreate && DiscordSnowflake.TryParseCanonical(settings.AppChannelCategoryId, out var defaultId) ? capacity.ChildSlots(defaultId) : null,
+					canCreate ? settings.AppChannelCategoryId : null, canCreate ? DefaultRevision() : null));
 			if (!settings.AllowAppChannelCreation)
 				return Error(403, "App channel management is turned off in this server.");
+			if (input.MoveOnly && !IsMoveRequest(input))
+				return Error(400, "Choose an app channel and a destination category without changing its name or access.");
 			if (input.RenameOnly && (input.ChannelId is null || input.Delete || input.Name is null))
 				return Error(400, "Choose an app channel and a new name.");
 			if (!TryIds(input.RenameOnly ? [] : input.GuestIds ?? [], MaxGuests, out var guests))
@@ -82,6 +92,31 @@ internal static partial class TestingAppChannelRoutes
 				var row = rows[current];
 				if (ProtectedTarget(row))
 					return Error(403, TrackerAppChannelProtection.Message);
+				if (input.MoveOnly)
+				{
+					if (row.IsCategory || !DiscordSnowflake.TryParseCanonical(input.TargetCategoryId, out var destination))
+						return Results.NotFound();
+					var isDefault = input.TargetCategoryId == settings.AppChannelCategoryId;
+					var category = isDefault ? null : rows.FirstOrDefault(candidate => candidate.Id == input.TargetCategoryId
+						&& candidate.IsCategory && candidate.CanAddChannel && !ProtectedTarget(candidate));
+					if (!isDefault && (category is null || !settings.AllowAppChannelCategories))
+						return Results.NotFound();
+					if (row.Revision != input.Revision || (isDefault ? DefaultRevision() : category!.Revision) != input.CategoryRevision)
+						return Error(409, "The channel or destination changed. Refresh before moving it.");
+					if (row.ParentId == input.TargetCategoryId)
+						return Error(400, "The app channel is already in this category.");
+					if (category is not null && (row.IsPrivate != category.IsPrivate || !row.GuestIds.ToHashSet(StringComparer.Ordinal).SetEquals(category.GuestIds)))
+						return Error(409, "That category has different access. Move only between compatible categories or adjust access first.");
+					if (capacity.ChildSlots(destination, selfService: !isDefault).Remaining is 0)
+						return Error(409, "The destination category is full.");
+					if (rows.Any(channel => channel.ParentId == input.TargetCategoryId && string.Equals(channel.Name, row.Name, StringComparison.OrdinalIgnoreCase)))
+						return Error(409, "That name is already in use at this location.");
+					rows[current] = row with { ParentId = input.TargetCategoryId, Editable = isDefault, Revision = Guid.NewGuid().ToString("N") };
+					for (var i = 0; i < rows.Count; i++)
+						if (rows[i].IsCategory && (rows[i].Id == row.ParentId || rows[i].Id == input.TargetCategoryId))
+							rows[i] = rows[i] with { Revision = Guid.NewGuid().ToString("N") };
+					return Results.Json(new { updated = 1 });
+				}
 				if ((input.Delete ? !row.Deletable : !row.Editable) || (row.IsCategory && !settings.AllowAppChannelCategories))
 					return Results.NotFound();
 				if (row.Revision != input.Revision)
