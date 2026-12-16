@@ -13,6 +13,7 @@ import { AdminAppChannels } from "./app-channels";
 import { SystemHealthPanel } from "./system-health";
 import { TestBotRegistryPanel } from "./test-bots/registry-panel";
 import { DocsBundlesPanel } from "./docs-bundles";
+import { DocsCollectionsPanel } from "./docs-collections";
 import { TrackerAdminPanel } from "./tracker-admin-panel";
 import type { FeatureAdminController } from "./use-feature-admin";
 
@@ -20,6 +21,8 @@ export function AdminWorkspace({
 	readOnly,
 	initialGuildId,
 	showDocsBundles,
+	showDocsCollections,
+	onServerSettingsSaved,
 	featureAdmin,
 	fetchActivityJson,
 	showError,
@@ -31,6 +34,8 @@ export function AdminWorkspace({
 	readOnly: boolean;
 	initialGuildId?: string | null;
 	showDocsBundles: boolean;
+	showDocsCollections: boolean;
+	onServerSettingsSaved: () => void;
 	featureAdmin: FeatureAdminController;
 	fetchActivityJson: ActivityJsonFetcher;
 	showError: (cause: unknown, title?: string) => void;
@@ -158,6 +163,11 @@ export function AdminWorkspace({
 				/>
 			),
 		},
+		...(showDocsCollections ? [{
+			id: "admin-docs-collections",
+			label: "Docs Collections",
+			content: <DocsCollectionsPanel active={selected === "admin-docs-collections"} readOnly={readOnly} fetchActivityJson={fetchActivityJson} />,
+		}] : []),
 		...(showDocsBundles
 			? [
 					{
@@ -191,8 +201,10 @@ export function AdminWorkspace({
 				<ServerSettingsPanel
 					readOnly={readOnly}
 					initialGuildId={initialGuildId}
+					showDocsCollections={showDocsCollections}
 					fetchActivityJson={fetchActivityJson}
 					onSaved={() => {
+						onServerSettingsSaved();
 						clearError();
 						featureAdmin.setAdminStatus("Server settings saved.");
 					}}

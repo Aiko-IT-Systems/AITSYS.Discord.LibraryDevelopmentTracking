@@ -6,12 +6,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { createDocsCollections } from "./docs-collections.mjs";
 import { createDocsReader, gitShaPattern, publishedDocsRef } from "./docs-repository.mjs";
 
 const exec = promisify(execFile);
 const repo = resolve(process.env.TRACKER_DOCS_REPO || fileURLToPath(new URL("../../../discord-api-docs", import.meta.url)));
 const importer = fileURLToPath(new URL("./import-tracker-docs.mjs", import.meta.url));
 const reader = createDocsReader(repo, { ref: publishedDocsRef, publishedOnly: true });
+const collections = createDocsCollections(resolve(process.env.TRACKER_DOCS_COLLECTIONS_PATH || "/var/lib/tracker-docs/collections"));
 const host = process.env.TRACKER_DOCS_HOST || "127.0.0.1";
 const secret = process.env.TRACKER_DOCS_SECRET;
 const expectedAuthorization = Buffer.from("Bearer " + secret);
@@ -30,6 +32,36 @@ createServer(async (req, res) => {
 	}
 	const url = new URL(req.url, "http://localhost");
 	try {
+		if (req.method === "GET" && url.pathname === "/collections") return send(200, await collections.list());
+		if (req.method === "POST" && url.pathname === "/collections") {
+			const data = [];
+			let size = 0;
+			for await (const chunk of req) {
+				size += chunk.length;
+				if (size > 32 * 1024 * 1024) return send(413, { message: "Collection is too large." });
+				data.push(chunk);
+			}
+			try {
+				const input = JSON.parse(Buffer.concat(data));
+				return send(201, await collections.save(input));
+			} catch (error) {
+				if (error instanceof SyntaxError || error instanceof TypeError || !error.code)
+					return send(422, { message: "The collection could not be rendered. Check the Markdown and individual files." });
+				throw error;
+			}
+		}
+		const collection = /^\/collections\/([0-9a-f]{32})(?:\/(metadata|assets\/([a-z0-9_.-]+)))?$/.exec(url.pathname);
+		if (req.method === "GET" && collection) {
+			const [, id, kind, name] = collection;
+			if (name) {
+				const image = await collections.asset(id, name);
+				if (!image) return send(404, { message: "Image not found." });
+				res.writeHead(200, { "Content-Type": image.type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+				return res.end(image.bytes);
+			}
+			const data = await (kind === "metadata" ? collections.metadata(id) : collections.read(id));
+			return data ? send(200, data) : send(404, { message: "Docs collection not found." });
+		}
 		if (req.method === "POST" && ["/reader/docs", "/reader/change", "/reader/history"].includes(url.pathname)) {
 			const data = [];
 			let size = 0;

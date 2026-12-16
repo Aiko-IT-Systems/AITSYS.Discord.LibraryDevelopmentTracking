@@ -30,7 +30,7 @@ internal static class ActivityGuildSettingsRoutes
 	private sealed record LibraryChoice(Guid Id, string Name, bool IsActive, string? DiscordRoleId, string? Language);
 	private sealed record UpdateRequest(uint? ExpectedRevision, string? ApplicationRoleId, string? LibraryDeveloperRoleId,
 		string? BotDeveloperRoleId, string? UserRoleId, Dictionary<ulong, string>? LibraryMappings, bool? AutoAssignApplicationRole, bool? LibraryDevelopersCanViewUnpublished, bool? BotDevelopersCanViewUnpublished, bool? LibraryRoleMappingsEnabled, bool? AllowAppChannelCreation, bool? AllowAppChannelCategories, string? AppChannelCategoryId, string? AppChannelBeforeCategoryId,
-		bool? AllowTestingShowcases, string? StartingPage, bool? HideDocsTab, bool? HideTrackerTab);
+		bool? AllowTestingShowcases, string? StartingPage, bool? HideDocsTab, bool? HideTrackerTab, string? DocsCollectionId);
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
@@ -83,6 +83,7 @@ internal static class ActivityGuildSettingsRoutes
 				row.AllowTestingShowcases,
 				row.StartingPage,
 				row.HideDocsTab,
+				row.DocsCollectionId,
 				row.HideTrackerTab,
 				row.AllowAppChannelCreation,
 				row.AllowAppChannelCategories,
@@ -207,6 +208,16 @@ internal static class ActivityGuildSettingsRoutes
 			if (input.StartingPage is not (null or GuildRoleSettings.TrackerStartingPage or GuildRoleSettings.ManageAppsStartingPage))
 				return Error(400, "Choose Tracker or Manage Apps as the starting page.");
 			row.StartingPage = input.StartingPage ?? row.StartingPage;
+			if (input.DocsCollectionId is { } source)
+			{
+				if (source.Length is 0)
+					row.DocsCollectionId = null;
+				else if (!Guid.TryParseExact(source, "D", out var collectionId)
+					|| (row.DocsCollectionId != collectionId && !await ActivityDocsRoutes.CollectionExistsAsync(collectionId, token)))
+					return Error(400, "Choose an available Docs collection.");
+				else
+					row.DocsCollectionId = collectionId;
+			}
 			row.HideDocsTab = input.HideDocsTab ?? row.HideDocsTab;
 			row.HideTrackerTab = input.HideTrackerTab ?? row.HideTrackerTab;
 			row.AllowTestingShowcases = input.AllowTestingShowcases ?? row.AllowTestingShowcases;

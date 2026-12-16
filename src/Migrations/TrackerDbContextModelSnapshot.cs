@@ -16,7 +16,7 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210211700_PersistBotRequestUpdateReads";
+    public override string LastMigrationId => "20261216212454_AddGuildDocsCollection";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -306,6 +306,9 @@ partial class TrackerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("BotDevelopersCanViewUnpublished")
                     .HasColumnType("boolean");
+
+                b.Property<Guid?>("DocsCollectionId")
+                    .HasColumnType("uuid");
 
                 b.Property<bool>("HideDocsTab")
                     .ValueGeneratedOnAdd()

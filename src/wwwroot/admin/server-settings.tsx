@@ -20,6 +20,8 @@ import { getLanguageIcon } from "../icons";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 
+import { docsCollectionsEndpoint, type DocsCollectionSummary } from "./docs-collections";
+
 const endpoint = "/api/v1/admin/servers";
 const none = "none";
 type RoleField =
@@ -35,6 +37,7 @@ type StartingPage = (typeof startingPages)[number]["value"];
 type Draft = Record<RoleField, string | null> & {
 	startingPage: StartingPage;
 	hideDocsTab: boolean;
+	docsCollectionId: string;
 	hideTrackerTab: boolean;
 	libraryMappings: Record<string, string>;
 	libraryRoleMappingsEnabled: boolean;
@@ -324,6 +327,7 @@ function draftOf(value: Snapshot): Draft {
 		startingPage:
 			value.startingPage === "test-bots" ? "test-bots" : "trackers",
 		hideDocsTab: value.hideDocsTab ?? false,
+		docsCollectionId: value.docsCollectionId ?? "",
 	hideTrackerTab: value.hideTrackerTab ?? false,
 		allowAppChannelCreation: value.allowAppChannelCreation ?? false,
 		allowAppChannelCategories: value.allowAppChannelCategories ?? false,
@@ -338,11 +342,13 @@ function draftOf(value: Snapshot): Draft {
 export function ServerSettingsPanel({
 	readOnly,
 	initialGuildId,
+	showDocsCollections,
 	fetchActivityJson,
 	onSaved,
 }: {
 	readOnly: boolean;
 	initialGuildId?: string | null;
+	showDocsCollections: boolean;
 	fetchActivityJson: ActivityJsonFetcher;
 	onSaved: () => void;
 }) {
@@ -369,6 +375,21 @@ export function ServerSettingsPanel({
 			: fetchActivityJson<Guild[]>(endpoint, { signal }),
 	);
 	const editor = editors[guildId];
+	const [docsCollections, setDocsCollections] = useState<DocsCollectionSummary[] | null>(null);
+	const [docsCollectionsFailed, setDocsCollectionsFailed] = useState(false);
+	const loadCollections = useEffectEvent((signal: AbortSignal) =>
+		fetchActivityJson<DocsCollectionSummary[]>(docsCollectionsEndpoint, { signal }));
+	useEffect(() => {
+		if (!showDocsCollections || section !== "server-activity") return;
+		const abort = new AbortController();
+		setDocsCollectionsFailed(false);
+		void loadCollections(abort.signal).then((items) => {
+			if (!abort.signal.aborted) setDocsCollections(items);
+		}).catch(() => {
+			if (!abort.signal.aborted) setDocsCollectionsFailed(true);
+		});
+		return () => abort.abort();
+	}, [showDocsCollections, section]);
 
 	useEffect(() => {
 		const controller = new AbortController();
@@ -756,6 +777,22 @@ export function ServerSettingsPanel({
 									}
 								/>
 							</SettingRow>
+							{showDocsCollections && (
+								<SettingRow label="Docs source" description="A collection replaces Tracker Docs in this server without changing who can read it.">
+									<Select<string>
+										label="Docs source"
+										fullWidth
+										disabled={busy || readOnly || draft.hideDocsTab || !docsCollections || docsCollectionsFailed}
+										value={draft.docsCollectionId || none}
+										options={[
+											{ value: none, label: "Tracker Docs (default)" },
+											...(docsCollections ?? []).map(({ id, name }) => ({ value: id, label: name })),
+										]}
+										onChange={(source) => updateDraft((previous) => ({ ...previous, docsCollectionId: source === none ? "" : source }))}
+									/>
+									{docsCollectionsFailed && <Text variant="text-sm/normal" color="text-subtle">Collections could not be loaded.</Text>}
+								</SettingRow>
+							)}
 						</section>
 					</TabBar.Panel>
 					<TabBar.Panel
@@ -1133,6 +1170,9 @@ export function ServerSettingsPanel({
 										? "Tracker will be hidden on new Activity launches."
 										: "Tracker will be visible again on new Activity launches."}
 								</Text>
+							)}
+							{draft.docsCollectionId !== draftOf(editor.snapshot).docsCollectionId && (
+								<Text tag="p" variant="text-sm/normal">Docs source: {docsCollections?.find(({ id }) => id === draft.docsCollectionId)?.name ?? "Tracker Docs (default)"}</Text>
 							)}
 							{draft.hideDocsTab !==
 								draftOf(editor.snapshot).hideDocsTab && (

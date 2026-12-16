@@ -468,12 +468,27 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	internal async Task<bool> HidesDocsForLaunchAsync(ActivitySession session, CancellationToken token)
 	{
-		if (session.LaunchContext?.GuildId is not { } guildId || !BotRegistryRoutes.GetRegistryGuilds(this._config.DiscordConfig).Contains(guildId))
+		var candidate = this.IsDesignModeAdmin && session.Type is "Admin" ? this._config.DiscordConfig.DiscordGuild : session.LaunchContext?.GuildId;
+		if (candidate is not { } guildId || !BotRegistryRoutes.GetRegistryGuilds(this._config.DiscordConfig).Contains(guildId))
 			return false;
 
 		await using var scope = trackerScopeFactory.CreateAsyncScope();
 		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 		return await GuildRoleSettings.FindAsync(db, guildId, token) is { HideDocsTab: true };
+	}
+
+	internal ulong? GetDocsSettingsGuild(ActivitySession session, DiscordProxyLaunch? launch)
+	{
+		if (this.IsDesignModeAdmin && session.Type is "Admin")
+			return this._config.DiscordConfig.DiscordGuild;
+
+		return session.LaunchContext?.GuildId is { } guildId
+			&& launch?.UserId == session.UserId
+			&& this.GetStartupGuild(launch) == guildId
+			&& launch.ChannelId == session.LaunchContext.ChannelId
+			&& BotRegistryRoutes.GetRegistryGuilds(this._config.DiscordConfig).Contains(guildId)
+			? guildId
+			: null;
 	}
 
 	internal ulong? GetStartupGuild(DiscordProxyLaunch? launch)

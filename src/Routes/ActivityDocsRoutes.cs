@@ -5,6 +5,7 @@
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.RegularExpressions;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
@@ -35,30 +36,98 @@ internal static class ActivityDocsRoutes
 		Func<HttpContext, ActivityAuthService, Task<bool>> canReadAdmin,
 		Func<HttpContext, ActivityAuthService, Task<bool>> canManageTrackers)
 	{
-		if (!Uri.TryCreate(Environment.GetEnvironmentVariable("TRACKER_DOCS_SERVICE_URL"), UriKind.Absolute, out var service)
-			|| service.Scheme is not ("http" or "https")
-			|| Environment.GetEnvironmentVariable("TRACKER_DOCS_SECRET") is not { Length: >= 24 } secret)
+		if (!TryGetService(out var service, out var secret))
 			return;
 
-		app.MapGet(ApiV1.Activity + "/docs/availability", async (HttpContext context, ActivityAuthService auth) =>
+		var gitDocs = Environment.GetEnvironmentVariable("TRACKER_DOCS_COLLECTIONS_ONLY") != "1";
+		app.MapGet(ApiV1.Activity + "/docs/availability", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
-			return Results.Json(new { read = await canReadDocs(context, auth), manage = await canReadAdmin(context, auth) });
+			var read = await canReadDocs(context, auth);
+			var collectionId = read ? await GetCollectionAsync(context, auth, database, token) : null;
+			var manage = await canReadAdmin(context, auth);
+			return Results.Json(new { read = read && (gitDocs || collectionId is not null), manage, bundles = manage && gitDocs, collectionId });
 		});
 
 		var docs = app.MapGroup(ApiV1.Activity + "/docs");
 		docs.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, CancellationToken token) =>
 		{
 			if (!await canReadDocs(context, auth)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (await GetCollectionAsync(context, auth, database, token) is { } collection)
+				return await ForwardAsync(context, service, secret, HttpMethod.Get, "/collections/" + collection.ToString("N"), token);
+			if (!gitDocs)
+				return Results.NotFound(new { message = "No Docs collection is selected." });
 			return await ForwardAsync(context, service, secret, HttpMethod.Post, "/reader/docs", token, await LoadReaderPolicyAsync(database, token));
 		});
 		docs.MapGet("/change", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, string sha, string? head, CancellationToken token) =>
 		{
 			if (!await canReadDocs(context, auth)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (!gitDocs || await GetCollectionAsync(context, auth, database, token) is not null)
+				return Results.NotFound(new { message = "Documentation collections do not include Git diffs." });
 			var query = QueryString.Create("sha", sha);
 			if (head is not null) query = query.Add("head", head);
 			return await ForwardAsync(context, service, secret, HttpMethod.Post, "/reader/change" + query, token, await LoadReaderPolicyAsync(database, token));
 		});
+
+		docs.MapGet("/collections/{id:guid}/assets/{name}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, Guid id, string name, CancellationToken token) =>
+		{
+			context.Response.Headers.CacheControl = "private, no-store";
+			if (!await canReadDocs(context, auth)
+				|| await GetCollectionAsync(context, auth, database, token) != id
+				|| !DocsCollectionArchive.ImageFile().IsMatch(name))
+				return Results.NotFound();
+
+			try
+			{
+				using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(service, $"/collections/{id:N}/assets/{name}"));
+				request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+				using var response = await Client.SendAsync(request, token);
+				if (!response.IsSuccessStatusCode)
+					return Results.NotFound();
+				var type = response.Content.Headers.ContentType?.MediaType;
+				if (type is not ("image/webp" or "image/png" or "image/jpeg" or "image/gif"))
+					return Results.NotFound();
+				context.Response.Headers.XContentTypeOptions = "nosniff";
+				context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+				return Results.File(await response.Content.ReadAsByteArrayAsync(token), type);
+			}
+			catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !token.IsCancellationRequested)
+			{
+				return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+			}
+		});
+
+		var collections = app.MapGroup(ApiV1.Admin + "/docs-collections");
+		collections.MapGet("/", async (HttpContext context, ActivityAuthService auth, CancellationToken token) =>
+			await canReadAdmin(context, auth)
+				? await ForwardAsync(context, service, secret, HttpMethod.Get, "/collections", token)
+				: Results.StatusCode(StatusCodes.Status403Forbidden));
+		collections.MapPost("/", async (HttpContext context, ActivityAuthService auth, string? name, CancellationToken token) =>
+		{
+			if (!await canManageTrackers(context, auth))
+				return Results.StatusCode(StatusCodes.Status403Forbidden);
+			if (context.Request.Headers["X-Tracker-Docs-Upload"] != "1" || context.Request.ContentType != "application/octet-stream"
+				|| string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
+				return Results.BadRequest(new { message = "Enter a collection name and select a ZIP file." });
+			if (context.Request.ContentLength is not (>= 1 and <= DocsCollectionArchive.MaxUploadSize))
+				return Results.Json(new { message = "Choose a ZIP file up to 16 MiB." }, statusCode: StatusCodes.Status413PayloadTooLarge);
+			try
+			{
+				var content = await DocsCollectionArchive.ReadAsync(context.Request.Body, name.Trim(), token);
+				return await ForwardAsync(context, service, secret, HttpMethod.Post, "/collections", token, content: JsonContent.Create(content));
+			}
+			catch (InvalidDataException error)
+			{
+				return Results.BadRequest(new { message = error.Message });
+			}
+			catch (Exception error) when (error is NotSupportedException or DecoderFallbackException)
+			{
+				return Results.BadRequest(new { message = "Choose a supported ZIP archive with UTF-8 Markdown pages." });
+			}
+		});
+
+		if (!gitDocs)
+			return;
 
 		var admin = app.MapGroup(ApiV1.Admin + "/docs-bundles");
 		admin.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, CancellationToken token) =>
@@ -78,6 +147,42 @@ internal static class ActivityDocsRoutes
 		});
 	}
 
+	private static bool TryGetService(out Uri service, out string secret)
+	{
+		secret = Environment.GetEnvironmentVariable("TRACKER_DOCS_SECRET") ?? string.Empty;
+		if (Uri.TryCreate(Environment.GetEnvironmentVariable("TRACKER_DOCS_SERVICE_URL"), UriKind.Absolute, out var uri)
+			&& uri.Scheme is "http" or "https" && secret.Length >= 24)
+		{
+			service = uri;
+			return true;
+		}
+		service = null!;
+		return false;
+	}
+
+	private static async Task<Guid?> GetCollectionAsync(HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token)
+		=> context.Items[typeof(ActivitySession)] is ActivitySession session
+			&& auth.GetDocsSettingsGuild(session, context.Features.Get<DiscordProxyLaunch>()) is { } guild
+			? (await GuildRoleSettings.FindAsync(db, guild, token))?.DocsCollectionId
+			: null;
+
+	internal static async Task<bool> CollectionExistsAsync(Guid id, CancellationToken token)
+	{
+		if (!TryGetService(out var service, out var secret))
+			return false;
+		try
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(service, $"/collections/{id:N}/metadata"));
+			request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+			using var response = await Client.SendAsync(request, token);
+			return response.IsSuccessStatusCode;
+		}
+		catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !token.IsCancellationRequested)
+		{
+			return false;
+		}
+	}
+
 	private static async Task<ReaderPolicy> LoadReaderPolicyAsync(TrackerDbContext database, CancellationToken token)
 	{
 		var references = await database.FeatureReferences.AsNoTracking()
@@ -94,12 +199,14 @@ internal static class ActivityDocsRoutes
 			[.. links.Where(link => !link.IsActive).Select(link => link.Sha).Distinct().Order(StringComparer.Ordinal)]);
 	}
 
-	private static async Task<IResult> ForwardAsync(HttpContext context, Uri service, string secret, HttpMethod method, string path, CancellationToken token, ReaderPolicy? policy = null)
+	private static async Task<IResult> ForwardAsync(HttpContext context, Uri service, string secret, HttpMethod method, string path, CancellationToken token, ReaderPolicy? policy = null, HttpContent? content = null)
 	{
 		context.Response.Headers.CacheControl = "no-store";
 		using var request = new HttpRequestMessage(method, new Uri(service, path));
 		request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
-		if (policy is not null)
+		if (content is not null)
+			request.Content = content;
+		else if (policy is not null)
 			request.Content = JsonContent.Create(policy);
 		else if (method == HttpMethod.Post)
 		{

@@ -8,6 +8,7 @@ const composeArgs = [
 	"tracker-design-preview",
 	"--file",
 	"../docker-compose.preview.yml",
+	...(process.env.TRACKER_PREVIEW_DOCS === "1" ? ["--file", "../docker-compose.preview-docs.yml"] : []),
 ];
 
 function run(command, args, options = {}) {

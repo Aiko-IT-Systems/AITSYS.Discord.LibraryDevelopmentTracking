@@ -18,7 +18,8 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=web-build /src/node_modules/ ./node_modules/
-COPY scripts/docs-repository.mjs scripts/docs-preview-render.mjs scripts/import-tracker-docs.mjs scripts/tracker-docs-service.mjs ./scripts/
+COPY scripts/docs-collections.mjs scripts/docs-repository.mjs scripts/docs-preview-render.mjs scripts/import-tracker-docs.mjs scripts/tracker-docs-service.mjs ./scripts/
+RUN mkdir -p /var/lib/tracker-docs/collections && chown -R node:node /var/lib/tracker-docs
 USER node
 ENTRYPOINT ["node", "scripts/tracker-docs-service.mjs"]
 

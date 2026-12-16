@@ -23,12 +23,13 @@ const modePanelIds = {
 type Page = {
 	slug: string;
 	title: string;
+	navigationTitle?: string;
 	html: string;
 	anchors: { id: string; label: string | null }[];
 	skippedComponents: string[];
 };
 type Commit = { sha: string; title: string };
-type Bundle = { head: string; pages: Page[] };
+type Bundle = { head: string; pages: Page[]; collection?: string };
 type DiffLine = {
 	kind: "context" | "add" | "remove" | "meta";
 	text: string;
@@ -195,8 +196,10 @@ export function DocsPreview({
 	trackerSha,
 	onLinkError,
 	authenticated = false,
+	collectionId = null,
 }: {
 	authenticated?: boolean;
+	collectionId?: string | null;
 	view: DocsPreviewView;
 	setView: (view: DocsPreviewView) => void;
 	trackerTitle?: string;
@@ -263,13 +266,17 @@ export function DocsPreview({
 		setError("");
 		void loadPreview<Bundle>("/", request.signal, authenticated)
 			.then((next) => {
-				if (!request.signal.aborted) setBundle(next);
+				if (request.signal.aborted) return;
+				if (next.collection ? next.head !== collectionId?.replaceAll("-", "") : collectionId !== null)
+					throw new Error("The Docs source changed. Reopen the Docs tab to load the current source.");
+				if (next.collection) setPageSlug(next.pages[0]?.slug ?? "");
+				setBundle(next);
 			})
 			.catch((cause) => {
 				if (!request.signal.aborted) setError(cause.message);
 			});
 		return () => request.abort();
-	}, [authenticated, version]);
+	}, [authenticated, collectionId, version]);
 
 	useEffect(() => {
 		setActiveChange(null);
@@ -277,7 +284,7 @@ export function DocsPreview({
 	}, [trackerSha, head]);
 
 	useEffect(() => {
-		if (!trackerSha || !head) return;
+		if (!trackerSha || !head || collectionId) return;
 		const request = new AbortController();
 		void loadPreview<Change>(
 			"/change?" + new URLSearchParams({ sha: trackerSha, head }),
@@ -302,7 +309,7 @@ export function DocsPreview({
 					});
 			});
 		return () => request.abort();
-	}, [authenticated, trackerSha, head, version]);
+	}, [authenticated, collectionId, trackerSha, head, version]);
 
 	const currentResult =
 		changeResult?.trackerSha === trackerSha &&
@@ -483,9 +490,9 @@ export function DocsPreview({
 					<ActivityPageHeading
 						title="Docs"
 						description={
-							view === "docs"
+							bundle?.collection ?? (view === "docs"
 								? "Browse Discord API documentation and see what changed for the selected tracker."
-								: "Review documentation changes for the selected tracker."
+								: "Review documentation changes for the selected tracker.")
 						}
 					/>
 					{view === "docs" && bundle && (
@@ -499,8 +506,8 @@ export function DocsPreview({
 								onChange={(slug) => openPage(slug)}
 								options={bundle.pages.map((item) => ({
 									value: item.slug,
-									label: item.title,
-									description: item.slug.startsWith(
+									label: item.navigationTitle ?? item.title,
+									description: bundle.collection ? undefined : item.slug.startsWith(
 										"developers/components/",
 									)
 										? "Components"
@@ -535,7 +542,7 @@ export function DocsPreview({
 											<Card
 												type="custom"
 												padding={16}
-												className="docs-preview-page"
+												className={bundle.collection ? "docs-preview-page docs-preview-collection" : "docs-preview-page"}
 											>
 												<h1>{page.title}</h1>
 												<article
@@ -729,7 +736,7 @@ export function DocsPreview({
 								/>
 							</>
 						)}
-						<TabBar
+						{!bundle.collection && <TabBar
 							type="top-pill"
 							className="docs-preview-mode"
 							aria-label="Docs view"
@@ -767,7 +774,7 @@ export function DocsPreview({
 									<AngleBracketsIcon size={16} />
 								</TabBar.Item>
 							</Tooltip>
-						</TabBar>
+						</TabBar>}
 						<ActionTooltipButton
 							aria-label="Jump to top"
 							tooltip="Jump to top"

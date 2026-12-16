@@ -4322,3 +4322,30 @@ tr.docs-preview-changed> :first-child {
 	width: min(72%, 320px);
 	height: 14px;
 }
+
+.docs-collections-upload,
+.docs-collections-actions {
+	display: flex;
+	gap: 12px;
+}
+
+.docs-collections-upload {
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.docs-collections-actions {
+	flex-wrap: wrap;
+}
+
+.docs-preview-collection article a {
+	display: inline;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.docs-preview-collection-image {
+	max-inline-size: 100%;
+	block-size: auto;
+	border-radius: 6px;
+}

@@ -65,7 +65,7 @@ export function readTableCells(line) {
 		: "");
 }
 
-export function renderPreviewPage(source, page, pages) {
+export function renderPreviewPage(source, page, pages, collection) {
 	const frontmatter = source.replace(/^\uFEFF/, "").match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
 	// Replace frontmatter with blank lines so Markdown source positions still match Git.
 	const body = frontmatter
@@ -88,7 +88,8 @@ export function renderPreviewPage(source, page, pages) {
 		if (url.protocol !== "https:" && url.protocol !== "http:") return null;
 		if (url.origin === docsOrigin) {
 			const slug = url.pathname.replace(/^\//, "").replace(/\.mdx?$/, "").replace(/\/$/, "");
-			if (pages.has(slug)) return "?docsPage=" + encodeURIComponent(slug) + url.hash;
+			const target = collection?.resolvePage(slug, value) ?? (pages.has(slug) ? slug : null);
+			if (target) return "?docsPage=" + encodeURIComponent(target) + url.hash;
 		}
 		return url.href;
 	}
@@ -105,6 +106,11 @@ export function renderPreviewPage(source, page, pages) {
 		if (!url) return content;
 		const external = /^https?:/.test(url);
 		return '<a href="' + escape(url) + '"' + (external ? ' target="_blank" rel="noopener noreferrer"' : "") + ">" + content + "</a>";
+	}
+
+	function renderImage(rawUrl, alt) {
+		const url = collection?.resolveImage(rawUrl);
+		return url ? '<img class="docs-preview-collection-image" src="' + escape(url) + '" alt="' + escape(alt) + '" loading="lazy" decoding="async">' : "";
 	}
 
 	const skippedMedia = new Set(["img", "picture", "video", "audio", "iframe", "Image", "ImageCard", "Frame", "YouTube", "YouTubePlaylist", "YouTubeEmbed"]);
@@ -161,6 +167,7 @@ export function renderPreviewPage(source, page, pages) {
 			case "mdxJsxTextElement": {
 				const name = node.name;
 				const attr = (key) => node.attributes.find((part) => part.type === "mdxJsxAttribute" && part.name === key && typeof part.value === "string")?.value;
+				if (name === "img" || name === "Image") return renderImage(attr("src"), attr("alt"));
 				if (skippedMedia.has(name)) return "";
 				if (name === "ManualAnchor") return "<span" + anchor(node, attr("id"), null) + "></span>";
 				if (name === "Accordion" || name === "Tab") {
@@ -187,8 +194,8 @@ export function renderPreviewPage(source, page, pages) {
 				if (name) skippedComponents.add(name);
 				return children();
 			}
-			case "image":
-			case "imageReference":
+			case "image": return renderImage(node.url, node.alt);
+			case "imageReference": return renderImage(definitions.get(node.identifier)?.url, node.alt);
 			case "definition":
 			case "html":
 			case "mdxjsEsm":

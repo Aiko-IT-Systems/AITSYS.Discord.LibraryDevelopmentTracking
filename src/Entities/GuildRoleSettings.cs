@@ -32,6 +32,7 @@ internal sealed class GuildRoleSettings
 	public bool AllowTestingShowcases { get; set; }
 	public string StartingPage { get; set; } = TrackerStartingPage;
 	public bool HideDocsTab { get; set; }
+	public Guid? DocsCollectionId { get; set; }
 	public bool HideTrackerTab { get; set; }
 	public bool AllowAppChannelCreation { get; set; }
 	public bool AllowAppChannelCategories { get; set; }

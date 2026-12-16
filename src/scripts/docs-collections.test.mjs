@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createDocsCollections } from "./docs-collections.mjs";
+
+const root = await mkdtemp(join(tmpdir(), "tracker-docs-test-"));
+try {
+	const source = [
+		"---", "title: Introduction", "sidebarTitle: Intro", "---", "",
+		"Read the [guide](/partners/test/getting-started#setup), then [the SDK](/developers/sdk).",
+		"", '<img src="/images/partners/diagram.webp" alt="Example diagram" style={{width: "80%"}} />',
+		"", "![Optional](//outside.example/other.webp)", "",
+		"<iframe src=\"https://outside.example\" />"
+	].join("\n");
+	const input = {
+		name: "Sample A",
+		pages: [{ slug: "overview", source }, { slug: "getting-started", source: "## Setup\n\nA unique text." }],
+		images: [{ name: "diagram.webp", bytes: Buffer.from("sample bytes").toString("base64") }]
+	};
+	const a = await createDocsCollections(root).save(input);
+	const b = await createDocsCollections(root).save({ ...input, name: "Sample B", pages: [{ slug: "overview", source: "A different page." }], images: [] });
+	const restored = createDocsCollections(root);
+	const normalize = (id) => id.replaceAll("-", "");
+	const bundleA = await restored.read(normalize(a.id));
+	const bundleB = await restored.read(normalize(b.id));
+	const html = bundleA.pages[0].html;
+	assert.match(html, /<p[^>]*>Read the <a href="\?docsPage=getting-started#setup">guide<\/a>, then <a href="https:\/\/docs\.discord\.com\/developers\/sdk"[^>]+>the SDK<\/a>\.<\/p>/);
+	assert.match(html, /<img[^>]+alt="Example diagram"/);
+	assert.doesNotMatch(html, /outside\.example|<iframe/);
+	assert.doesNotMatch(bundleB.pages[0].html, /Read the/);
+	assert.equal(bundleA.pages[0].navigationTitle, "Intro");
+	assert.equal((await restored.asset(normalize(a.id), "diagram.webp")).type, "image/webp");
+	assert.equal(await restored.asset(normalize(b.id), "diagram.webp"), null);
+	assert.equal((await restored.list()).length, 2);
+	console.log("Collection persistence, page identity, inline links and private image lookup passed.");
+} finally {
+	await rm(root, { force: true, recursive: true });
+}

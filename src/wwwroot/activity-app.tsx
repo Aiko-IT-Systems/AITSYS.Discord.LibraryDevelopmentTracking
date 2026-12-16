@@ -184,24 +184,27 @@ export function App() {
 	const canUseTesting = canManageTrackers || !!testingSnapshot?.guilds.length;
 	const canViewAdmin = canManageTrackers || session?.canViewAdmin === true;
 	const canViewTracker = session?.hideTrackerTab !== true;
-	const [docsAccess, setDocsAccess] = useState<{
-		read: boolean;
-		manage: boolean;
-	} | null>(null);
+	type DocsAccess = { read: boolean; manage: boolean; bundles?: boolean; collectionId?: string | null };
+	const docsScope = sessionUserId ? sessionUserId + ":" + (session?.activeGuildId ?? "") : "";
+	const [docsAccessState, setDocsAccess] = useState<{ scope: string; access: DocsAccess } | null>(null);
+	const [docsSettingsRevision, setDocsSettingsRevision] = useState(0);
+	const docsAccess = docsAccessState?.scope === docsScope ? docsAccessState.access : null;
 	useEffect(() => {
-		setDocsAccess(null);
-		if (!sessionUserId) return;
+		if (!docsScope) {
+			setDocsAccess(null);
+			return;
+		}
 		const abort = new AbortController();
-		void fetchActivityJson<{ read: boolean; manage: boolean }>(
+		void fetchActivityJson<DocsAccess>(
 			"/api/v1/activity/docs/availability",
 			{ signal: abort.signal },
 		)
 			.then((access) => {
-				if (!abort.signal.aborted) setDocsAccess(access);
+				if (!abort.signal.aborted) setDocsAccess({ scope: docsScope, access });
 			})
-			.catch(() => {});
+			.catch(() => { if (!abort.signal.aborted) setDocsAccess(null); });
 		return () => abort.abort();
-	}, [sessionUserId, session?.activeGuildId]);
+	}, [docsScope, docsSettingsRevision]);
 	const localDocs =
 		typeof __LOCAL_DOCS_PREVIEW__ !== "undefined" &&
 		__LOCAL_DOCS_PREVIEW__ &&
@@ -240,8 +243,9 @@ export function App() {
 		return () => libraryRequest.current?.abort();
 	}, [librariesView, libraryScope, selectedLibraryKey]);
 	const [libraryListingsRevision, setLibraryListingsRevision] = useState(0);
-	const docsView =
-		activeView === "docs" || activeView === "docs-changes" ? activeView : null;
+	const docsView = activeView === "docs" || activeView === "docs-changes"
+		? (docsAccess?.collectionId ? "docs" : activeView)
+		: null;
 	useVisibleRefresh(
 		sessionUserId ?? false,
 		async (signal) => {
@@ -325,10 +329,10 @@ export function App() {
 	}, [liveUpdatesReady, session, showPublicTracker, loadingDetails, currentTracker, publicTracker.selectedKey]);
 	const docsCatalogKey =
 		docsView && docsAccess?.read === true
-			? trackers
+			? docsScope + ":" + (docsAccess.collectionId ?? trackers
 					.map(({ id, isActive }) => id + ":" + isActive)
 					.sort()
-					.join(",")
+					.join(","))
 			: undefined;
 	const {
 		shareBusy,
@@ -660,6 +664,7 @@ export function App() {
 							<DocsPreview
 								key={docsCatalogKey}
 								authenticated={docsAccess?.read === true}
+								collectionId={docsAccess?.collectionId ?? null}
 								view={docsView}
 								setView={selectActivityView}
 								trackerTitle={currentTracker?.title}
@@ -677,7 +682,9 @@ export function App() {
 						) : adminView ? (
 							<AdminWorkspace
 								initialGuildId={preferredGuildId}
-								showDocsBundles={docsAccess?.manage === true}
+								showDocsBundles={docsAccess?.bundles ?? docsAccess?.manage === true}
+								showDocsCollections={docsAccess?.manage === true}
+								onServerSettingsSaved={() => setDocsSettingsRevision((previous) => previous + 1)}
 								readOnly={!canManageTrackers}
 								featureAdmin={featureAdmin}
 								fetchActivityJson={fetchActivityJson}
