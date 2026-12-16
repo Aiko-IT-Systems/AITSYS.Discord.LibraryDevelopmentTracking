@@ -205,8 +205,8 @@ internal static class ActivityGuildSettingsRoutes
 				row.AppChannelCategoryId = defaultCategory;
 				row.AppChannelBeforeCategoryId = beforeCategory;
 			}
-			if (input.StartingPage is not (null or GuildRoleSettings.TrackerStartingPage or GuildRoleSettings.ManageAppsStartingPage))
-				return Error(400, "Choose Tracker or Manage Apps as the starting page.");
+			if (input.StartingPage is not (null or GuildRoleSettings.TrackerStartingPage or GuildRoleSettings.ManageAppsStartingPage or GuildRoleSettings.DocsStartingPage))
+				return Error(400, "Choose Tracker, Manage Apps, or Docs as the starting page.");
 			row.StartingPage = input.StartingPage ?? row.StartingPage;
 			if (input.DocsCollectionId is { } source)
 			{

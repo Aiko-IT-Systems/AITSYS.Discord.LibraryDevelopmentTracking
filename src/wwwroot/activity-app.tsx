@@ -101,7 +101,8 @@ export function App() {
 		() => layoutHint === "test-bots" && !new URLSearchParams(window.location.search).get("custom_id"),
 	);
 	const showManageAppsSkeleton = !session && manageAppsStarting;
-	const showCornerSignIn = publicFirst || manageAppsStarting || layoutHint === "pending";
+	const showDocsSkeleton = !session && layoutHint === "docs";
+	const showCornerSignIn = publicFirst || manageAppsStarting || layoutHint === "docs" || layoutHint === "pending";
 	const publicTracker = usePublicTracker(publicFirst);
 	function retrySignIn() {
 		setShowAuthRetry(false);
@@ -185,6 +186,7 @@ export function App() {
 	const canViewAdmin = canManageTrackers || session?.canViewAdmin === true;
 	const canViewTracker = session?.hideTrackerTab !== true;
 	type DocsAccess = { read: boolean; manage: boolean; bundles?: boolean; collectionId?: string | null };
+	const docsRequested = view === "docs" || view === "docs-changes";
 	const docsScope = sessionUserId ? sessionUserId + ":" + (session?.activeGuildId ?? "") : "";
 	const [docsAccessState, setDocsAccess] = useState<{ scope: string; access: DocsAccess } | null>(null);
 	const [docsSettingsRevision, setDocsSettingsRevision] = useState(0);
@@ -202,15 +204,18 @@ export function App() {
 			.then((access) => {
 				if (!abort.signal.aborted) setDocsAccess({ scope: docsScope, access });
 			})
-			.catch(() => { if (!abort.signal.aborted) setDocsAccess(null); });
+			.catch(() => {
+				if (!abort.signal.aborted) setDocsAccess({ scope: docsScope, access: { read: false, manage: false } });
+			});
 		return () => abort.abort();
-	}, [docsScope, docsSettingsRevision]);
+	}, [docsScope, docsSettingsRevision, docsRequested]);
 	const localDocs =
 		typeof __LOCAL_DOCS_PREVIEW__ !== "undefined" &&
 		__LOCAL_DOCS_PREVIEW__ &&
 		designPresencePreview &&
 		canManageTrackers;
 	const canPreviewDocs = localDocs || docsAccess?.read === true;
+	const waitingForDocs = docsRequested && !!session && !docsAccess && !localDocs;
 	const fallbackView = canViewTracker
 		? "trackers"
 		: canUseTesting
@@ -220,7 +225,7 @@ export function App() {
 				: canViewAdmin
 					? "admin"
 					: null;
-	const activeView =
+	const activeView = waitingForDocs ? null :
 		((view === "trackers" || view === "libraries") && !canViewTracker) ||
 		(view === "test-bots" && !canUseTesting) ||
 		(view === "admin" && !canViewAdmin) ||
@@ -243,9 +248,7 @@ export function App() {
 		return () => libraryRequest.current?.abort();
 	}, [librariesView, libraryScope, selectedLibraryKey]);
 	const [libraryListingsRevision, setLibraryListingsRevision] = useState(0);
-	const docsView = activeView === "docs" || activeView === "docs-changes"
-		? (docsAccess?.collectionId ? "docs" : activeView)
-		: null;
+	const docsView = activeView === "docs" || activeView === "docs-changes" ? activeView : null;
 	useVisibleRefresh(
 		sessionUserId ?? false,
 		async (signal) => {
@@ -410,8 +413,13 @@ export function App() {
 					: await getIncomingCustomId(config);
 				if (!alive) return;
 				// Tracker links override the default only when Tracker is shown.
+				const startsInDocs = !customId && newSession.startingPage === "docs";
+				if (startsInDocs) {
+					setView("docs");
+					setManageAppsStarting(false);
+				}
 				if (
-					!customId &&
+					!customId && !startsInDocs &&
 					(newSession.hideTrackerTab || newSession.startingPage === "test-bots") &&
 					newSession.activeGuildId
 				) {
@@ -438,7 +446,7 @@ export function App() {
 					)
 						setView("test-bots");
 				}
-				if (customId || newSession.hideTrackerTab || newSession.startingPage === "test-bots")
+				if (customId || startsInDocs || newSession.hideTrackerTab || newSession.startingPage === "test-bots")
 					setPublicFirst(false);
 				setSession(newSession);
 				const previewPendingWork =
@@ -596,6 +604,7 @@ export function App() {
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
 			{showManageAppsSkeleton && <ActivityStartupSkeleton />}
+			{showDocsSkeleton && <ActivityStartupSkeleton page="Docs" />}
 			{!session && !showCornerSignIn && (
 				<ActivityAuthCard
 					authMessage={authMessage}
@@ -660,11 +669,13 @@ export function App() {
 								<Button text="Retry" size="sm" variant="secondary" onClick={publicTracker.retry} />
 							</ActivitySectionStatus>
 						)}
-						{docsView ? (
+						{waitingForDocs ? (
+							<ActivitySectionStatus>Checking Docs access…</ActivitySectionStatus>
+						) : docsView ? (
 							<DocsPreview
 								key={docsCatalogKey}
 								authenticated={docsAccess?.read === true}
-								collectionId={docsAccess?.collectionId ?? null}
+
 								view={docsView}
 								setView={selectActivityView}
 								trackerTitle={currentTracker?.title}

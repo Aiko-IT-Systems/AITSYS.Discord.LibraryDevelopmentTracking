@@ -19,6 +19,15 @@ internal sealed class GuildRoleSettings
 {
 	internal const string TrackerStartingPage = "trackers";
 	internal const string ManageAppsStartingPage = "test-bots";
+	internal const string DocsStartingPage = "docs";
+
+	internal static string ResolveStartingPage(string? page, bool hideTracker, bool hideDocs)
+		=> (page, hideTracker, hideDocs) switch
+		{
+			(DocsStartingPage, _, false) => DocsStartingPage,
+			(ManageAppsStartingPage, _, _) or (_, true, _) => ManageAppsStartingPage,
+			_ => TrackerStartingPage
+		};
 
 	public required string GuildId { get; set; }
 	public string? ApplicationRoleId { get; set; }

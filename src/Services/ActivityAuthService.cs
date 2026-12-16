@@ -513,9 +513,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			await using var scope = trackerScopeFactory.CreateAsyncScope();
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			var settings = await GuildRoleSettings.FindAsync(db, guildId, timeout.Token);
-			return settings is { HideTrackerTab: true } or { StartingPage: GuildRoleSettings.ManageAppsStartingPage }
-				? GuildRoleSettings.ManageAppsStartingPage
-				: GuildRoleSettings.TrackerStartingPage;
+			return GuildRoleSettings.ResolveStartingPage(settings?.StartingPage, settings?.HideTrackerTab is true, settings?.HideDocsTab is true);
 		}
 		catch (Exception ex) when (ex is DbException or TimeoutException || ex is OperationCanceledException && !token.IsCancellationRequested)
 		{
@@ -532,7 +530,11 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 			var settings = await GuildRoleSettings.FindAsync(db, guildId, token);
 			if (settings is not null)
-				response = response with { StartingPage = settings.StartingPage, HideTrackerTab = settings.HideTrackerTab };
+				response = response with
+				{
+					StartingPage = GuildRoleSettings.ResolveStartingPage(settings.StartingPage, settings.HideTrackerTab, settings.HideDocsTab),
+					HideTrackerTab = settings.HideTrackerTab
+				};
 		}
 
 		if (this.HasFullAdminOverride(session))

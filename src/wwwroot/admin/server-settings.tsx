@@ -32,6 +32,7 @@ type RoleField =
 const startingPages = [
 	{ value: "trackers", label: "Tracker" },
 	{ value: "test-bots", label: "Manage Apps" },
+	{ value: "docs", label: "Docs" },
 ] as const;
 type StartingPage = (typeof startingPages)[number]["value"];
 type Draft = Record<RoleField, string | null> & {
@@ -325,7 +326,7 @@ function draftOf(value: Snapshot): Draft {
 		libraryRoleMappingsEnabled: value.libraryRoleMappingsEnabled ?? false,
 		allowTestingShowcases: value.allowTestingShowcases ?? false,
 		startingPage:
-			value.startingPage === "test-bots" ? "test-bots" : "trackers",
+			value.startingPage === "test-bots" || value.startingPage === "docs" ? value.startingPage : "trackers",
 		hideDocsTab: value.hideDocsTab ?? false,
 		docsCollectionId: value.docsCollectionId ?? "",
 	hideTrackerTab: value.hideTrackerTab ?? false,
@@ -732,11 +733,13 @@ export function ServerSettingsPanel({
 								<Select<StartingPage>
 									label="Starting page"
 									fullWidth
-									disabled={busy || readOnly || draft.hideTrackerTab}
+									disabled={busy || readOnly}
 									value={
-										draft.hideTrackerTab ? "test-bots" : draft.startingPage
+										draft.startingPage === "docs" && !draft.hideDocsTab ? "docs"
+											: draft.hideTrackerTab || draft.startingPage === "test-bots" ? "test-bots" : "trackers"
 									}
-									options={[...startingPages]}
+									options={startingPages.filter(({ value }) =>
+										(value !== "trackers" || !draft.hideTrackerTab) && (value !== "docs" || !draft.hideDocsTab))}
 									onChange={(startingPage) =>
 										updateDraft((previous) => ({
 											...previous,
@@ -747,7 +750,7 @@ export function ServerSettingsPanel({
 							</SettingRow>
 							<SettingRow
 								label="Tracker tab"
-								description="Hide Tracker and open Manage Apps for members who have access."
+								description="Hide Tracker and Libraries. Members can still start on Docs or Manage Apps."
 							>
 								<Switch
 									label="Hide Tracker tab"
@@ -1148,7 +1151,7 @@ export function ServerSettingsPanel({
 										kept.
 									</Text>
 								)}
-							{!draft.hideTrackerTab && draft.startingPage !==
+							{draft.startingPage !==
 								draftOf(editor.snapshot).startingPage && (
 								<Text tag="p" variant="text-sm/normal">
 									New Activity launches in this server will

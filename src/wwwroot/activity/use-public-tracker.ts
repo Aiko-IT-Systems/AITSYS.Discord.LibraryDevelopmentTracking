@@ -58,7 +58,7 @@ export function startupPage() {
 export function canStartPublicTracker() {
 	const launch = new URLSearchParams(window.location.search);
 	const page = startupPage();
-	return !launch.get("custom_id") && page !== "test-bots" && page !== "pending";
+	return !launch.get("custom_id") && page !== "test-bots" && page !== "docs" && page !== "pending";
 }
 
 export function usePublicTracker(enabled: boolean) {

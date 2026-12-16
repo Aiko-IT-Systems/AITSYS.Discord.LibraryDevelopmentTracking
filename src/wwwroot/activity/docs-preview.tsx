@@ -190,16 +190,16 @@ function scrollToDocsAnchor(target: Element) {
 }
 
 export function DocsPreview({
-	view,
+	view: requestedView,
 	setView,
 	trackerTitle,
 	trackerSha,
 	onLinkError,
 	authenticated = false,
-	collectionId = null,
+
 }: {
 	authenticated?: boolean;
-	collectionId?: string | null;
+
 	view: DocsPreviewView;
 	setView: (view: DocsPreviewView) => void;
 	trackerTitle?: string;
@@ -207,6 +207,7 @@ export function DocsPreview({
 	onLinkError: (cause: unknown) => void;
 }) {
 	const [bundle, setBundle] = useState<Bundle | null>(null);
+	const view = bundle?.collection ? "docs" : requestedView;
 	const [error, setError] = useState("");
 	const [changeResult, setChangeResult] = useState<ChangeResult | null>(null);
 	const [version, setVersion] = useState(0);
@@ -267,16 +268,17 @@ export function DocsPreview({
 		void loadPreview<Bundle>("/", request.signal, authenticated)
 			.then((next) => {
 				if (request.signal.aborted) return;
-				if (next.collection ? next.head !== collectionId?.replaceAll("-", "") : collectionId !== null)
-					throw new Error("The Docs source changed. Reopen the Docs tab to load the current source.");
-				if (next.collection) setPageSlug(next.pages[0]?.slug ?? "");
+
+				setPageSlug((current) => next.pages.some((page) => page.slug === current)
+					? current
+					: next.pages[0]?.slug ?? "");
 				setBundle(next);
 			})
 			.catch((cause) => {
 				if (!request.signal.aborted) setError(cause.message);
 			});
 		return () => request.abort();
-	}, [authenticated, collectionId, version]);
+	}, [authenticated, version]);
 
 	useEffect(() => {
 		setActiveChange(null);
@@ -284,7 +286,7 @@ export function DocsPreview({
 	}, [trackerSha, head]);
 
 	useEffect(() => {
-		if (!trackerSha || !head || collectionId) return;
+		if (!trackerSha || !head || bundle?.collection) return;
 		const request = new AbortController();
 		void loadPreview<Change>(
 			"/change?" + new URLSearchParams({ sha: trackerSha, head }),
@@ -309,7 +311,7 @@ export function DocsPreview({
 					});
 			});
 		return () => request.abort();
-	}, [authenticated, collectionId, trackerSha, head, version]);
+	}, [authenticated, bundle?.collection, trackerSha, head, version]);
 
 	const currentResult =
 		changeResult?.trackerSha === trackerSha &&

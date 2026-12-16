@@ -1,13 +1,13 @@
 import { Heading } from "@discord/mana";
 
-export function ActivityStartupSkeleton() {
+export function ActivityStartupSkeleton({ page = "Manage Apps" }: { page?: "Manage Apps" | "Docs" }) {
 	return (
 		<main
 			className="main-content activity-startup-skeleton"
-			aria-label="Loading Manage Apps"
+			aria-label={"Loading " + page}
 			aria-busy="true"
 		>
-			<Heading level={2}>Manage Apps</Heading>
+			<Heading level={2}>{page}</Heading>
 			<div className="activity-startup-skeleton-body" aria-hidden="true">
 				<span className="skeleton-block skeleton-description" />
 				<div className="activity-startup-skeleton-list">
