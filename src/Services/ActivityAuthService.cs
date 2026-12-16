@@ -95,7 +95,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		return HostAllowlist.GetDiscordActivityHost(application.Id);
 	}
 
-	public async Task<AuthExchangeResult> ExchangeCodeAsync(string code, string? instanceId, string? requestedChannelId)
+	public async Task<AuthExchangeResult> ExchangeCodeAsync(string code, string? instanceId, string? requestedChannelId, DiscordProxyLaunch? proxyLaunch)
 	{
 		var application = await this.GetApplicationInfoAsync(forceRefresh: false);
 		var oauthApplicationId = this._config.DesignMode.IsActive
@@ -137,7 +137,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		// cache. Keep this bypass scoped to the guarded local preview process.
 		var launchContext = this._config.DesignMode.IsActive
 			? null
-			: await this.ResolveLaunchContextAsync(requestedChannelId, instanceId, user.Id);
+			: await this.ResolveLaunchContextAsync(requestedChannelId, instanceId, user.Id, BindProxyLaunch(proxyLaunch, application.Id, user.Id));
 
 		var authorization = this.IsDesignModeAdmin
 			? new AuthorizationSnapshot(true, false, false, false, false)
@@ -156,27 +156,56 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		return new AuthExchangeResult(StoredDiscordAccessToken.FromDiscordToken(token), user, authorization, guilds, launchContext, type, libraries?.ToArray());
 	}
 
-	public async Task<ActivityLaunchContext?> ResolveLaunchContextAsync(string? channelId, string? instanceId, ulong userId)
-	{
-		if (string.IsNullOrWhiteSpace(instanceId))
-			return null;
+	internal DiscordProxyLaunch? BindProxyLaunch(DiscordProxyLaunch? launch, ulong userId)
+		=> BindProxyLaunch(launch, this.GetKnownProxyApplicationId(), userId);
 
-		if (instanceId is ApplicationChannelInstanceId && channelId is not null)
+	internal static DiscordProxyLaunch? BindProxyLaunch(DiscordProxyLaunch? launch, ulong? applicationId, ulong userId)
+	{
+		if (launch?.Surface is null)
+			return null;
+		if (launch.ApplicationId != applicationId || launch.UserId != userId)
+			throw new UnauthorizedAccessException("The signed Discord launch does not match this session.");
+		return launch;
+	}
+
+	internal static (ulong ChannelId, ulong? GuildId)? ResolveApplicationChannelTarget(DiscordProxyLaunch? launch, string? channelId, string? instanceId)
+	{
+		if (launch is { Surface: DiscordProxySurface.AppChannel })
+		{
+			if (launch.ChannelId is not { } signedChannel || launch.GuildId is not { } signedGuild)
+				throw new UnauthorizedAccessException("The signed App Channel launch has no channel or server.");
+			if (!string.IsNullOrEmpty(channelId) && !string.Equals(channelId, DiscordSnowflake.Format(signedChannel), StringComparison.Ordinal))
+				throw new UnauthorizedAccessException("The requested App Channel does not match the signed Discord launch.");
+			return (signedChannel, signedGuild);
+		}
+
+		if (launch?.Surface is not null || instanceId is not ApplicationChannelInstanceId || channelId is null)
+			return null;
+		if (!DiscordSnowflake.TryParse(channelId, out var legacyChannelId))
+			throw new UnauthorizedAccessException("The Discord application channel could not be verified.");
+		return (legacyChannelId, null);
+	}
+
+	public async Task<ActivityLaunchContext?> ResolveLaunchContextAsync(string? channelId, string? instanceId, ulong userId, DiscordProxyLaunch? launch)
+	{
+		if (ResolveApplicationChannelTarget(launch, channelId, instanceId) is { } target)
 		{
 			try
 			{
-				var channel = await this._discordClient.GetChannelAsync(ulong.Parse(channelId), fetch: true);
+				var channel = await this._discordClient.GetChannelAsync(target.ChannelId, fetch: true);
 				if (channel.Type is not ChannelType.Application)
 					throw new UnauthorizedAccessException("The Discord activity instance is not in an application channel.");
 
-				if (channel.GuildId is not { } guildId || !this._discordClient.Guilds.TryGetValue(guildId, out var guild))
+				if (channel.GuildId is not { } guildId
+					|| target.GuildId is { } signedGuild && guildId != signedGuild
+					|| !this._discordClient.Guilds.TryGetValue(guildId, out var guild))
 					throw new UnauthorizedAccessException("The Discord application channel's guild could not be verified.");
 
 				var member = await guild.TryGetMemberAsync(userId, fetch: true);
 				return member is null || (channel.PermissionsFor(member) & Permissions.AccessChannels) != Permissions.AccessChannels
 					? throw new UnauthorizedAccessException("You do not have access to this Discord application channel.")
 					: new ActivityLaunchContext(
-					instanceId,
+					string.IsNullOrWhiteSpace(instanceId) ? ApplicationChannelInstanceId : instanceId,
 					null,
 					channel.Id.ToString(),
 					channel.Type.ToString(),
@@ -185,10 +214,13 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			}
 			catch (Exception ex)
 			{
-				this._logger.LogWarning("Failed to resolve channel {ChannelId} for user {UserId}. Exception: {Exception}", channelId.Replace("\r", string.Empty).Replace("\n", string.Empty), userId, ex.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty));
+				this._logger.LogWarning("Failed to resolve channel {ChannelId} for user {UserId}. Exception: {Exception}", target.ChannelId, userId, ex.ToString().Replace("\r", string.Empty).Replace("\n", string.Empty));
 				throw new UnauthorizedAccessException("The Discord activity instance could not be validated.");
 			}
 		}
+
+		if (string.IsNullOrWhiteSpace(instanceId))
+			return null;
 
 		var instance = await this.GetActivityInstanceAsync(instanceId);
 		if (instance is null)
@@ -445,11 +477,12 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 	}
 
 	internal ulong? GetStartupGuild(DiscordProxyLaunch? launch)
+		=> launch?.GuildForApplication(this.GetKnownProxyApplicationId());
+
+	private ulong? GetKnownProxyApplicationId()
 	{
-		ulong? applicationId;
 		lock (this._gate)
-			applicationId = this._cachedApplicationInfo?.Application.Id;
-		return launch?.GuildForApplication(applicationId ?? this._discordClient.CurrentApplication?.Id);
+			return this._cachedApplicationInfo?.Application.Id ?? this._discordClient.CurrentApplication?.Id;
 	}
 
 	// A signed guild can choose the initial layout, not grant access to data or actions.

@@ -10,6 +10,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
+using DisCatSharp.Enums;
 using DisCatSharp.Exceptions;
 
 using Microsoft.AspNetCore.Builder;
@@ -43,14 +44,19 @@ public sealed partial class DiscordBot
 			if (session is not null)
 			{
 				var instanceId = context.Request.Query["instance_id"].ToString();
-				if (!auth.IsDesignModeActive
-					&& (instanceId is ActivityAuthService.ApplicationChannelInstanceId
-						|| !string.Equals(session.LaunchContext?.InstanceId ?? string.Empty, instanceId, StringComparison.Ordinal)))
+				if (!auth.IsDesignModeActive)
 				{
 					try
 					{
-						var refreshedLaunchContext = await auth.ResolveLaunchContextAsync(requestedChannelId, instanceId, session.UserId);
-						session = sessions.UpdateLaunchContext(session.SessionId, refreshedLaunchContext) ?? session;
+						var proxyLaunch = auth.BindProxyLaunch(context.Features.Get<DiscordProxyLaunch>(), session.UserId);
+						if (proxyLaunch?.Surface is DiscordProxySurface.AppChannel
+							|| instanceId is ActivityAuthService.ApplicationChannelInstanceId
+							|| !string.Equals(session.LaunchContext?.InstanceId ?? string.Empty, instanceId, StringComparison.Ordinal)
+							|| proxyLaunch?.Surface is DiscordProxySurface.Activity && session.LaunchContext?.LocationKind == nameof(ChannelType.Application))
+						{
+							var refreshedLaunchContext = await auth.ResolveLaunchContextAsync(requestedChannelId, instanceId, session.UserId, proxyLaunch);
+							session = sessions.UpdateLaunchContext(session.SessionId, refreshedLaunchContext) ?? session;
+						}
 					}
 					catch (UnauthorizedAccessException ex)
 					{
@@ -95,7 +101,7 @@ public sealed partial class DiscordBot
 
 			try
 			{
-				var exchange = await auth.ExchangeCodeAsync(payload.Code, payload.InstanceId, payload.ChannelId);
+				var exchange = await auth.ExchangeCodeAsync(payload.Code, payload.InstanceId, payload.ChannelId, context.Features.Get<DiscordProxyLaunch>());
 				var ttl = TimeSpan.FromMinutes(Math.Max(5, config.DiscordConfig.SessionTtlMinutes));
 				var session = sessions.CreateSession(exchange.User, exchange.Authorization, exchange.Guilds.Select(g => g.Id), exchange.Token, ttl, exchange.LaunchContext, exchange.Type, exchange.Libraries);
 				var libraryNames = await auth.ResolveLibraryNamesAsync(session.Libraries, context.RequestAborted);

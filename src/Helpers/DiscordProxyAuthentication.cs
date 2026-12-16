@@ -13,7 +13,13 @@ using Org.BouncyCastle.Crypto.Signers;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
-internal sealed record DiscordProxyLaunch(ulong ApplicationId, ulong UserId, ulong? GuildId, ulong? ChannelId)
+internal enum DiscordProxySurface
+{
+	Activity = 0,
+	AppChannel = 1
+}
+
+internal sealed record DiscordProxyLaunch(ulong ApplicationId, ulong UserId, ulong? GuildId, ulong? ChannelId, DiscordProxySurface? Surface)
 {
 	internal ulong? GuildForApplication(ulong? applicationId)
 		=> this.ApplicationId == applicationId ? this.GuildId : null;
@@ -125,10 +131,23 @@ internal static class DiscordProxyAuthentication
 		// Older payloads can pass the existing proxy gate but supply no layout context.
 		if (ReadSnowflake(payloadData, "application_id") is { } applicationId
 			&& ReadSnowflake(payloadData, "user_id") is { } userId)
-			launch = new DiscordProxyLaunch(applicationId, userId, ReadSnowflake(payloadData, "guild_id"), ReadSnowflake(payloadData, "channel_id"));
+			launch = new DiscordProxyLaunch(applicationId, userId, ReadSnowflake(payloadData, "guild_id"), ReadSnowflake(payloadData, "channel_id"), ReadSurface(payloadData));
 
 		success = true;
 		return true;
+	}
+
+	private static DiscordProxySurface? ReadSurface(JsonElement payload)
+	{
+		if (!payload.TryGetProperty("surface", out var value) || value.ValueKind is not JsonValueKind.Number || !value.TryGetInt32(out var surface))
+			return null;
+
+		return surface switch
+		{
+			(int)DiscordProxySurface.Activity => DiscordProxySurface.Activity,
+			(int)DiscordProxySurface.AppChannel => DiscordProxySurface.AppChannel,
+			_ => null
+		};
 	}
 
 	private static ulong? ReadSnowflake(JsonElement payload, string key)
