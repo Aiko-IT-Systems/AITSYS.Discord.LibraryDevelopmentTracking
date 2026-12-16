@@ -104,6 +104,7 @@ export function ActivityNavigation({
 	onOpenStaffRequests: () => void;
 	showError: (cause: unknown, title?: string) => void;
 }) {
+	const showTrackerPicker = canViewTracker && (trackerView || !!docsView);
 	const trackerOptions = trackers.map((tracker) => ({
 		value: tracker.id,
 		label: tracker.isActive ? tracker.name : `${tracker.name} (Disabled)`,
@@ -115,7 +116,7 @@ export function ActivityNavigation({
 		>
 			<div
 				className="navigation-primary"
-				data-tracker-view={trackerView || !!docsView}
+				data-tracker-view={showTrackerPicker}
 			>
 				<header className="sidebar-header">
 					<AppBrandingIcon className="small" />
@@ -149,7 +150,7 @@ export function ActivityNavigation({
 						</TabBar>
 					)}
 				</header>
-				{(trackerView || docsView) && (
+				{showTrackerPicker && (
 					<div
 						className="topbar-tracker-controls"
 						onKeyDownCapture={(event) => {
