@@ -125,6 +125,7 @@ export function useTrackerSelection({
 		preserve = false,
 		targetCustomId?: string | null,
 		background = preserve,
+		publicKey?: () => string | null,
 	) {
 		if (background && foregroundTrackerListRequestId.current !== null)
 			return false;
@@ -142,6 +143,7 @@ export function useTrackerSelection({
 			const features = await fetchActivityJson<
 				Array<{
 					id: string;
+					key: string;
 					customId: string;
 					title: string;
 					isActive?: boolean;
@@ -150,6 +152,7 @@ export function useTrackerSelection({
 			if (listRequest !== trackerListRequestId.current) return true;
 			const loaded: TrackerListItem[] = features.map((feature) => ({
 				id: feature.id,
+				key: feature.key,
 				name: feature.title,
 				customId: feature.customId,
 				isActive: feature.isActive !== false,
@@ -179,9 +182,13 @@ export function useTrackerSelection({
 			const linked = targetCustomId
 				? loaded.find((tracker) => tracker.customId === targetCustomId)
 				: undefined;
+			const previewKey = publicKey?.();
+			const preview = previewKey
+				? loaded.find((tracker) => tracker.key === previewKey && tracker.isActive)
+				: undefined;
 			const previousId = selectedIdRef.current;
 			const nextId =
-				linked?.id ??
+				linked?.id ?? preview?.id ??
 				(preserve && loaded.some((tracker) => tracker.id === previousId)
 					? previousId
 					: (loaded[0]?.id ?? null));

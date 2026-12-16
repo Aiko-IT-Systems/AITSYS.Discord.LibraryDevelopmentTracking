@@ -4243,3 +4243,40 @@ tr.docs-preview-changed> :first-child {
 .tracker-cross-link:hover {
 	text-decoration: underline;
 }
+
+/* Sign-in status does not block the public Tracker controls. */
+.activity-sign-in-status-content,
+.activity-sign-in-status-copy {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.activity-sign-in-status {
+	position: fixed;
+	z-index: 15;
+	inset-inline-end: 16px;
+	inset-block-end: max(16px, calc(env(safe-area-inset-bottom, 0px) + 8px));
+	max-width: calc(100% - 32px);
+	pointer-events: none;
+}
+
+.activity-sign-in-status > * {
+	box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.activity-sign-in-status button {
+	pointer-events: auto;
+}
+
+.activity-sign-in-status-copy {
+	min-width: 0;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+	.activity-sign-in-status {
+		inset-inline-end: 8px;
+		inset-block-end: var(--docs-floating-bottom);
+		max-width: calc(100% - 16px);
+	}
+}

@@ -58,7 +58,7 @@ export function TrackerDashboard({
 	hasTrackers: boolean;
 	onOpenDocs?: () => void;
 	currentTracker: TrackerDetails | null;
-	viewer: ViewerIdentity;
+	viewer?: ViewerIdentity;
 	shareBusy: boolean;
 	shareCurrentActivity: () => Promise<void>;
 	shareChartBusy: string | null;
@@ -71,6 +71,7 @@ export function TrackerDashboard({
 	onOpenLibrary: (key: string) => void;
 	showError: (cause: unknown, title?: string) => void;
 }) {
+	const readOnly = !viewer;
 	const trackerDisabled = currentTracker?.isActive === false;
 	const trackerReferences = currentTracker?.references ?? [];
 	const gremlinDocumentationCommitUrl = trackerReferences.find(
@@ -160,7 +161,7 @@ export function TrackerDashboard({
 											)}
 										</time>
 									) : (
-										"Loaded from database"
+										readOnly ? "Published feature" : "Loaded from database"
 									)}
 								</div>
 								<Heading level={2}>
@@ -182,7 +183,7 @@ export function TrackerDashboard({
 												: LalaCatSmugIcon
 										}
 										disabled={
-											!gremlinDocumentationCommitUrl
+											readOnly || !gremlinDocumentationCommitUrl
 										}
 										onClick={() =>
 											gremlinDocumentationCommitUrl &&
@@ -210,7 +211,7 @@ export function TrackerDashboard({
 										tooltip="Open documentation pull request"
 										variant="secondary"
 										icon={GitHubIcon}
-										disabled={!documentationPullRequestUrl}
+										disabled={readOnly || !documentationPullRequestUrl}
 										onClick={() =>
 											documentationPullRequestUrl &&
 											void openActivityLink(
@@ -258,7 +259,7 @@ export function TrackerDashboard({
 										icon={GroupPlusIcon}
 										loading={shareBusy}
 										disabled={
-											trackerDisabled ||
+											readOnly || trackerDisabled ||
 											!currentTracker.customId
 										}
 										onClick={() =>
@@ -269,7 +270,7 @@ export function TrackerDashboard({
 							</div>
 						</header>
 						<details
-							key={currentTracker.id}
+							key={currentTracker.key}
 							className="tracker-media-details"
 						>
 							<summary className="tracker-media-summary">
@@ -291,7 +292,7 @@ export function TrackerDashboard({
 									currentTracker.description ||
 									"No description is available."
 								}
-								onLinkError={(error) =>
+								onLinkError={readOnly ? undefined : (error) =>
 									showError(error, "Could not open link")
 								}
 							/>
@@ -524,6 +525,7 @@ export function TrackerDashboard({
 												variant="secondary"
 												size="md"
 												icon={ArrowAngleRightUpIcon}
+												disabled={readOnly}
 												loading={
 													shareChartBusy ===
 													"language"
@@ -548,7 +550,6 @@ export function TrackerDashboard({
 								</article>
 							</section>
 							<LibrariesTable
-								key={viewer.id}
 								tracker={currentTracker}
 								onOpenLibrary={onOpenLibrary}
 								canEditLibrary={canEditLibrary}
@@ -564,9 +565,9 @@ export function TrackerDashboard({
 								onOpenLibraryAudit={(library) =>
 									void openLibraryAudit(library)
 								}
-								canFilterOwn={!!viewer.libraries?.length}
-								ownLibraryNames={viewer.libraries ?? []}
-								viewerId={viewer.id}
+								canFilterOwn={!!viewer?.libraries?.length}
+								ownLibraryNames={viewer?.libraries ?? []}
+								viewerId={viewer?.id ?? ""}
 							/>
 						</>
 					)}

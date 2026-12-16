@@ -136,7 +136,7 @@ export function ActivityNavigation({
 									icon={ClipboardListIcon}
 								/>
 							)}
-							{canViewTracker && (
+							{viewer && canViewTracker && (
 								<ActivityViewTab id="libraries" label="Libraries" icon={BookIcon} />
 							)}
 							{canPreviewDocs && (
@@ -219,24 +219,26 @@ export function ActivityNavigation({
 							)}
 						</TabBar>
 					)}
-					<ActivityInbox
-						open={inboxOpen}
-						onOpenChange={setInboxOpen}
-						trackers={canViewTracker ? trackers : []}
-						pendingWork={pendingWorkByFeature}
-						localPreview={localPendingPreview}
-						viewerId={viewer?.id}
-						botSnapshot={botSnapshot}
-						onReadUpdates={onReadUpdates}
-						onReadError={showError}
-						staffPending={staffPending}
-						onOpenTesting={() => selectActivityView("test-bots")}
-						onOpenStaffRequests={onOpenStaffRequests}
-						onOpenTracker={(id) => {
-							selectActivityView("trackers");
-							void selectTracker(id);
-						}}
-					/>
+					{viewer && (
+						<ActivityInbox
+							open={inboxOpen}
+							onOpenChange={setInboxOpen}
+							trackers={canViewTracker ? trackers : []}
+							pendingWork={pendingWorkByFeature}
+							localPreview={localPendingPreview}
+							viewerId={viewer?.id}
+							botSnapshot={botSnapshot}
+							onReadUpdates={onReadUpdates}
+							onReadError={showError}
+							staffPending={staffPending}
+							onOpenTesting={() => selectActivityView("test-bots")}
+							onOpenStaffRequests={onOpenStaffRequests}
+							onOpenTracker={(id) => {
+								selectActivityView("trackers");
+								void selectTracker(id);
+							}}
+						/>
+					)}
 					{viewer && (
 						<ViewerAvatar viewer={viewer} onError={showError} />
 					)}

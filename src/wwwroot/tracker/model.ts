@@ -1,5 +1,6 @@
 export type TrackerListItem = {
 	id: string;
+	key: string;
 	name: string;
 	customId: string;
 	isActive: boolean;

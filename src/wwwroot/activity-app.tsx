@@ -10,6 +10,13 @@ import {
 import { useVisibleRefresh } from "./activity/use-visible-refresh";
 import { Button, RefreshIcon } from "@discord/mana";
 import { ActivityNavigation } from "./activity/activity-navigation";
+import { ActivitySignInStatus } from "./activity/activity-sign-in-status";
+import {
+	canStartPublicTracker,
+	isAppChannelLaunch,
+	rememberTrackerLaunch,
+	usePublicTracker,
+} from "./activity/use-public-tracker";
 import { ActivitySectionStatus } from "./activity/activity-heading";
 import { DocsPreview } from "./activity/docs-preview";
 import { gremlinCommitSha } from "./tracker/gremlin-commit";
@@ -84,6 +91,15 @@ export function App() {
 	} = useActivitySession();
 	const [authAttempt, setAuthAttempt] = useState(0);
 	const [showAuthRetry, setShowAuthRetry] = useState(false);
+	const [authNeedsReload, setAuthNeedsReload] = useState(false);
+	const [publicFirst, setPublicFirst] = useState(canStartPublicTracker);
+	const [appChannelLaunch] = useState(isAppChannelLaunch);
+	const publicTracker = usePublicTracker(publicFirst);
+	function retrySignIn() {
+		setShowAuthRetry(false);
+		setAuthNeedsReload(false);
+		setAuthAttempt((attempt) => attempt + 1);
+	}
 	const [localPendingPreview, setLocalPendingPreview] = useState(false);
 	const [designPresencePreview, setDesignPresencePreview] = useState(false);
 	const localPendingPreviewRef = useRef(false);
@@ -203,6 +219,9 @@ export function App() {
 	const adminView = activeView === "admin";
 	const testingView = activeView === "test-bots";
 	const trackerView = activeView === "trackers";
+	const showPublicTracker = publicFirst && trackerView && canViewTracker;
+	const showActivityShell = !!session || showPublicTracker;
+	const showSignedInNavigation = !!session && !showPublicTracker;
 	const librariesView = activeView === "libraries";
 	const libraryScope = (sessionUserId ?? "") + ":" + (session?.activeGuildId ?? "");
 	const [librarySelection, setLibrarySelection] = useState<{ scope: string; key: string } | null>(null);
@@ -277,6 +296,25 @@ export function App() {
 		showError,
 	});
 	const trackerDisabled = currentTracker?.isActive === false;
+	const handoffKey = useRef<string | null>(null);
+	const finishPublicHandoff = useEffectEvent(() => {
+		if (!liveUpdatesReady || !session || !showPublicTracker || loadingDetails) return;
+		const key = publicTracker.latestKey.current;
+		if (!key || currentTracker?.key === key) {
+			setPublicFirst(false);
+			return;
+		}
+		const target = trackers.find((tracker) => tracker.key === key && tracker.isActive);
+		if (!target || handoffKey.current === key) {
+			setPublicFirst(false);
+			return;
+		}
+		handoffKey.current = key;
+		void selectTracker(target.id);
+	});
+	useEffect(() => {
+		finishPublicHandoff();
+	}, [liveUpdatesReady, session, showPublicTracker, loadingDetails, currentTracker, publicTracker.selectedKey]);
 	const docsCatalogKey =
 		docsView && docsAccess?.read === true
 			? trackers
@@ -315,6 +353,7 @@ export function App() {
 	}, [adminView]);
 
 	function selectActivityView(nextView: string | number) {
+		if (!session) return;
 		if (
 			nextView !== "trackers" &&
 			nextView !== "libraries" &&
@@ -332,6 +371,7 @@ export function App() {
 		if ((nextView === "trackers" || nextView === "libraries") && !canViewTracker) return;
 		if (nextView === "test-bots" && !canUseTesting) return;
 		if (nextView === "admin" && !canViewAdmin) return;
+		setPublicFirst(false);
 		if (nextView === view) return;
 		setInboxOpen(false);
 		setView(nextView);
@@ -384,6 +424,9 @@ export function App() {
 					)
 						setView("test-bots");
 				}
+				rememberTrackerLaunch(newSession);
+				if (customId || newSession.hideTrackerTab || newSession.startingPage === "test-bots")
+					setPublicFirst(false);
 				setSession(newSession);
 				const previewPendingWork =
 					config.localDevActive ||
@@ -408,7 +451,7 @@ export function App() {
 							emoji: { name: "CAPV2", id: "1342549467731333172" },
 						},
 					});
-				await loadTrackers(false, customId);
+				await loadTrackers(false, customId, false, () => publicTracker.latestKey.current);
 				if (alive) setLiveUpdatesReady(true);
 			} catch (cause) {
 				if (!alive) return;
@@ -416,6 +459,7 @@ export function App() {
 					setAuth("Sign-in paused", 45, cause.message);
 					setShowAuthRetry(true);
 				} else {
+					setAuthNeedsReload(cause instanceof ActivityReloadRequiredError);
 					setAuth(
 						cause instanceof ActivityReloadRequiredError
 							? "Could not authenticate."
@@ -538,18 +582,16 @@ export function App() {
 	}
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
-			{!session ? (
+			{!session && !showPublicTracker && !appChannelLaunch && (
 				<ActivityAuthCard
 					authMessage={authMessage}
 					authProgress={authProgress}
 					authDetail={authDetail}
 					authFailed={authFailed}
-					onRetry={showAuthRetry ? () => {
-						setShowAuthRetry(false);
-						setAuthAttempt((attempt) => attempt + 1);
-					} : undefined}
+					onRetry={showAuthRetry ? retrySignIn : undefined}
 				/>
-			) : (
+			)}
+			{showActivityShell && (
 				<>
 					<ActivityNavigation
 						trackerView={trackerView}
@@ -558,19 +600,19 @@ export function App() {
 						adminView={adminView}
 						testingView={testingView}
 						docsView={docsView}
-						canPreviewDocs={canPreviewDocs}
-						canUseTesting={canUseTesting}
-						canViewAdmin={canViewAdmin}
+						canPreviewDocs={showSignedInNavigation && canPreviewDocs}
+						canUseTesting={showSignedInNavigation && canUseTesting}
+						canViewAdmin={showSignedInNavigation && canViewAdmin}
 						selectActivityView={selectActivityView}
-						trackers={trackers}
-						selectedId={selectedId}
-						loadingTrackers={loadingTrackers}
-						selectTracker={selectTracker}
+						trackers={showPublicTracker ? publicTracker.trackers : trackers}
+						selectedId={showPublicTracker ? publicTracker.selectedKey : selectedId}
+						loadingTrackers={showPublicTracker ? publicTracker.loadingList : loadingTrackers}
+						selectTracker={showPublicTracker ? async (key) => publicTracker.select(key) : selectTracker}
 						inboxOpen={inboxOpen}
 						setInboxOpen={setInboxOpen}
 						localPendingPreview={localPendingPreview}
 						pendingWorkByFeature={pendingWorkByFeature}
-						viewer={viewer}
+						viewer={showSignedInNavigation ? viewer : undefined}
 						showError={showError}
 						botSnapshot={testingSnapshot}
 						onReadUpdates={persistInboxReads}
@@ -598,6 +640,12 @@ export function App() {
 						}
 					/>
 					<main className="main-content" ref={mainContentRef}>
+						{showPublicTracker && publicTracker.failed && (
+							<ActivitySectionStatus>
+								Public Tracker data is unavailable.{" "}
+								<Button text="Retry" size="sm" variant="secondary" onClick={publicTracker.retry} />
+							</ActivitySectionStatus>
+						)}
 						{docsView ? (
 							<DocsPreview
 								key={docsCatalogKey}
@@ -635,7 +683,7 @@ export function App() {
 								snapshot={testingSnapshot}
 								loadFailed={testingLoadFailed}
 								fetchActivityJson={fetchActivityJson}
-								initialGuildId={session.activeGuildId}
+								initialGuildId={session?.activeGuildId}
 								onError={showError}
 								onSuccess={(message) => {
 									clearError();
@@ -643,7 +691,7 @@ export function App() {
 								}}
 								refresh={refreshTesting}
 							/>
-						) : librariesView ? (
+						) : librariesView && session ? (
 							<LibraryFeatureListings
 								key={libraryScope}
 								selected={selectedLibraryKey}
@@ -677,21 +725,21 @@ export function App() {
 							/>
 						) : trackerView ? (
 							<TrackerDashboard
-								loadingDetails={loadingDetails}
-								hasTrackers={trackers.length > 0}
-								currentTracker={currentTracker}
+								loadingDetails={showPublicTracker ? publicTracker.loadingList || publicTracker.loadingDetail : loadingDetails}
+								hasTrackers={(showPublicTracker ? publicTracker.trackers : trackers).length > 0}
+								currentTracker={showPublicTracker ? publicTracker.currentTracker : currentTracker}
 								onOpenDocs={
-									canPreviewDocs
+									!showPublicTracker && canPreviewDocs
 										? () => selectActivityView("docs")
 										: undefined
 								}
-								viewer={session.user}
+								viewer={showPublicTracker ? undefined : session?.user}
 								shareBusy={shareBusy}
 								shareCurrentActivity={shareCurrentActivity}
 								shareChartBusy={shareChartBusy}
 								openShareChartDialog={openShareChartDialog}
 								languageChart={languageChart}
-								canEditLibrary={canEditLibrary}
+								canEditLibrary={showPublicTracker ? () => false : canEditLibrary}
 								libraryEditor={libraryEditor}
 								onOpenLibrary={(key) => {
 									selectLibrary(key);
@@ -711,7 +759,7 @@ export function App() {
 							</ActivitySectionStatus>
 						)}
 					</main>
-					{(trackerView || librariesView || docsView || adminView) && trackerUpdateStatus.issue && (
+					{!showPublicTracker && (trackerView || librariesView || docsView || adminView) && trackerUpdateStatus.issue && (
 						<div className="tracker-update-notice">
 							<span role="status">
 								{trackerUpdateStatus.issue === "disconnected"
@@ -732,6 +780,15 @@ export function App() {
 						</div>
 					)}
 				</>
+			)}
+
+			{!session && (showPublicTracker || appChannelLaunch) && (
+				<ActivitySignInStatus
+					failed={authFailed}
+					paused={showAuthRetry}
+					reloadRequired={authNeedsReload}
+					onRetry={retrySignIn}
+				/>
 			)}
 
 			<ShareChartModal
