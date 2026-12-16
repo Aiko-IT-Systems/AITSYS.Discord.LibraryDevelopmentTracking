@@ -90,6 +90,75 @@ const postJson = (body: object): RequestInit => ({
 	body: JSON.stringify(body),
 });
 
+type RegistrationVisibility = {
+	botPublic: boolean | null;
+	appChannelStatus?: "enabled" | "activity-only" | "not-embedded" | null;
+};
+
+function registrationVisibilityPath(guildId: string, applicationId: string) {
+	return guildId && isDiscordSnowflake(applicationId)
+		? `${testingSelfServiceEndpoint}/registration-visibility?${new URLSearchParams({ guildId, applicationId })}`
+		: "";
+}
+
+function useRegistrationVisibility(
+	path: string,
+	fetchActivityJson: ActivityJsonFetcher,
+) {
+	const [result, setResult] = useState<{ path: string; value: RegistrationVisibility | null } | null>(null);
+	const fetchVisibility = useEffectEvent((path: string, signal: AbortSignal) =>
+		fetchActivityJson<RegistrationVisibility>(path, { signal }),
+	);
+	useEffect(() => {
+		setResult(null);
+		if (!path) return;
+		const controller = new AbortController();
+		const settle = (value: RegistrationVisibility | null) => {
+			window.clearTimeout(deadline);
+			if (!controller.signal.aborted) setResult({ path, value });
+		};
+		const timer = window.setTimeout(() => {
+			void fetchVisibility(path, controller.signal).then(settle, () => settle(null));
+		}, 350);
+		const deadline = window.setTimeout(() => {
+			settle(null);
+			controller.abort();
+		}, 4500);
+		return () => {
+			controller.abort();
+			window.clearTimeout(timer);
+			window.clearTimeout(deadline);
+		};
+	}, [path]);
+	return {
+		visibility: result?.path === path ? result.value : null,
+		pending: !!path && result?.path !== path,
+	};
+}
+
+function AppChannelAvailabilityNotice({ status }: { status?: RegistrationVisibility["appChannelStatus"] }) {
+	if (status !== "activity-only" && status !== "not-embedded") return null;
+	return (
+		<InlineNotice type="warning">
+			<strong>
+				{status === "activity-only"
+					? "This app supports Activities only."
+					: "This app isn’t enabled as an Embedded App."}
+			</strong>{" "}
+			To use it in an App Channel, enable the App Channels surface in the Discord Developer Portal.
+		</InlineNotice>
+	);
+}
+
+function ManagedBotAppChannelNotice({ botId, guildId, fetchActivityJson }: {
+	botId: string;
+	guildId: string;
+	fetchActivityJson: ActivityJsonFetcher;
+}) {
+	const { visibility } = useRegistrationVisibility(registrationVisibilityPath(guildId, botId), fetchActivityJson);
+	return <AppChannelAvailabilityNotice status={visibility?.appChannelStatus} />;
+}
+
 function AppSlotNotice({ server }: { server: TestingServer }) {
 	const free = server.freeAppSlots;
 	if (free == null || server.appSlotLimit == null)
@@ -274,58 +343,22 @@ export function TestingSelfServicePanel({
 	const requestGuild = registrationOpen
 		? selectedGuild
 		: (addingServer?.guildId ?? "");
-	const visibilityPath =
-		requestGuild && isDiscordSnowflake(requestAppId)
-			? testingSelfServiceEndpoint +
-				"/registration-visibility?" +
-				new URLSearchParams({
-					guildId: requestGuild,
-					applicationId: requestAppId,
-				})
-			: "";
-	const [visibility, setVisibility] = useState<{
-		path: string;
-		botPublic: boolean | null;
-	} | null>(null);
-	const fetchVisibility = useEffectEvent(
-		(path: string, signal: AbortSignal) =>
-			fetchActivityJson<{ botPublic: boolean | null }>(path, { signal }),
+	const visibilityPath = registrationVisibilityPath(requestGuild, requestAppId);
+	const { visibility, pending: visibilityPending } = useRegistrationVisibility(
+		visibilityPath,
+		fetchActivityJson,
 	);
-	useEffect(() => {
-		setVisibility(null);
-		if (!visibilityPath) return;
-		const controller = new AbortController();
-		const settle = (botPublic: boolean | null) => {
-			window.clearTimeout(deadline);
-			if (!controller.signal.aborted)
-				setVisibility({ path: visibilityPath, botPublic });
-		};
-		const timer = window.setTimeout(() => {
-			void fetchVisibility(visibilityPath, controller.signal).then(
-				({ botPublic }) => settle(botPublic),
-				() => settle(null),
-			);
-		}, 350);
-		const deadline = window.setTimeout(() => {
-			settle(null);
-			controller.abort();
-		}, 4500);
-		return () => {
-			controller.abort();
-			window.clearTimeout(timer);
-			window.clearTimeout(deadline);
-		};
-	}, [visibilityPath]);
-	const visibilityPending =
-		!!visibilityPath && visibility?.path !== visibilityPath;
+	const requestAppChannelStatus = snapshot?.guilds.find(
+		(server) => server.id === requestGuild,
+	)?.allowAppChannelCreation
+		? visibility?.appChannelStatus : null;
 	const canSubmitRegistration =
 		!busy &&
 		!visibilityPending &&
 		!!selectedGuild &&
 		isDiscordSnowflake(botId.trim());
 	const privateBotNotice =
-		visibility?.path === visibilityPath &&
-		visibility.botPublic === false ? (
+		visibility?.botPublic === false ? (
 			<InlineNotice type="warning">
 				<strong>This bot is private.</strong> Enable Public Bot in the
 				Discord Developer Portal until registration is complete. You can
@@ -587,6 +620,7 @@ export function TestingSelfServicePanel({
 								).some((id) =>
 									hasPending(bot.botId, id, "removal"),
 								);
+								const appChannelGuild = snapshot.guilds.find((server) => server.allowAppChannelCreation && servers.has(server.id));
 								const expanded = expandedBots.has(bot.botId);
 								const serverListId =
 									"testing-servers-" + bot.botId;
@@ -702,6 +736,13 @@ export function TestingSelfServicePanel({
 												)}
 											</div>
 										</div>
+										{expanded && appChannelGuild && (
+											<ManagedBotAppChannelNotice
+												botId={bot.botId}
+												guildId={appChannelGuild.id}
+												fetchActivityJson={fetchActivityJson}
+											/>
+										)}
 										<ul
 											id={serverListId}
 											className="testing-server-list"
@@ -945,6 +986,7 @@ export function TestingSelfServicePanel({
 							disabled={busy}
 						/>
 						{privateBotNotice}
+						<AppChannelAvailabilityNotice status={requestAppChannelStatus} />
 						<TextInput
 							label="What are you testing? (optional)"
 							value={purpose}
@@ -1019,6 +1061,7 @@ export function TestingSelfServicePanel({
 								disabled={busy || !availableTargets.length}
 							/>
 							{privateBotNotice}
+							<AppChannelAvailabilityNotice status={requestAppChannelStatus} />
 							<TextInput
 								label="What are you testing? (optional)"
 								value={addingServer.note}

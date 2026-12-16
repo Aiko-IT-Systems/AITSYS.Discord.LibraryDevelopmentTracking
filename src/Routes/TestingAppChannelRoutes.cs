@@ -339,8 +339,16 @@ internal static partial class TestingAppChannelRoutes
 			catch (Exception ex) when (IsDiscordError(ex) || ex is DbUpdateException)
 			{
 				if (creatingAppChannel && ex is BadRequestException rejected)
+				{
+					var validation = DescribeCreateValidation(rejected.Errors);
 					logger.LogWarning("Discord rejected App Channel creation in guild {GuildId}. HTTP 400, Discord code {DiscordCode}, validation {Validation}, requested private {RequestedPrivate}, overwrite count {OverwriteCount}, trace {TraceId}.",
-						id, rejected.Code, DescribeCreateValidation(rejected.Errors), input.Private, overwriteCount, context.TraceIdentifier);
+						id, rejected.Code, validation, input.Private, overwriteCount, context.TraceIdentifier);
+					if (rejected.Code is 50035 && validation.Split(", ").Contains("body.application_id:APP_CHANNEL_APPLICATION_NOT_EMBEDDED", StringComparer.Ordinal))
+					{
+						const string message = "Discord says the selected application isn’t enabled for App Channels. Check its Activities settings in the Discord Developer Portal.";
+						return created.Count is 0 && updated is 0 ? Error(400, message) : Partial(created, updated, message);
+					}
+				}
 				else
 					logger.LogWarning(ex, "A Testing channel operation did not finish in guild {GuildId}.", id);
 				return Partial(created, updated, "Discord could not finish the channel change. Refresh before retrying.");

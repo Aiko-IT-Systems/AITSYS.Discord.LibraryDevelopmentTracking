@@ -28,6 +28,19 @@ if (args is ["--app-channel-diagnostics"])
 		&& TestingAppChannelRoutes.DescribeCreateValidation("{}") == "none",
 		"missing and malformed Discord diagnostics are safe");
 	Console.WriteLine("Passed: App Channel rejection diagnostics.");
+	foreach (var (surfaces, expected) in new (string, string?)[]
+	{
+		("[]", "not-embedded"), ("[0]", "activity-only"), ("[0,1]", "enabled"), ("[1]", "enabled"),
+		("[0,99]", null), ("null", null), ("[\"1\"]", null)
+	})
+	{
+		using var rpc = System.Text.Json.JsonDocument.Parse($$"""{"id":"123","bot_public":false,"embedded_surfaces":{{surfaces}}}""");
+		var result = ActivityTestBotSelfService.ParseRegistrationVisibility(rpc.RootElement, 123);
+		Expect(result is { BotPublic: false } && result.AppChannelStatus == expected, $"RPC surfaces {surfaces} are classified safely");
+		Expect(ActivityTestBotSelfService.ParseRegistrationVisibility(rpc.RootElement, 124) is { BotPublic: null, AppChannelStatus: null },
+			"an RPC response for a different application is ignored");
+	}
+	Console.WriteLine("Passed: App Channel RPC readiness classification.");
 	return;
 }
 

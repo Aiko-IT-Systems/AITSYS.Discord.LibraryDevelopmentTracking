@@ -3,6 +3,8 @@
 // See <https://www.gnu.org/licenses/> for details.
 
 using System.Globalization;
+using System.Net.Http;
+using System.Text.Json;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
@@ -32,6 +34,50 @@ internal static class ActivityTestBotSelfService
 	private const string PreviewRemovalBot = "900000000000000102";
 	private static readonly SemaphoreSlim s_visibilityLookups = new(4, 4);
 	private static readonly TimeSpan s_requestCooldown = TimeSpan.FromMinutes(1);
+	private static readonly HttpClient s_publicApplicationRpc = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+	{
+		BaseAddress = new Uri("https://discord.com/api/v10/"),
+		MaxResponseContentBufferSize = 64 * 1024
+	};
+
+	internal sealed record RegistrationVisibility(bool? BotPublic, string? AppChannelStatus);
+	private static readonly RegistrationVisibility s_unknownVisibility = new(null, null);
+
+	private static async Task<RegistrationVisibility> ReadPublicRegistrationVisibilityAsync(ulong application, CancellationToken token)
+	{
+		try
+		{
+			using var response = await s_publicApplicationRpc.GetAsync($"applications/{DiscordSnowflake.Format(application)}/rpc", token);
+			if (!response.IsSuccessStatusCode)
+				return s_unknownVisibility;
+			using var json = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
+			return ParseRegistrationVisibility(json.RootElement, application);
+		}
+		catch (Exception ex) when (ex is HttpRequestException or JsonException)
+		{
+			return s_unknownVisibility;
+		}
+	}
+
+	internal static RegistrationVisibility ParseRegistrationVisibility(JsonElement payload, ulong application)
+	{
+		if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("id", out var id)
+			|| id.ValueKind != JsonValueKind.String || id.GetString() != DiscordSnowflake.Format(application))
+			return s_unknownVisibility;
+		bool? botPublic = payload.TryGetProperty("bot_public", out var visibility) && visibility.ValueKind is JsonValueKind.True or JsonValueKind.False
+			? visibility.GetBoolean() : null;
+		if (!payload.TryGetProperty("embedded_surfaces", out var surfaces) || surfaces.ValueKind != JsonValueKind.Array)
+			return new(botPublic, null);
+		// RPC currently reports 0 for Activities and 1 for App Channels. Unknown values do not imply lack of support.
+		var values = new HashSet<int>();
+		foreach (var value in surfaces.EnumerateArray())
+		{
+			if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var surface))
+				return new(botPublic, null);
+			values.Add(surface);
+		}
+		return new(botPublic, values.Contains(1) ? "enabled" : values.SetEquals([0]) ? "activity-only" : values.Count is 0 ? "not-embedded" : null);
+	}
 
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorizeAdmin, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
@@ -167,7 +213,12 @@ internal static class ActivityTestBotSelfService
 				return Results.NotFound();
 			if (designPreview)
 				return auth.IsDesignModeActive
-					? Results.Json(new { botPublic = applicationId == PreviewClaimBot ? (bool?)false : applicationId == PreviewRemovalBot ? true : null })
+					? Results.Json(applicationId switch
+					{
+						PreviewClaimBot => new RegistrationVisibility(false, "not-embedded"),
+						PreviewRemovalBot => new RegistrationVisibility(true, "enabled"),
+						_ => s_unknownVisibility
+					})
 					: Results.NotFound();
 
 			if (!discord.Guilds.TryGetValue(server, out var guild) || guild.IsUnavailable
@@ -175,24 +226,29 @@ internal static class ActivityTestBotSelfService
 				return Results.NotFound();
 
 			var key = ("testing-registration-visibility", application);
-			if (cache.TryGetValue<bool>(key, out var cached))
-				return Results.Json(new { botPublic = (bool?)cached });
+			if (cache.TryGetValue<RegistrationVisibility>(key, out var cached))
+				return Results.Json(cached);
 			if (!await s_visibilityLookups.WaitAsync(0, token))
-				return Results.Json(new { botPublic = (bool?)null });
+				return Results.Json(s_unknownVisibility);
 			try
 			{
 				using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
 				deadline.CancelAfter(TimeSpan.FromSeconds(3));
-				var rpc = await discord.GetRpcApplicationAsync(application, deadline.Token);
-				bool? botPublic = rpc is not null && rpc.Id == application ? rpc.IsPublic : null;
-				if (botPublic is { } known)
-					cache.Set(key, known, TimeSpan.FromSeconds(15));
-				return Results.Json(new { botPublic });
+				var visibility = await ReadPublicRegistrationVisibilityAsync(application, deadline.Token);
+				if (visibility.BotPublic is null)
+				{
+					var rpc = await discord.GetRpcApplicationAsync(application, deadline.Token);
+					if (rpc is not null && rpc.Id == application)
+						visibility = visibility with { BotPublic = rpc.IsPublic };
+				}
+				if (visibility != s_unknownVisibility)
+					cache.Set(key, visibility, TimeSpan.FromSeconds(15));
+				return Results.Json(visibility);
 			}
 			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException or Newtonsoft.Json.JsonException
 				|| (ex is OperationCanceledException && !token.IsCancellationRequested))
 			{
-				return Results.Json(new { botPublic = (bool?)null });
+				return Results.Json(s_unknownVisibility);
 			}
 			finally
 			{
