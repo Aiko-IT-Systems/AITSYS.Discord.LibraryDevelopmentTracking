@@ -33,7 +33,20 @@ internal static class TestingAppChannelSmoke
 		VerifyDeletionCustody();
 		VerifyChannelInventory();
 		VerifyChannelCapacity();
+		VerifyCategoryPlacement();
 		Console.WriteLine("Passed: Testing app channel permission plans.");
+	}
+
+	private static void VerifyCategoryPlacement()
+	{
+		(ulong Id, int Position)[] snapshot = [(10, 4), (20, 7), (30, 8), (40, 9999), (50, 10000), (60, 12), (70, 2)];
+		var managed = new HashSet<ulong> { 30, 70 };
+		var plan = TestingAppChannelRoutes.PlanCategoryOrder(snapshot, 20, 40, 50, managed);
+		Expect(plan is not null && plan.SequenceEqual(new (ulong, int)[] { (10, 4), (20, 7), (70, 8), (30, 9), (50, 10), (60, 11), (40, 12) }),
+			"New app categories are placed after existing Tracker categories and the default position is the baseline; Internal goes last.");
+		Expect(TestingAppChannelRoutes.PlanCategoryOrder(snapshot, 20, 20, 50, managed) is null
+			&& TestingAppChannelRoutes.PlanCategoryOrder(snapshot, 20, 40, 90, managed) is null,
+			"Overlapping or missing placement anchors fail closed.");
 	}
 
 	private static void VerifyChannelInventory()

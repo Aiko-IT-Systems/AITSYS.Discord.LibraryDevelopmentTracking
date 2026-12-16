@@ -953,10 +953,11 @@ export function ServerSettingsPanel({
 								/>
 							</SettingRow>
 							<SettingRow
-								label="Place new categories before"
+								label="Category to keep last"
+								description="Tracker places its custom categories after the default app category and keeps this category last."
 							>
 								<Select<string>
-									label="Place new categories before"
+									label="Category to keep last"
 									fullWidth
 									disabled={busy || readOnly}
 									value={

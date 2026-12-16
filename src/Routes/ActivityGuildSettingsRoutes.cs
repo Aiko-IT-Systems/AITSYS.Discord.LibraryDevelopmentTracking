@@ -198,8 +198,8 @@ internal static class ActivityGuildSettingsRoutes
 					var categories = await GetCategoriesAsync(id, designPreview, discord, token);
 					if (!categories.Any(category => category.Id == defaultCategory))
 						return Error(400, "Choose an existing default category in this server.");
-					if (allowCategories && !categories.Any(category => category.Id == beforeCategory))
-						return Error(400, "Choose an existing category to place new categories before.");
+					if (allowCategories && (beforeCategory == defaultCategory || !categories.Any(category => category.Id == beforeCategory)))
+						return Error(400, "Choose a separate existing category to keep last.");
 				}
 				row.AppChannelCategoryId = defaultCategory;
 				row.AppChannelBeforeCategoryId = beforeCategory;

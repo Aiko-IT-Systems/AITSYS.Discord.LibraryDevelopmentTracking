@@ -6,7 +6,6 @@ import {
 	useState,
 } from "react";
 import {
-	ArrowRightIcon,
 	Button,
 	Card,
 	Combobox,
@@ -42,6 +41,7 @@ import { memberName, type RegistryMember } from "../admin/test-bots/model";
 type Server = { id: string; name: string; allowAppChannelCreation?: boolean };
 type Bot = { id: string; name: string; avatarHash?: string | null };
 type SlotCapacity = { limit: number; remaining: number };
+type CategoryMoveChoice = { id: string; accessDiffers: boolean; canKeepAccess: boolean; canUseCategoryAccess: boolean };
 type Channel = {
 	id: string;
 	name: string;
@@ -58,7 +58,7 @@ type Channel = {
 	protected?: boolean;
 	canAddChannel?: boolean;
 	canMove?: boolean;
-	moveCategoryIds?: string[];
+	moveCategories?: CategoryMoveChoice[];
 	isCategory: boolean;
 	revision: string;
 };
@@ -183,7 +183,7 @@ function ChannelManager({
 	const { categories, standaloneChannels, childrenByParent, botsById } =
 		useMemo(() => organizeChannels(snapshot), [snapshot]);
 	const [draft, setDraft] = useState<AppChannelDraft | null>(null);
-	const [moving, setMoving] = useState<Channel | null>(null);
+	const [confirmMove, setConfirmMove] = useState(false);
 	const [destinationId, setDestinationId] = useState("");
 	const [deleting, setDeleting] = useState<Channel | null>(null);
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(
@@ -283,6 +283,8 @@ function ChannelManager({
 				(draft.category || draft.appIds.length > 0));
 	const newDraft = (category: boolean, parent?: Channel) => {
 		setError("");
+		setDestinationId("");
+		setConfirmMove(false);
 		setGuestQuery("");
 		setGuestPeople({});
 		setDraft({
@@ -296,6 +298,8 @@ function ChannelManager({
 	};
 	const edit = (channel: Channel) => {
 		setError("");
+		setDestinationId("");
+		setConfirmMove(false);
 		setGuestQuery("");
 		setGuestPeople(
 			Object.fromEntries(
@@ -364,19 +368,22 @@ function ChannelManager({
 	}
 
 	const moveOptions = (channel: Channel) => {
-		const options = categories
-			.filter(({ id, childSlots }) => id !== channel.parentId
-				&& channel.moveCategoryIds?.includes(id) && childSlots?.remaining !== 0)
-			.map(({ id, name, revision }) => ({ value: id, label: name, revision }));
+		const choices = new Map(channel.moveCategories?.map((choice) => [choice.id, choice]));
+		const options = categories.flatMap(({ id, name, revision, childSlots }) => {
+			const choice = choices.get(id);
+			return choice && childSlots?.remaining !== 0 ? [{ ...choice, value: id, label: name, revision }] : [];
+		});
 		if (snapshot?.defaultCategoryId && snapshot.defaultCategoryRevision
 			&& snapshot.defaultCategoryId !== channel.parentId && !defaultFull)
-			options.unshift({ value: snapshot.defaultCategoryId, label: "Default app category", revision: snapshot.defaultCategoryRevision });
+			options.unshift({ id: snapshot.defaultCategoryId, value: snapshot.defaultCategoryId, label: "Default app category",
+				revision: snapshot.defaultCategoryRevision, accessDiffers: false, canKeepAccess: true, canUseCategoryAccess: false });
 		return options;
 	};
-	const destinations = moving ? moveOptions(moving) : [];
-	async function moveChannel() {
-		const destination = destinations.find(({ value }) => value === destinationId);
-		if (!moving || !destination || busy) return;
+	const destinations = draft?.target?.canMove ? moveOptions(draft.target) : [];
+	const destination = destinations.find(({ value }) => value === destinationId);
+	async function moveChannel(useCategoryAccess: boolean) {
+		const target = draft?.target;
+		if (!target || !destination || busy || !(useCategoryAccess ? destination.canUseCategoryAccess : destination.canKeepAccess)) return;
 		setBusy(true);
 		setError("");
 		try {
@@ -385,15 +392,17 @@ function ChannelManager({
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
 					moveOnly: true,
-					channelId: moving.id,
-					revision: moving.revision,
+					useCategoryAccess,
+					channelId: target.id,
+					revision: target.revision,
 					targetCategoryId: destination.value,
 					categoryRevision: destination.revision,
 				}),
 			});
 			onSuccess("App channel moved.");
 			setExpanded((previous) => new Set([...previous, destination.value]));
-			setMoving(null);
+			setConfirmMove(false);
+			setDraft(null);
 		} catch (cause) {
 			setError(describeActivityError(cause, "Could not move this app channel."));
 		} finally {
@@ -475,7 +484,7 @@ function ChannelManager({
 				/>
 			)}
 			{!channel.protected &&
-				(channel.editable || snapshot?.managementEnabled === false) && (
+				(channel.editable || channel.canMove || snapshot?.managementEnabled === false) && (
 					<ActionTooltipButton
 						tooltip={
 							snapshot?.managementEnabled === false
@@ -492,20 +501,6 @@ function ChannelManager({
 						onClick={() => edit(channel)}
 					/>
 				)}
-			{!channel.protected && channel.canMove && moveOptions(channel).length > 0 && (
-				<ActionTooltipButton
-					tooltip="Move app channel"
-					aria-label={"Move app channel " + channel.name}
-					icon={ArrowRightIcon}
-					variant="secondary"
-					size="sm"
-					onClick={() => {
-						setError("");
-						setDestinationId("");
-						setMoving(channel);
-					}}
-				/>
-			)}
 			{!channel.protected &&
 				(channel.deletable ||
 					snapshot?.managementEnabled === false) && (
@@ -605,7 +600,7 @@ function ChannelManager({
 									label="Server for app channels"
 									fullWidth
 									value={server.id}
-									disabled={busy || !!draft || !!deleting || !!moving}
+									disabled={busy || !!draft || !!deleting}
 									options={servers.map(({ id, name }) => ({
 										value: id,
 										label: name,
@@ -624,8 +619,7 @@ function ChannelManager({
 										refreshing ||
 										busy ||
 										!!draft ||
-										!!deleting ||
-										!!moving
+										!!deleting
 									}
 									onClick={() =>
 										setReload((value) => value + 1)
@@ -863,7 +857,7 @@ function ChannelManager({
 					</>
 				)}
 				<Modal
-					open={draft !== null}
+					open={draft !== null && !confirmMove}
 					onClose={() => {
 						if (!busy) setDraft(null);
 					}}
@@ -889,7 +883,25 @@ function ChannelManager({
 					<ModalBody>
 						{draft && (
 							<div className="form-stack">
-								{(!draft.target || !draft.category) && (
+								{draft.target?.canMove && (
+									<>
+										<Select<string>
+											label="Category (optional)"
+											fullWidth
+											value={destinationId || "current"}
+											options={[
+												{ value: "current", label: "Keep current category" },
+												...destinations,
+											]}
+											disabled={busy || renaming || accessChanged || !destinations.length}
+											onChange={(value) => { setDestinationId(value === "current" ? "" : value); setError(""); }}
+										/>
+										{!destinations.length && (
+											<Text variant="text-sm/normal" color="text-secondary">No other categories are available.</Text>
+										)}
+									</>
+								)}
+								{!destinationId && (!draft.target || (draft.target.editable && !draft.category)) && (
 									<TextInput
 										label={
 											draft.category
@@ -929,7 +941,7 @@ function ChannelManager({
 										/>
 									</ChannelField>
 								)}
-								{draft.parent ? (
+								{!destinationId && (!draft.target || draft.target.editable) && (draft.parent ? (
 									<div className="mana-field">
 										<div className="mana-field-label-container">
 											<Text
@@ -1008,8 +1020,8 @@ function ChannelManager({
 											)
 										)}
 									</ChannelField>
-								)}
-								{draft.private && (
+								))}
+								{!destinationId && (!draft.target || draft.target.editable) && draft.private && (
 									<ChannelField label="Allowed members (optional)">
 										<div
 											className="test-bot-picker test-bot-maintainer-field"
@@ -1198,7 +1210,7 @@ function ChannelManager({
 								onClick: () => setDraft(null),
 							},
 							{
-								text: draft?.target
+								text: destinationId ? "Move channel" : draft?.target
 									? draft.category
 										? "Save access"
 										: "Save changes"
@@ -1207,35 +1219,31 @@ function ChannelManager({
 										: "Create channel",
 								variant: "primary",
 								loading: busy,
-								disabled: busy || !valid,
-								onClick: () => void save(),
+								disabled: busy || (destinationId ? !destination : !valid),
+								onClick: () => {
+									if (!destination) { void save(); return; }
+									if (destination.accessDiffers) setConfirmMove(true);
+									else void moveChannel(false);
+								},
 							},
 						]}
 					/>
 				</Modal>
 				<Modal
-					open={moving !== null}
+					open={confirmMove}
 					onClose={() => {
-						if (!busy) setMoving(null);
+						if (!busy) { setConfirmMove(false); setError(""); }
 					}}
 					dismissable={!busy}
-					size="sm"
+					size="md"
 				>
-					<ModalHeader title="Move app channel" subtitle={moving?.name} />
+					<ModalHeader title="Which access should the channel use?" subtitle={destination?.label} />
 					<ModalBody>
 						<div className="form-stack">
 							<Text tag="p" variant="text-sm/normal">
-								Moving keeps the channel’s current access. Only custom categories with matching access are listed.
+								The channel and category have different permissions. Keeping channel access leaves the existing permissions unchanged.
+								Using category access can let new people see the channel and its history, or remove access from current guests.
 							</Text>
-							<Select<string>
-								label="Destination category"
-								placeholder="Choose a category"
-								fullWidth
-								disabled={busy}
-								value={destinationId}
-								options={destinations}
-								onChange={setDestinationId}
-							/>
 							{error && (
 								<Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{error}</Text>
 							)}
@@ -1243,9 +1251,11 @@ function ChannelManager({
 					</ModalBody>
 					<ModalActionBar
 						actions={[
-							{ text: "Cancel", variant: "secondary", disabled: busy, onClick: () => setMoving(null) },
-							{ text: "Move channel", variant: "primary", loading: busy,
-								disabled: busy || !destinations.some(({ value }) => value === destinationId), onClick: () => void moveChannel() },
+							{ text: "Back", variant: "secondary", disabled: busy, onClick: () => { setConfirmMove(false); setError(""); } },
+							{ text: "Keep channel access", variant: destination?.canKeepAccess ? "primary" : "secondary",
+								disabled: busy || !destination?.canKeepAccess, onClick: () => void moveChannel(false) },
+							{ text: "Use category access", variant: destination?.canKeepAccess ? "secondary" : "primary",
+								loading: busy, disabled: busy || !destination?.canUseCategoryAccess, onClick: () => void moveChannel(true) },
 						]}
 					/>
 				</Modal>

@@ -33,9 +33,9 @@ internal static partial class TestingAppChannelRoutes
 	private const int MaxChannelsPerCategory = 50;
 	private const int MaxGuests = 20;
 	private const int MaxPreloadedMembers = 500;
-	private const int CategoryAnchorPosition = 9999;
 	private const string AuditReason = "Tracker Testing self-service";
 
+	private sealed record CategoryMoveChoice(string Id, bool AccessDiffers, bool CanKeepAccess, bool CanUseCategoryAccess);
 	private sealed record BotChoice(string Id, string Name, string? AvatarHash = null);
 	private sealed record GuestChoice(string Id, string Username, string? DisplayName, string? AvatarHash, bool IsBot = false);
 	private sealed record ChannelRow(string Id, string Name, string? AppId, string? ParentId, bool IsPrivate, string[] GuestIds, bool Editable, bool IsCategory)
@@ -45,13 +45,13 @@ internal static partial class TestingAppChannelRoutes
 		public bool Protected { get; init; }
 		public bool CanAddChannel { get; init; }
 		public bool CanMove { get; init; }
-		public string[] MoveCategoryIds { get; init; } = [];
+		public CategoryMoveChoice[] MoveCategories { get; init; } = [];
 		public SlotCapacity? ChildSlots { get; init; }
 		public bool VisibilityLocked { get; init; }
 		public bool PreservesCustomAccess { get; init; }
 		public GuestChoice[] GuestMembers { get; init; } = [];
 	}
-	private sealed record ChannelInput(string? Name, string[]? AppIds, bool Private, string[]? GuestIds, bool Category, string? ChannelId, string? Revision, bool Delete = false, string? TargetCategoryId = null, string? CategoryRevision = null, bool RenameOnly = false, bool MoveOnly = false);
+	private sealed record ChannelInput(string? Name, string[]? AppIds, bool Private, string[]? GuestIds, bool Category, string? ChannelId, string? Revision, bool Delete = false, string? TargetCategoryId = null, string? CategoryRevision = null, bool RenameOnly = false, bool MoveOnly = false, bool UseCategoryAccess = false);
 	private sealed record Access(DiscordGuild Guild, DiscordMember Member, GuildRoleSettings Settings, Dictionary<ulong, BotChoice> Apps, ulong TrackerId);
 	private sealed record ChannelSnapshot(BotChoice[] Apps, ChannelRow[] Channels, bool AllowCategories, bool CanCreate, bool ManagementEnabled = true, SlotCapacity? ServerChannels = null, SlotCapacity? ServerCategories = null, SlotCapacity? DefaultCategory = null, string? DefaultCategoryId = null, string? DefaultCategoryRevision = null);
 
@@ -75,11 +75,11 @@ internal static partial class TestingAppChannelRoutes
 				var defaultCategory = FindCategory(channels, access.Settings.AppChannelCategoryId);
 				// Discord is the source of truth. This also discovers pre-existing channels that have no tracker row.
 				var moveCategories = access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories
-					? channels.All.Where(channel => CanAddAppChannel(access, channel, channels, managed)).ToArray() : [];
+					? channels.All.Where(channel => CanUseMoveCategory(access, channel, channels, managed)).ToArray() : [];
 				var rows = channels.All.Where(channel => CanList(access, channel))
 					.Select(channel => Describe(access, channel, channels, managed, moveCategories: moveCategories)).ToList();
 				if (access.Settings.AllowAppChannelCreation && access.Settings.AllowAppChannelCategories)
-					rows.AddRange(channels.All.Where(channel => channel.Type == ChannelType.Category && (CanManageCategoryAccess(access, channel, channels) || CanDelete(access, channel, channels, managed)))
+					rows.AddRange(channels.All.Where(channel => channel.Type == ChannelType.Category && (CanManageCategoryAccess(access, channel, channels) || CanDelete(access, channel, channels, managed) || CanUseMoveCategory(access, channel, channels, managed)))
 						.Select(channel => Describe(access, channel, channels, managed, capacity)));
 				return Results.Json(new ChannelSnapshot([.. access.Apps.Values.OrderBy(bot => bot.Name, StringComparer.OrdinalIgnoreCase)],
 					[.. rows.OrderByDescending(row => row.IsCategory).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase)],
@@ -160,7 +160,7 @@ internal static partial class TestingAppChannelRoutes
 				var access = await AuthorizeAsync(context, db, discord, configured, guildId, token);
 				if (access is null)
 					return Error(403, "App channel management is not available in this server.");
-				if (input.MoveOnly && !IsMoveRequest(input))
+				if (input.MoveOnly ? !IsMoveRequest(input) : input.UseCategoryAccess)
 					return Error(400, "Choose an app channel and a destination category without changing its name or access.");
 				if (input.RenameOnly && (input.ChannelId is null || input.Delete || input.Name is null))
 					return Error(400, "Choose an app channel and a new name.");
@@ -276,25 +276,25 @@ internal static partial class TestingAppChannelRoutes
 				var parent = anchor;
 				if (input.Category)
 				{
+					var defaultCategory = FindCategory(channels, access.Settings.AppChannelCategoryId);
+					if (defaultCategory is null || defaultCategory.Id == anchor.Id)
+						return Error(409, "Choose separate default and placement categories in Server Settings.");
+					var managed = await ReadManagedAsync(db, guildId, token);
 					parent = await access.Guild.CreateChannelCategoryAsync(name, BuildOverwrites(id, input.Private, people, []), reason, token);
 					created.Add(DiscordSnowflake.Format(parent.Id));
 					try
 					{
-						await anchor.ModifyAsync(edit =>
-						{
-							edit.Position = CategoryAnchorPosition;
-							edit.AuditLogReason = reason;
-						}, cancellationToken: token);
+						await PlaceNewCategoryAsync(discord, access, defaultCategory.Id, anchor.Id, parent.Id, managed, config, reason, token);
 					}
 					catch (Exception ex) when (IsDiscordError(ex) || ex is OperationCanceledException)
 					{
-						logger.LogWarning(ex, "Could not move the Testing anchor {AnchorId} to the end of guild {GuildId} after creating category {CategoryId}.", anchor.Id, id, parent.Id);
+						logger.LogWarning(ex, "Could not verify the new App Channel category order in guild {GuildId} after creating category {CategoryId}.", id, parent.Id);
 						if (await RollBackCategoryAsync(discord, access, parent, reason, logger))
 						{
 							created.Remove(DiscordSnowflake.Format(parent.Id));
-							return Error(409, "Discord could not move the placement category to the end. The new category was removed.");
+							return Error(409, "Discord did not confirm the requested category order. The new category was removed.");
 						}
-						return Partial(created, updated, "Discord could not move the placement category to the end. The new category may still exist; check Discord before retrying.");
+						return Partial(created, updated, "Discord did not confirm the category order. The new category may still exist; check Discord before retrying.");
 					}
 					await RecordAsync(db, access, parent, token);
 				}
@@ -527,8 +527,12 @@ internal static partial class TestingAppChannelRoutes
 			Deletable = deletable,
 			CanAddChannel = canAdd,
 			CanMove = canMove,
-			MoveCategoryIds = canMove && moveCategories is not null
-				? [.. moveCategories.Where(category => CanKeepAccessInCategory(access, channel, category)).Select(category => DiscordSnowflake.Format(category.Id))]
+			MoveCategories = canMove && moveCategories is not null
+				? [.. moveCategories.Where(category => channel.ParentId != category.Id && channel.IsNsfw == category.IsNsfw)
+					.Select(category => new CategoryMoveChoice(DiscordSnowflake.Format(category.Id),
+						!HasMatchingCategoryAccess(access, channel, category),
+						CanKeepAccessInCategory(access, channel, category), CanUseCategoryAccess(access, channel, channels)))
+					.Where(choice => choice.CanKeepAccess || choice.CanUseCategoryAccess)]
 				: [],
 			ChildSlots = canAdd ? capacity?.ChildSlots(channel.Id, selfService: true) : null,
 			Protected = IsProtectedTarget(access, channel, channels),

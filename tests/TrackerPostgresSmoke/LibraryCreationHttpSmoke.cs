@@ -604,6 +604,34 @@ internal static class LibraryCreationHttpSmoke
 		if (restored.Single(channel => channel.GetProperty("name").GetString() == "more-testing").GetProperty("parentId").GetString() != categoryId)
 			throw new InvalidOperationException("Moving to the custom category must preserve the channel ID and restore its parent.");
 		category = restored.Single(channel => channel.GetProperty("isCategory").GetBoolean());
+		using var publicFixture = await SendAsync(HttpMethod.Post, new { name = "public-fixture", appIds = new[] { "900000000000000101" } });
+		publicFixture.EnsureSuccessStatusCode();
+		using var beforeSync = await SendAsync(HttpMethod.Get);
+		var beforeSyncItems = (await beforeSync.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray().ToArray();
+		var publicRow = beforeSyncItems.Single(channel => channel.GetProperty("name").GetString() == "public-fixture");
+		var choice = publicRow.GetProperty("moveCategories").EnumerateArray().Single(option => option.GetProperty("id").GetString() == categoryId);
+		if (!choice.GetProperty("accessDiffers").GetBoolean() || choice.GetProperty("canKeepAccess").GetBoolean()
+			|| !choice.GetProperty("canUseCategoryAccess").GetBoolean())
+			throw new InvalidOperationException("Public to private moves must explicitly adopt the private category’s access.");
+		var syncMove = move with { channelId = publicRow.GetProperty("id").GetString(), revision = publicRow.GetProperty("revision").GetString(),
+			targetCategoryId = categoryId, categoryRevision = category.GetProperty("revision").GetString() };
+		using var unsafeMove = await SendAsync(HttpMethod.Post, syncMove);
+		if (unsafeMove.StatusCode != HttpStatusCode.Conflict)
+			throw new InvalidOperationException("A public channel cannot keep public access in a private category.");
+		using var syncedMove = await SendAsync(HttpMethod.Post, new { syncMove.moveOnly, syncMove.channelId,
+			syncMove.revision, syncMove.targetCategoryId, syncMove.categoryRevision, useCategoryAccess = true });
+		syncedMove.EnsureSuccessStatusCode();
+		using var afterSync = await SendAsync(HttpMethod.Get);
+		var syncedRow = (await afterSync.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray()
+			.Single(channel => channel.GetProperty("id").GetString() == syncMove.channelId);
+		if (syncedRow.GetProperty("parentId").GetString() != categoryId || !syncedRow.GetProperty("isPrivate").GetBoolean()
+			|| syncedRow.GetProperty("guestIds").EnumerateArray().Single().GetString() != "987654321098765401")
+			throw new InvalidOperationException("An explicit sync must apply the destination’s private access to the same channel.");
+		using var deleteFixture = await SendAsync(HttpMethod.Post, new { delete = true, syncMove.channelId, revision = syncedRow.GetProperty("revision").GetString() });
+		deleteFixture.EnsureSuccessStatusCode();
+		using var afterFixture = await SendAsync(HttpMethod.Get);
+		category = (await afterFixture.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("channels").EnumerateArray()
+			.Single(channel => channel.GetProperty("isCategory").GetBoolean());
 		var edit = new { channelId = categoryId, revision = category.GetProperty("revision").GetString(), @private = false };
 		using var updated = await SendAsync(HttpMethod.Post, edit);
 		updated.EnsureSuccessStatusCode();
