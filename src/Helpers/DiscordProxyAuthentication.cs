@@ -13,15 +13,22 @@ using Org.BouncyCastle.Crypto.Signers;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 
+internal sealed record DiscordProxyLaunch(ulong ApplicationId, ulong UserId, ulong? GuildId, ulong? ChannelId)
+{
+	internal ulong? GuildForApplication(ulong? applicationId)
+		=> this.ApplicationId == applicationId ? this.GuildId : null;
+}
+
 internal static class DiscordProxyAuthentication
 {
 	internal static bool ShouldValidate(HttpRequest request, Config config)
 		=> !HostAllowlist.IsLocalHost(request.Host.Host)
 			&& HostAllowlist.IsDiscordProxyHost(request.Host.Host, config);
 
-	internal static bool ValidateProxyRequest(HttpRequest request, Config config, out string failureReason, out bool success)
+	internal static bool ValidateProxyRequest(HttpRequest request, Config config, out string failureReason, out bool success, out DiscordProxyLaunch? launch)
 	{
 		failureReason = string.Empty;
+		launch = null;
 
 		var signatureHeader = request.Headers["X-Signature-Ed25519"].ToString();
 		var timestampHeader = request.Headers["X-Signature-Timestamp"].ToString();
@@ -68,7 +75,7 @@ internal static class DiscordProxyAuthentication
 			return false;
 		}
 
-		if (!TryReadUnixTimestamp(payloadData, "created_at", out var createdAt))
+		if (payloadData.ValueKind is not JsonValueKind.Object || !TryReadUnixTimestamp(payloadData, "created_at", out var createdAt))
 		{
 			failureReason = "Discord proxy payload is missing created_at.";
 			success = false;
@@ -115,9 +122,18 @@ internal static class DiscordProxyAuthentication
 			return false;
 		}
 
+		// Older payloads can pass the existing proxy gate but supply no layout context.
+		if (ReadSnowflake(payloadData, "application_id") is { } applicationId
+			&& ReadSnowflake(payloadData, "user_id") is { } userId)
+			launch = new DiscordProxyLaunch(applicationId, userId, ReadSnowflake(payloadData, "guild_id"), ReadSnowflake(payloadData, "channel_id"));
+
 		success = true;
 		return true;
 	}
+
+	private static ulong? ReadSnowflake(JsonElement payload, string key)
+		=> payload.TryGetProperty(key, out var value) && value.ValueKind is JsonValueKind.String
+			&& DiscordSnowflake.TryParseCanonical(value.GetString(), out var id) ? id : null;
 
 	private static bool TryReadUnixTimestamp(JsonElement payloadData, string propertyName, out long value)
 	{

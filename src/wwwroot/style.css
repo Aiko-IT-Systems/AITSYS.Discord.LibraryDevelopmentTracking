@@ -4318,11 +4318,6 @@ tr.docs-preview-changed> :first-child {
 	height: 12px;
 }
 
-.activity-startup-skeleton .skeleton-title {
-	width: min(60%, 220px);
-	height: 28px;
-}
-
 .activity-startup-skeleton .skeleton-description {
 	width: min(72%, 320px);
 	height: 14px;

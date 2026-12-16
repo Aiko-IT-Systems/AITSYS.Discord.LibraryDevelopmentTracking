@@ -337,10 +337,12 @@ function draftOf(value: Snapshot): Draft {
 
 export function ServerSettingsPanel({
 	readOnly,
+	initialGuildId,
 	fetchActivityJson,
 	onSaved,
 }: {
 	readOnly: boolean;
+	initialGuildId?: string | null;
 	fetchActivityJson: ActivityJsonFetcher;
 	onSaved: () => void;
 }) {
@@ -374,14 +376,19 @@ export function ServerSettingsPanel({
 			.then((result) => {
 				if (controller.signal.aborted || !Array.isArray(result)) return;
 				setGuilds(result);
-				setGuildId((previous) => previous || result[0]?.id || "");
+				setGuildId((previous) =>
+					result.find(({ id }) => id === previous)?.id ??
+					result.find(({ id }) => id === initialGuildId)?.id ??
+					result[0]?.id ??
+					"",
+				);
 			})
 			.catch((cause) => {
 				if (!controller.signal.aborted)
 					setLoadError(describeActivityError(cause));
 			});
 		return () => controller.abort();
-	}, [reload]);
+	}, [initialGuildId, reload]);
 
 	useEffect(() => {
 		if (!guildId || editor) return;

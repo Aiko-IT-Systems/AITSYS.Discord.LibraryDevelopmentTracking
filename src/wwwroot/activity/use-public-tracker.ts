@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TrackerDetails, TrackerListItem } from "../tracker/model";
 import { fetchJson } from "./http";
-import type { SessionResponse } from "./session";
 
 const endpoint = "/api/v1/public/trackers";
 const statusNames: Record<string, string> = {
@@ -43,49 +42,23 @@ function fetchPublic<T>(path: string, signal: AbortSignal) {
 	return fetchJson<T>(path, { credentials: "omit", cache: "no-store", signal });
 }
 
-function launchHintKey(guildId: string) {
-	return "tracker:launch-layout:" + guildId;
+function startupMeta(name: "page" | "guild") {
+	return document.querySelector<HTMLMetaElement>(`meta[name="tracker-startup-${name}"]`)?.content;
 }
 
-export function isAppChannelLaunch() {
-	return new URLSearchParams(window.location.search).get("instance_id") === "example-cl-instance";
+export function startupGuildId() {
+	const id = startupMeta("guild");
+	return id && /^[1-9][0-9]*$/.test(id) ? id : undefined;
 }
 
-function verifiedStartupPage() {
-	return document.querySelector<HTMLMetaElement>('meta[name="tracker-startup-page"]')?.content;
-}
-
-export function prefersManageAppsAtLaunch() {
-	const page = verifiedStartupPage();
-	if (page === "trackers" || page === "test-bots") return page === "test-bots";
-	const guildId = new URLSearchParams(window.location.search).get("guild_id");
-	if (!guildId) return false;
-	try {
-		return sessionStorage.getItem(launchHintKey(guildId)) === "compact";
-	} catch {
-		return false;
-	}
+export function startupPage() {
+	return startupMeta("page");
 }
 
 export function canStartPublicTracker() {
 	const launch = new URLSearchParams(window.location.search);
-	if (launch.get("custom_id")) return false;
-	// In App Channels only a fresh server hint for the same verified channel
-	// can opt into the published view before the full sign-in finishes.
-	return isAppChannelLaunch() ? verifiedStartupPage() === "trackers" : !prefersManageAppsAtLaunch();
-}
-
-/** A launch ID is only a layout hint. Only an authenticated session can seed it. */
-export function rememberTrackerLaunch(session: SessionResponse) {
-	const guildId = new URLSearchParams(window.location.search).get("guild_id");
-	if (!guildId || guildId !== session.activeGuildId) return;
-	try {
-		const key = launchHintKey(guildId);
-		if (session.hideTrackerTab || session.startingPage === "test-bots")
-			sessionStorage.setItem(key, "compact");
-		else
-			sessionStorage.removeItem(key);
-	} catch { /* Storage is optional in embedded clients. */ }
+	const page = startupPage();
+	return !launch.get("custom_id") && page !== "test-bots" && page !== "pending";
 }
 
 export function usePublicTracker(enabled: boolean) {

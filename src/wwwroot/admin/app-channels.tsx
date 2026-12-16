@@ -56,6 +56,7 @@ type Notifications = {
 };
 type Props = Notifications & {
 	readOnly: boolean;
+	initialGuildId?: string | null;
 	fetchActivityJson: ActivityJsonFetcher;
 };
 const isUnlinked = (channel: Channel) => !channel.applicationId;
@@ -64,6 +65,7 @@ const personName = (person: Person) =>
 
 export function AdminAppChannels({
 	readOnly,
+	initialGuildId,
 	fetchActivityJson,
 	onError,
 	onSuccess,
@@ -82,9 +84,10 @@ export function AdminAppChannels({
 				if (controller.signal.aborted) return;
 				setGuilds(result);
 				setGuildId((previous) =>
-					result.some((guild) => guild.id === previous)
-						? previous
-						: (result[0]?.id ?? ""),
+					result.find(({ id }) => id === previous)?.id ??
+					result.find(({ id }) => id === initialGuildId)?.id ??
+					result[0]?.id ??
+					"",
 				);
 			})
 			.catch((cause) => {
@@ -94,7 +97,7 @@ export function AdminAppChannels({
 					);
 			});
 		return () => controller.abort();
-	}, [reload]);
+	}, [initialGuildId, reload]);
 
 	if (!guilds)
 		return (

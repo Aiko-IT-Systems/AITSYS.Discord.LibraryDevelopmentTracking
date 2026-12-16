@@ -133,11 +133,13 @@ function ChannelField({
 
 export function TestingAppChannels({
 	servers,
+	initialGuildId,
 	fetchActivityJson,
 	onError,
 	onSuccess,
 }: {
 	servers: Server[];
+	initialGuildId?: string | null;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 	onSuccess: (message: string) => void;
@@ -145,6 +147,7 @@ export function TestingAppChannels({
 	const [selection, setSelection] = useState("");
 	const server =
 		servers.find(({ id }) => id === selection) ??
+		servers.find(({ id }) => id === initialGuildId) ??
 		servers.find((item) => item.allowAppChannelCreation) ??
 		servers[0];
 	if (!server) return null;

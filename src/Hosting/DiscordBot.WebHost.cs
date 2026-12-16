@@ -213,10 +213,11 @@ public sealed partial class DiscordBot
 			var anonymousPath = IsAlwaysAnonymousStaticPath(context.Request.Path);
 			var shouldValidate = DiscordProxyAuthentication.ShouldValidate(context.Request, config);
 			var proxyAuthSuccess = false;
+			DiscordProxyLaunch? proxyLaunch = null;
 
 			Console.WriteLine("Checking paths and request");
 
-			if (!anonymousPath && shouldValidate && !DiscordProxyAuthentication.ValidateProxyRequest(context.Request, config, out var failureReason, out proxyAuthSuccess))
+			if (!anonymousPath && shouldValidate && !DiscordProxyAuthentication.ValidateProxyRequest(context.Request, config, out var failureReason, out proxyAuthSuccess, out proxyLaunch))
 			{
 				if (context.Request.Method == HttpMethods.Get
 					&& (context.Request.Path == "/"
@@ -265,6 +266,8 @@ public sealed partial class DiscordBot
 				return;
 			}
 
+			if (proxyLaunch is not null)
+				context.Features.Set(proxyLaunch);
 			await next();
 		});
 		this.WebApplication.Use(async (context, next) =>
@@ -282,13 +285,17 @@ public sealed partial class DiscordBot
 
 				var html = await File.ReadAllTextAsync(indexPath);
 				var authConfig = authService.TryGetAuthConfig(context.Request);
-				var startupPage = await authService.TryGetAppChannelStartupPageAsync(context.Request, context.RequestAborted);
+				var startupGuild = authService.GetStartupGuild(context.Features.Get<DiscordProxyLaunch>());
+				var startupPage = startupGuild is { } guildId
+					? await authService.GetGuildStartupPageAsync(guildId, context.RequestAborted)
+					: GuildRoleSettings.TrackerStartingPage;
 				var inlineConfig = authConfig is null
 					? string.Empty
 					: HtmlEncoder.Default.Encode(JsonSerializer.Serialize(authConfig, JsonSerializerOptions.Web));
 				html = html.Replace("__ASSET_VERSION__", assetVersion, StringComparison.Ordinal)
 					.Replace("__TRACKER_AUTH_CONFIG__", inlineConfig, StringComparison.Ordinal)
-					.Replace("__TRACKER_STARTUP_PAGE__", startupPage ?? string.Empty, StringComparison.Ordinal);
+					.Replace("__TRACKER_STARTUP_PAGE__", startupPage, StringComparison.Ordinal)
+					.Replace("__TRACKER_STARTUP_GUILD__", startupGuild is { } id ? DiscordSnowflake.Format(id) : string.Empty, StringComparison.Ordinal);
 				context.Response.ContentType = "text/html; charset=utf-8";
 				context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
 				context.Response.Headers.Pragma = "no-cache";

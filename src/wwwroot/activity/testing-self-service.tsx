@@ -811,6 +811,7 @@ export function TestingSelfServicePanel({
 				</Card>
 				<TestingAppChannels
 					servers={snapshot.guilds}
+					initialGuildId={initialGuildId}
 					fetchActivityJson={fetchActivityJson}
 					onError={onError}
 					onSuccess={onSuccess}

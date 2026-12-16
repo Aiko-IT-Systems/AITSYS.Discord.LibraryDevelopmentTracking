@@ -20,6 +20,7 @@ using StackExchange.Redis;
 
 if (args is ["--activity-access"])
 {
+	ActivityProxyLaunchSmoke.Verify();
 	var config = new DiscordConfig { DiscordGuild = 10, DiscordGuilds = [0, 10, 20] };
 	var checkedServers = new List<ulong>();
 	var memberships = new HashSet<ulong> { 30 };

@@ -444,23 +444,17 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		return await GuildRoleSettings.FindAsync(db, guildId, token) is { HideDocsTab: true };
 	}
 
-	// This hint selects an initial layout, not a permission or an authenticated session.
-	internal async Task<string?> TryGetAppChannelStartupPageAsync(HttpRequest request, CancellationToken token)
+	internal ulong? GetStartupGuild(DiscordProxyLaunch? launch)
 	{
-		if (!string.Equals(request.Query["instance_id"].ToString(), ApplicationChannelInstanceId, StringComparison.Ordinal)
-			|| !DiscordSnowflake.TryParseCanonical(request.Query["channel_id"].ToString(), out var channelId))
-			return null;
+		ulong? applicationId;
+		lock (this._gate)
+			applicationId = this._cachedApplicationInfo?.Application.Id;
+		return launch?.GuildForApplication(applicationId ?? this._discordClient.CurrentApplication?.Id);
+	}
 
-		var sessions = request.HttpContext.RequestServices.GetRequiredService<ActivitySessionStore>();
-		var session = sessions.GetSession(request.Cookies[SessionCookieName]);
-		if (session?.LaunchContext is not { InstanceId: ApplicationChannelInstanceId, GuildId: { } guildId, ChannelId: { } sessionChannelId }
-			|| sessionChannelId != channelId)
-			return null;
-
-		var requestedGuild = request.Query["guild_id"].ToString();
-		if (requestedGuild.Length > 0 && !string.Equals(requestedGuild, DiscordSnowflake.Format(guildId), StringComparison.Ordinal))
-			return null;
-
+	// A signed guild can choose the initial layout, not grant access to data or actions.
+	internal async Task<string> GetGuildStartupPageAsync(ulong guildId, CancellationToken token)
+	{
 		if (!BotRegistryRoutes.GetRegistryGuilds(this._config.DiscordConfig).Contains(guildId))
 			return GuildRoleSettings.TrackerStartingPage;
 
@@ -478,7 +472,7 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		catch (Exception ex) when (ex is DbException or TimeoutException || ex is OperationCanceledException && !token.IsCancellationRequested)
 		{
 			// A layout lookup failure must not block opening or authenticating the Activity.
-			return null;
+			return "pending";
 		}
 	}
 

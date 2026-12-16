@@ -18,6 +18,7 @@ import type { FeatureAdminController } from "./use-feature-admin";
 
 export function AdminWorkspace({
 	readOnly,
+	initialGuildId,
 	showDocsBundles,
 	featureAdmin,
 	fetchActivityJson,
@@ -28,6 +29,7 @@ export function AdminWorkspace({
 	onRequestsChanged,
 }: {
 	readOnly: boolean;
+	initialGuildId?: string | null;
 	showDocsBundles: boolean;
 	featureAdmin: FeatureAdminController;
 	fetchActivityJson: ActivityJsonFetcher;
@@ -145,6 +147,7 @@ export function AdminWorkspace({
 			content: (
 				<AdminAppChannels
 					readOnly={readOnly}
+					initialGuildId={initialGuildId}
 					fetchActivityJson={fetchActivityJson}
 					onError={showError}
 					onSuccess={(message) => {
@@ -186,6 +189,7 @@ export function AdminWorkspace({
 			content: (
 				<ServerSettingsPanel
 					readOnly={readOnly}
+					initialGuildId={initialGuildId}
 					fetchActivityJson={fetchActivityJson}
 					onSaved={() => {
 						clearError();

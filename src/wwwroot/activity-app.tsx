@@ -14,9 +14,8 @@ import { ActivitySignInStatus } from "./activity/activity-sign-in-status";
 import { ActivityStartupSkeleton } from "./activity/activity-startup-skeleton";
 import {
 	canStartPublicTracker,
-	isAppChannelLaunch,
-	prefersManageAppsAtLaunch,
-	rememberTrackerLaunch,
+	startupGuildId,
+	startupPage,
 	usePublicTracker,
 } from "./activity/use-public-tracker";
 import { ActivitySectionStatus } from "./activity/activity-heading";
@@ -95,9 +94,14 @@ export function App() {
 	const [showAuthRetry, setShowAuthRetry] = useState(false);
 	const [authNeedsReload, setAuthNeedsReload] = useState(false);
 	const [publicFirst, setPublicFirst] = useState(canStartPublicTracker);
-	const [appChannelLaunch] = useState(isAppChannelLaunch);
-	const [manageAppsStarting, setManageAppsStarting] = useState(prefersManageAppsAtLaunch);
-	const showStartupSkeleton = !session && !publicFirst && (appChannelLaunch || manageAppsStarting);
+	const [layoutHint] = useState(startupPage);
+	const [launchGuild] = useState(startupGuildId);
+	const preferredGuildId = session?.activeGuildId ?? launchGuild;
+	const [manageAppsStarting, setManageAppsStarting] = useState(
+		() => layoutHint === "test-bots" && !new URLSearchParams(window.location.search).get("custom_id"),
+	);
+	const showManageAppsSkeleton = !session && manageAppsStarting;
+	const showCornerSignIn = publicFirst || manageAppsStarting || layoutHint === "pending";
 	const publicTracker = usePublicTracker(publicFirst);
 	function retrySignIn() {
 		setShowAuthRetry(false);
@@ -430,7 +434,6 @@ export function App() {
 					)
 						setView("test-bots");
 				}
-				rememberTrackerLaunch(newSession);
 				if (customId || newSession.hideTrackerTab || newSession.startingPage === "test-bots")
 					setPublicFirst(false);
 				setSession(newSession);
@@ -588,8 +591,8 @@ export function App() {
 	}
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
-			{showStartupSkeleton && <ActivityStartupSkeleton manageApps={manageAppsStarting} />}
-			{!session && !showPublicTracker && !showStartupSkeleton && (
+			{showManageAppsSkeleton && <ActivityStartupSkeleton />}
+			{!session && !showCornerSignIn && (
 				<ActivityAuthCard
 					authMessage={authMessage}
 					authProgress={authProgress}
@@ -673,6 +676,7 @@ export function App() {
 							/>
 						) : adminView ? (
 							<AdminWorkspace
+								initialGuildId={preferredGuildId}
 								showDocsBundles={docsAccess?.manage === true}
 								readOnly={!canManageTrackers}
 								featureAdmin={featureAdmin}
@@ -690,7 +694,7 @@ export function App() {
 								snapshot={testingSnapshot}
 								loadFailed={testingLoadFailed}
 								fetchActivityJson={fetchActivityJson}
-								initialGuildId={session?.activeGuildId}
+								initialGuildId={preferredGuildId}
 								onError={showError}
 								onSuccess={(message) => {
 									clearError();
@@ -789,7 +793,7 @@ export function App() {
 				</>
 			)}
 
-			{!session && (showPublicTracker || showStartupSkeleton) && (
+			{!session && showCornerSignIn && (
 				<ActivitySignInStatus
 					failed={authFailed}
 					paused={showAuthRetry}
