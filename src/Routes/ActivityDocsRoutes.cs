@@ -43,18 +43,25 @@ internal static class ActivityDocsRoutes
 		app.MapGet(ApiV1.Activity + "/docs/availability", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
-			var read = await canReadDocs(context, auth);
-			var collectionId = read ? await GetCollectionAsync(context, auth, database, token) : null;
+			var settings = await GetCollectionSettingsAsync(context, auth, database, token);
+			var read = settings is not null
+				? await CanReadCollectionAsync(context, auth, settings, token)
+				: gitDocs && await canReadDocs(context, auth);
 			var manage = await canReadAdmin(context, auth);
-			return Results.Json(new { read = read && (gitDocs || collectionId is not null), manage, bundles = manage && gitDocs, collectionId });
+			return Results.Json(new { read, manage, bundles = manage && gitDocs, collectionId = read ? settings?.DocsCollectionId : null });
 		});
 
 		var docs = app.MapGroup(ApiV1.Activity + "/docs");
 		docs.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, CancellationToken token) =>
 		{
-			if (!await canReadDocs(context, auth)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-			if (await GetCollectionAsync(context, auth, database, token) is { } collection)
+			var settings = await GetCollectionSettingsAsync(context, auth, database, token);
+			if (settings?.DocsCollectionId is { } collection)
+			{
+				if (!await CanReadCollectionAsync(context, auth, settings, token))
+					return Results.Json(new { message = "You need this server’s User role to read its Docs collection." }, statusCode: StatusCodes.Status403Forbidden);
 				return await ForwardAsync(context, service, secret, HttpMethod.Get, "/collections/" + collection.ToString("N"), token);
+			}
+			if (!await canReadDocs(context, auth)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 			if (!gitDocs)
 				return Results.NotFound(new { message = "No Docs collection is selected." });
 			return await ForwardAsync(context, service, secret, HttpMethod.Post, "/reader/docs", token, await LoadReaderPolicyAsync(database, token));
@@ -62,7 +69,7 @@ internal static class ActivityDocsRoutes
 		docs.MapGet("/change", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, string sha, string? head, CancellationToken token) =>
 		{
 			if (!await canReadDocs(context, auth)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-			if (!gitDocs || await GetCollectionAsync(context, auth, database, token) is not null)
+			if (!gitDocs || await GetCollectionSettingsAsync(context, auth, database, token) is not null)
 				return Results.NotFound(new { message = "Documentation collections do not include Git diffs." });
 			var query = QueryString.Create("sha", sha);
 			if (head is not null) query = query.Add("head", head);
@@ -72,9 +79,10 @@ internal static class ActivityDocsRoutes
 		docs.MapGet("/collections/{id:guid}/assets/{name}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, Guid id, string name, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "private, no-store";
-			if (!await canReadDocs(context, auth)
-				|| await GetCollectionAsync(context, auth, database, token) != id
-				|| !DocsCollectionArchive.ImageFile().IsMatch(name))
+			var settings = await GetCollectionSettingsAsync(context, auth, database, token);
+			if (settings?.DocsCollectionId != id
+				|| !DocsCollectionArchive.ImageFile().IsMatch(name)
+				|| !await CanReadCollectionAsync(context, auth, settings, token))
 				return Results.NotFound();
 
 			try
@@ -160,11 +168,16 @@ internal static class ActivityDocsRoutes
 		return false;
 	}
 
-	private static async Task<Guid?> GetCollectionAsync(HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token)
+	private static async Task<GuildRoleSettings?> GetCollectionSettingsAsync(HttpContext context, ActivityAuthService auth, TrackerDbContext db, CancellationToken token)
 		=> context.Items[typeof(ActivitySession)] is ActivitySession session
 			&& auth.GetDocsSettingsGuild(session, context.Features.Get<DiscordProxyLaunch>()) is { } guild
-			? (await GuildRoleSettings.FindAsync(db, guild, token))?.DocsCollectionId
+			&& await GuildRoleSettings.FindAsync(db, guild, token) is { DocsCollectionId: not null } settings
+			? settings
 			: null;
+
+	private static async Task<bool> CanReadCollectionAsync(HttpContext context, ActivityAuthService auth, GuildRoleSettings settings, CancellationToken token)
+		=> context.Items[typeof(ActivitySession)] is ActivitySession session
+			&& await auth.CanReadDocsCollectionAsync(session, settings, token);
 
 	internal static async Task<bool> CollectionExistsAsync(Guid id, CancellationToken token)
 	{

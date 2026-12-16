@@ -491,6 +491,29 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 			: null;
 	}
 
+	internal async Task<bool> CanReadDocsCollectionAsync(ActivitySession session, GuildRoleSettings settings, CancellationToken token)
+	{
+		if (settings.HideDocsTab)
+			return false;
+		if (this.IsDesignModeAdmin && session.Type is "Admin")
+			return true;
+		if (!DiscordSnowflake.TryParseCanonical(settings.GuildId, out var guildId)
+			|| !DiscordSnowflake.TryParseCanonical(settings.UserRoleId, out var roleId)
+			|| roleId == guildId
+			|| !this._discordClient.Guilds.TryGetValue(guildId, out var guild) || guild.IsUnavailable)
+			return false;
+
+		try
+		{
+			return await guild.TryGetMemberAsync(session.UserId, fetch: true, cancellationToken: token) is { IsBot: false } member
+				&& member.RoleIds.Contains(roleId);
+		}
+		catch (Exception error) when (error is DisCatSharpException or HttpRequestException)
+		{
+			return false;
+		}
+	}
+
 	internal ulong? GetStartupGuild(DiscordProxyLaunch? launch)
 		=> launch?.GuildForApplication(this.GetKnownProxyApplicationId());
 

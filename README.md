@@ -15,7 +15,7 @@ Licensed under [AGPL-3.0-or-later](LICENSE.md). See the [license notices](LICENS
 
 ### Private Docs collections
 
-With the private Docs service enabled, open **Admin → Docs Collections** to save a ZIP, then choose its collection in **Admin → Servers → Activity → Docs source**. This switches what the Docs tab shows in that server without granting access to anyone who could not already read Docs. Collections do not have Git diffs. **Tracker Docs (default)** restores the existing Git-backed view.
+With the private Docs service enabled, open **Admin → Docs Collections** to save a ZIP, then choose its collection in **Admin → Servers → Activity → Docs source**. A collection is visible to members with the User role configured for that server. Regular Tracker Docs still require unpublished Tracker access. Collections do not have Git diffs. **Tracker Docs (default)** restores the existing Git-backed view.
 
 Place all files directly at the root of the ZIP. Pages are UTF-8 Markdown or MDX with numbered names (for example, `01-overview.mdx` and `02-getting-started.md`); numeric prefixes determine the order. Images may be WebP, PNG, JPEG, or GIF, referenced by filename. The ZIP limit is 16 MiB. Keep private documents out of the repository.
 

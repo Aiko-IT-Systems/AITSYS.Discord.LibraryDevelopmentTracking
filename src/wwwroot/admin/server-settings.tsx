@@ -781,7 +781,7 @@ export function ServerSettingsPanel({
 								/>
 							</SettingRow>
 							{showDocsCollections && (
-								<SettingRow label="Docs source" description="A collection replaces Tracker Docs in this server without changing who can read it.">
+								<SettingRow label="Docs source" description="Collections are visible to members with the User role configured for this server.">
 									<Select<string>
 										label="Docs source"
 										fullWidth
