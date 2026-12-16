@@ -4280,3 +4280,50 @@ tr.docs-preview-changed> :first-child {
 		max-width: calc(100% - 16px);
 	}
 }
+
+.activity-startup-skeleton {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 12px;
+}
+
+.activity-startup-skeleton-body,
+.activity-startup-skeleton-list {
+	display: grid;
+	gap: 12px;
+}
+
+.activity-startup-skeleton-list {
+	padding: 12px;
+	border-radius: 12px;
+	background: var(--background-base-lower, #2b2d31);
+}
+
+.activity-startup-skeleton-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 34px;
+}
+
+.activity-startup-skeleton-row > :first-child {
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+}
+
+.activity-startup-skeleton-row > :last-child {
+	width: min(42%, 180px);
+	height: 12px;
+}
+
+.activity-startup-skeleton .skeleton-title {
+	width: min(60%, 220px);
+	height: 28px;
+}
+
+.activity-startup-skeleton .skeleton-description {
+	width: min(72%, 320px);
+	height: 14px;
+}

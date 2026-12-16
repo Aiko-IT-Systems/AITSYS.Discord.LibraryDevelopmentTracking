@@ -11,9 +11,11 @@ import { useVisibleRefresh } from "./activity/use-visible-refresh";
 import { Button, RefreshIcon } from "@discord/mana";
 import { ActivityNavigation } from "./activity/activity-navigation";
 import { ActivitySignInStatus } from "./activity/activity-sign-in-status";
+import { ActivityStartupSkeleton } from "./activity/activity-startup-skeleton";
 import {
 	canStartPublicTracker,
 	isAppChannelLaunch,
+	prefersManageAppsAtLaunch,
 	rememberTrackerLaunch,
 	usePublicTracker,
 } from "./activity/use-public-tracker";
@@ -94,6 +96,8 @@ export function App() {
 	const [authNeedsReload, setAuthNeedsReload] = useState(false);
 	const [publicFirst, setPublicFirst] = useState(canStartPublicTracker);
 	const [appChannelLaunch] = useState(isAppChannelLaunch);
+	const [manageAppsStarting, setManageAppsStarting] = useState(prefersManageAppsAtLaunch);
+	const showStartupSkeleton = !session && (appChannelLaunch || manageAppsStarting);
 	const publicTracker = usePublicTracker(publicFirst);
 	function retrySignIn() {
 		setShowAuthRetry(false);
@@ -403,6 +407,8 @@ export function App() {
 					(newSession.hideTrackerTab || newSession.startingPage === "test-bots") &&
 					newSession.activeGuildId
 				) {
+					setManageAppsStarting(true);
+					setPublicFirst(false);
 					setAuth("Checking Manage Apps access.", 95);
 					const snapshot =
 						await fetchJson<TestingSelfServiceSnapshot>(
@@ -582,7 +588,8 @@ export function App() {
 	}
 	return (
 		<div className="activity-shell" ref={activityShellRef}>
-			{!session && !showPublicTracker && !appChannelLaunch && (
+			{showStartupSkeleton && <ActivityStartupSkeleton manageApps={manageAppsStarting} />}
+			{!session && !showPublicTracker && !showStartupSkeleton && (
 				<ActivityAuthCard
 					authMessage={authMessage}
 					authProgress={authProgress}
@@ -782,7 +789,7 @@ export function App() {
 				</>
 			)}
 
-			{!session && (showPublicTracker || appChannelLaunch) && (
+			{!session && (showPublicTracker || showStartupSkeleton) && (
 				<ActivitySignInStatus
 					failed={authFailed}
 					paused={showAuthRetry}

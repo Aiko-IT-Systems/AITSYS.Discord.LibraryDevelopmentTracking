@@ -51,18 +51,21 @@ export function isAppChannelLaunch() {
 	return new URLSearchParams(window.location.search).get("instance_id") === "example-cl-instance";
 }
 
+export function prefersManageAppsAtLaunch() {
+	const guildId = new URLSearchParams(window.location.search).get("guild_id");
+	if (!guildId) return false;
+	try {
+		return sessionStorage.getItem(launchHintKey(guildId)) === "compact";
+	} catch {
+		return false;
+	}
+}
+
 export function canStartPublicTracker() {
 	const launch = new URLSearchParams(window.location.search);
-	if (launch.get("custom_id")) return false;
-	const guildId = launch.get("guild_id");
-	if (guildId) {
-		try {
-			if (sessionStorage.getItem(launchHintKey(guildId)) === "compact") return false;
-		} catch { /* Storage is optional in embedded clients. */ }
-	}
-	// A cold launch can show the published catalogue only. Guild settings and
-	// permissions still come from the verified session, never the launch URL.
-	return true;
+	// A guild can hide Tracker or change its landing page. In App Channels,
+	// never show Tracker until the current session confirms the layout.
+	return !isAppChannelLaunch() && !launch.get("custom_id") && !prefersManageAppsAtLaunch();
 }
 
 /** A launch ID is only a layout hint. Only an authenticated session can seed it. */
