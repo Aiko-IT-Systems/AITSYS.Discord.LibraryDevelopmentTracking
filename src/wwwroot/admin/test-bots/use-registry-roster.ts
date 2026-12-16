@@ -11,6 +11,7 @@ export type RegistryRequestGate = {
 export function useRegistryRoster(
 	fetchActivityJson: ActivityJsonFetcher,
 	onError: (cause: unknown, title: string) => void,
+	initialGuildId?: string | null,
 ) {
 	const [snapshot, setSnapshot] = useState<RegistrySnapshot | null>(null);
 	const [guildId, setGuildId] = useState("");
@@ -46,14 +47,15 @@ export function useRegistryRoster(
 				const result = await fetchActivityJson<RegistrySnapshot>(
 					url(nextGuildId),
 				);
-				const first = result.guilds[0]?.id;
+				const defaultGuild = result.guilds.find(({ id }) => id === initialGuildId) ?? result.guilds[0];
+				const selectedGuildId = nextGuildId || defaultGuild?.id || "";
 				const selected =
-					!nextGuildId && first
-						? await fetchActivityJson<RegistrySnapshot>(url(first))
+					!nextGuildId && selectedGuildId
+						? await fetchActivityJson<RegistrySnapshot>(url(selectedGuildId))
 						: result;
 				setSnapshot(selected);
 				onLoaded?.();
-				setGuildId(nextGuildId || first || "");
+				setGuildId(selectedGuildId);
 			} catch (cause) {
 				onError(cause, "Couldn't load the bot registry");
 			}

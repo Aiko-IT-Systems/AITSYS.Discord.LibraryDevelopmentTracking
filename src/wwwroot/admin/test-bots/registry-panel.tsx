@@ -25,11 +25,13 @@ import { RegistryRemovalDialog, useRegistryRemoval } from "./registry-removal";
 
 export function TestBotRegistryPanel({
 	readOnly,
+	initialGuildId,
 	fetchActivityJson,
 	onError,
 	onSuccess,
 }: {
 	readOnly: boolean;
+	initialGuildId?: string | null;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 	onSuccess?: (message: string) => void;
@@ -41,7 +43,7 @@ export function TestBotRegistryPanel({
 		botId: string;
 	} | null>(null);
 	const registryId = useId();
-	const roster = useRegistryRoster(fetchActivityJson, onError);
+	const roster = useRegistryRoster(fetchActivityJson, onError, initialGuildId);
 	const { guildId, snapshot, setSnapshot, requestGate } = roster;
 	const { busy } = requestGate;
 	const editor = useRegistryEditor({

@@ -131,6 +131,7 @@ export function AdminWorkspace({
 					/>
 					<TestBotRegistryPanel
 						readOnly={readOnly}
+						initialGuildId={initialGuildId}
 						fetchActivityJson={fetchActivityJson}
 						onError={showError}
 						onSuccess={(message) => {
