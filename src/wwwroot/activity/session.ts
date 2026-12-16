@@ -95,18 +95,46 @@ type AccessTokenResponse = {
 	expiresAt: string;
 };
 
+function readInlineAuthConfig(): AuthConfigResponse | null {
+	const content = document.querySelector<HTMLMetaElement>(
+		'meta[name="tracker-auth-config"]',
+	)?.content;
+	if (!content) return null;
+
+	try {
+		const config = JSON.parse(content) as Partial<AuthConfigResponse> | null;
+		if (
+			config &&
+			typeof config.appId === "string" &&
+			/^\d+$/.test(config.appId) &&
+			(config.appId !== "0" || config.localDevActive === true) &&
+			typeof config.activityRequired === "boolean" &&
+			typeof config.localDevAllowed === "boolean" &&
+			typeof config.localDevActive === "boolean" &&
+			typeof config.designModeActive === "boolean" &&
+			typeof config.previewPendingWork === "boolean"
+		) {
+			return config as AuthConfigResponse;
+		}
+	} catch {
+		// Old or unrendered HTML still uses the config endpoint.
+	}
+	return null;
+}
+
 /**
- * Fetches and caches Activity bootstrap configuration for this Activity frame.
- * A failed request clears the cache so a later call can retry.
+ * Reuses public bootstrap config from HTML when available. It does not grant
+ * access; the same session and token requests still validate the viewer.
  */
 export function getAuthConfig() {
 	if (!cachedAuthConfig) {
-		cachedAuthConfig = fetchJson<AuthConfigResponse>(
-			"/api/v1/activity/auth/config",
-		).catch((error) => {
-			cachedAuthConfig = null;
-			throw error;
-		});
+		const inlineConfig = readInlineAuthConfig();
+		cachedAuthConfig = inlineConfig
+			? Promise.resolve(inlineConfig)
+			: fetchJson<AuthConfigResponse>("/api/v1/activity/auth/config").catch((error) => {
+				cachedAuthConfig = null;
+				throw error;
+			});
 	}
 
 	return cachedAuthConfig;

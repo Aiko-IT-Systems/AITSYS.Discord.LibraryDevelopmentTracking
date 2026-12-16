@@ -57,6 +57,16 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 
 	public async Task<AuthConfigResponse> GetAuthConfigAsync(HttpRequest request)
 	{
+		if (this.TryGetAuthConfig(request) is { } config)
+			return config;
+
+		var application = await this.GetApplicationInfoAsync();
+		return this.BuildDiscordAuthConfig(application.Id);
+	}
+
+	// HTML startup can reuse known public config, but must not wait on Discord REST.
+	internal AuthConfigResponse? TryGetAuthConfig(HttpRequest request)
+	{
 		if (this.IsLocalDevAllowed(request))
 			return new AuthConfigResponse(this._config.DiscordConfig.EmulatedAppId?.ToString() ?? "0", false, true, true, false, false);
 
@@ -69,15 +79,14 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 				true,
 				this._config.DesignMode.PreviewPendingWork);
 
-		var application = await this.GetApplicationInfoAsync();
-		return new AuthConfigResponse(
-			application.Id.ToString(),
-			!this.IsLocalDevAllowed(request),
-			this._config.DiscordConfig.AllowLocalDev,
-			this.IsLocalDevAllowed(request),
-			false,
-			false);
+		lock (this._gate)
+			return this._cachedApplicationInfo is { } cached && cached.ExpiresAt > DateTimeOffset.UtcNow
+				? this.BuildDiscordAuthConfig(cached.Application.Id)
+				: null;
 	}
+
+	private AuthConfigResponse BuildDiscordAuthConfig(ulong applicationId)
+		=> new(applicationId.ToString(), true, this._config.DiscordConfig.AllowLocalDev, false, false, false);
 
 	public async Task<string> GetDiscordActivityHostAsync()
 	{

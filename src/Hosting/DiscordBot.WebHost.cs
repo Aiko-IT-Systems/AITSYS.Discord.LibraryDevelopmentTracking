@@ -267,6 +267,37 @@ public sealed partial class DiscordBot
 
 			await next();
 		});
+		this.WebApplication.Use(async (context, next) =>
+		{
+			if (context.Request.Method == HttpMethods.Get
+				&& (context.Request.Path == "/"
+					|| string.Equals(context.Request.Path.Value, "/index.html", StringComparison.OrdinalIgnoreCase)))
+			{
+				var indexPath = Path.Combine(webRoot, "index.html");
+				if (!File.Exists(indexPath))
+				{
+					context.Response.StatusCode = StatusCodes.Status404NotFound;
+					return;
+				}
+
+				var html = await File.ReadAllTextAsync(indexPath);
+				var authConfig = authService.TryGetAuthConfig(context.Request);
+				var inlineConfig = authConfig is null
+					? string.Empty
+					: HtmlEncoder.Default.Encode(JsonSerializer.Serialize(authConfig, JsonSerializerOptions.Web));
+				html = html.Replace("__ASSET_VERSION__", assetVersion, StringComparison.Ordinal)
+					.Replace("__TRACKER_AUTH_CONFIG__", inlineConfig, StringComparison.Ordinal);
+				context.Response.ContentType = "text/html; charset=utf-8";
+				context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
+				context.Response.Headers.Pragma = "no-cache";
+				context.Response.Headers.Expires = "0";
+				await context.Response.WriteAsync(html);
+				return;
+			}
+
+			await next();
+		});
+
 		this.WebApplication.UseStaticFiles(new StaticFileOptions
 		{
 			OnPrepareResponse = context =>
@@ -317,32 +348,6 @@ public sealed partial class DiscordBot
 			context.Items[typeof(SessionResponse)] = session.ToResponse(refreshedAuthorization);
 			await next();
 		});
-		this.WebApplication.Use(async (context, next) =>
-		{
-			if (context.Request.Method == HttpMethods.Get
-				&& (context.Request.Path == "/"
-					|| string.Equals(context.Request.Path.Value, "/index.html", StringComparison.OrdinalIgnoreCase)))
-			{
-				var indexPath = Path.Combine(webRoot, "index.html");
-				if (!File.Exists(indexPath))
-				{
-					context.Response.StatusCode = StatusCodes.Status404NotFound;
-					return;
-				}
-
-				var html = await File.ReadAllTextAsync(indexPath);
-				html = html.Replace("__ASSET_VERSION__", assetVersion, StringComparison.Ordinal);
-				context.Response.ContentType = "text/html; charset=utf-8";
-				context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
-				context.Response.Headers.Pragma = "no-cache";
-				context.Response.Headers.Expires = "0";
-				await context.Response.WriteAsync(html);
-				return;
-			}
-
-			await next();
-		});
-
 		this.MapActivityAuthRoutes(config);
 		this.MapActivityTrackerRoutes(config);
 		this.MapActivityMediaRoutes();
