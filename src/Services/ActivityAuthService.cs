@@ -2,6 +2,7 @@
 // Licensed under the AGPL-3.0-or-later
 // See <https://www.gnu.org/licenses/> for details.
 
+using System.Data.Common;
 using System.Text.Json;
 
 using AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
@@ -441,6 +442,44 @@ internal sealed class ActivityAuthService(DiscordClient discordClient, Config co
 		await using var scope = trackerScopeFactory.CreateAsyncScope();
 		var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
 		return await GuildRoleSettings.FindAsync(db, guildId, token) is { HideDocsTab: true };
+	}
+
+	// This hint selects an initial layout, not a permission or an authenticated session.
+	internal async Task<string?> TryGetAppChannelStartupPageAsync(HttpRequest request, CancellationToken token)
+	{
+		if (!string.Equals(request.Query["instance_id"].ToString(), ApplicationChannelInstanceId, StringComparison.Ordinal)
+			|| !DiscordSnowflake.TryParseCanonical(request.Query["channel_id"].ToString(), out var channelId))
+			return null;
+
+		var sessions = request.HttpContext.RequestServices.GetRequiredService<ActivitySessionStore>();
+		var session = sessions.GetSession(request.Cookies[SessionCookieName]);
+		if (session?.LaunchContext is not { InstanceId: ApplicationChannelInstanceId, GuildId: { } guildId, ChannelId: { } sessionChannelId }
+			|| sessionChannelId != channelId)
+			return null;
+
+		var requestedGuild = request.Query["guild_id"].ToString();
+		if (requestedGuild.Length > 0 && !string.Equals(requestedGuild, DiscordSnowflake.Format(guildId), StringComparison.Ordinal))
+			return null;
+
+		if (!BotRegistryRoutes.GetRegistryGuilds(this._config.DiscordConfig).Contains(guildId))
+			return GuildRoleSettings.TrackerStartingPage;
+
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+		timeout.CancelAfter(TimeSpan.FromMilliseconds(150));
+		try
+		{
+			await using var scope = trackerScopeFactory.CreateAsyncScope();
+			var db = scope.ServiceProvider.GetRequiredService<TrackerDbContext>();
+			var settings = await GuildRoleSettings.FindAsync(db, guildId, timeout.Token);
+			return settings is { HideTrackerTab: true } or { StartingPage: GuildRoleSettings.ManageAppsStartingPage }
+				? GuildRoleSettings.ManageAppsStartingPage
+				: GuildRoleSettings.TrackerStartingPage;
+		}
+		catch (Exception ex) when (ex is DbException or TimeoutException || ex is OperationCanceledException && !token.IsCancellationRequested)
+		{
+			// A layout lookup failure must not block opening or authenticating the Activity.
+			return null;
+		}
 	}
 
 	internal async Task<SessionResponse> CompleteSessionResponseAsync(ActivitySession session, SessionResponse response, CancellationToken token)

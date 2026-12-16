@@ -97,7 +97,7 @@ export function App() {
 	const [publicFirst, setPublicFirst] = useState(canStartPublicTracker);
 	const [appChannelLaunch] = useState(isAppChannelLaunch);
 	const [manageAppsStarting, setManageAppsStarting] = useState(prefersManageAppsAtLaunch);
-	const showStartupSkeleton = !session && (appChannelLaunch || manageAppsStarting);
+	const showStartupSkeleton = !session && !publicFirst && (appChannelLaunch || manageAppsStarting);
 	const publicTracker = usePublicTracker(publicFirst);
 	function retrySignIn() {
 		setShowAuthRetry(false);

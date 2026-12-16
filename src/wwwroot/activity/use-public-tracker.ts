@@ -51,7 +51,13 @@ export function isAppChannelLaunch() {
 	return new URLSearchParams(window.location.search).get("instance_id") === "example-cl-instance";
 }
 
+function verifiedStartupPage() {
+	return document.querySelector<HTMLMetaElement>('meta[name="tracker-startup-page"]')?.content;
+}
+
 export function prefersManageAppsAtLaunch() {
+	const page = verifiedStartupPage();
+	if (page === "trackers" || page === "test-bots") return page === "test-bots";
 	const guildId = new URLSearchParams(window.location.search).get("guild_id");
 	if (!guildId) return false;
 	try {
@@ -63,9 +69,10 @@ export function prefersManageAppsAtLaunch() {
 
 export function canStartPublicTracker() {
 	const launch = new URLSearchParams(window.location.search);
-	// A guild can hide Tracker or change its landing page. In App Channels,
-	// never show Tracker until the current session confirms the layout.
-	return !isAppChannelLaunch() && !launch.get("custom_id") && !prefersManageAppsAtLaunch();
+	if (launch.get("custom_id")) return false;
+	// In App Channels only a fresh server hint for the same verified channel
+	// can opt into the published view before the full sign-in finishes.
+	return isAppChannelLaunch() ? verifiedStartupPage() === "trackers" : !prefersManageAppsAtLaunch();
 }
 
 /** A launch ID is only a layout hint. Only an authenticated session can seed it. */

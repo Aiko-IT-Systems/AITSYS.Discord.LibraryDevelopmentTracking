@@ -282,11 +282,13 @@ public sealed partial class DiscordBot
 
 				var html = await File.ReadAllTextAsync(indexPath);
 				var authConfig = authService.TryGetAuthConfig(context.Request);
+				var startupPage = await authService.TryGetAppChannelStartupPageAsync(context.Request, context.RequestAborted);
 				var inlineConfig = authConfig is null
 					? string.Empty
 					: HtmlEncoder.Default.Encode(JsonSerializer.Serialize(authConfig, JsonSerializerOptions.Web));
 				html = html.Replace("__ASSET_VERSION__", assetVersion, StringComparison.Ordinal)
-					.Replace("__TRACKER_AUTH_CONFIG__", inlineConfig, StringComparison.Ordinal);
+					.Replace("__TRACKER_AUTH_CONFIG__", inlineConfig, StringComparison.Ordinal)
+					.Replace("__TRACKER_STARTUP_PAGE__", startupPage ?? string.Empty, StringComparison.Ordinal);
 				context.Response.ContentType = "text/html; charset=utf-8";
 				context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
 				context.Response.Headers.Pragma = "no-cache";
