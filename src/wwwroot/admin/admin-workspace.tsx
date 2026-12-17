@@ -1,5 +1,5 @@
 import { ActivityPageHeading } from "../activity/activity-heading";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { TabBar, Text } from "@discord/mana";
 import { TestBotRequestQueue } from "../activity/testing-self-service";
 import type {
@@ -16,6 +16,54 @@ import { DocsBundlesPanel } from "./docs-bundles";
 import { DocsCollectionsPanel } from "./docs-collections";
 import { TrackerAdminPanel } from "./tracker-admin-panel";
 import type { FeatureAdminController } from "./use-feature-admin";
+
+function AdminDocsPanel({
+	active,
+	bundles,
+	collections,
+}: {
+	active: boolean;
+	bundles?: (active: boolean) => ReactNode;
+	collections?: (active: boolean) => ReactNode;
+}) {
+	const [selected, setSelected] = useState(collections ? "admin-docs-collections" : "admin-docs-bundles");
+	const [visited, setVisited] = useState(() => new Set([selected]));
+	const sections = [
+		...(collections ? [{ id: "admin-docs-collections", label: "Collections", content: collections }] : []),
+		...(bundles ? [{ id: "admin-docs-bundles", label: "Bundles", content: bundles }] : []),
+	];
+	const current = sections.find(({ id }) => id === selected) ?? sections[0];
+	if (!current) return null;
+	if (sections.length === 1) return current.content(active);
+
+	return (
+		<>
+			<TabBar
+				type="top-pill"
+				selectedItem={current.id}
+				onItemSelect={(id) => {
+					if (typeof id !== "string" || !sections.some((section) => section.id === id))
+						return;
+					setSelected(id);
+					setVisited((previous) =>
+						previous.has(id) ? previous : new Set([...previous, id]),
+					);
+				}}
+				aria-label="Docs administration"
+				className="admin-section-tabs"
+			>
+				{sections.map(({ id, label }) => (
+					<TabBar.Item key={id} id={id}>{label}</TabBar.Item>
+				))}
+			</TabBar>
+			{sections.map(({ id, label, content }) => (
+				<TabBar.Panel key={id} id={id} aria-label={label} hidden={current.id !== id} className="admin-section-panel">
+					{visited.has(id) || current.id === id ? content(active && current.id === id) : null}
+				</TabBar.Panel>
+			))}
+		</>
+	);
+}
 
 export function AdminWorkspace({
 	readOnly,
@@ -184,26 +232,23 @@ export function AdminWorkspace({
 				/>
 			),
 		},
-		...(showDocsCollections ? [{
-			id: "admin-docs-collections",
-			label: "Docs Collections",
-			content: <DocsCollectionsPanel active={selected === "admin-docs-collections"} readOnly={readOnly} fetchActivityJson={fetchActivityJson} />,
-		}] : []),
-		...(showDocsBundles
-			? [
-					{
-						id: "admin-docs-bundles",
-						label: "Docs Bundles",
-						content: (
+		...(showDocsCollections || showDocsBundles
+			? [{
+				id: "admin-docs",
+				label: "Docs",
+				content: (
+					<AdminDocsPanel
+						active={selected === "admin-docs"}
+						collections={showDocsCollections ? (active) => (
+							<DocsCollectionsPanel active={active} readOnly={readOnly} fetchActivityJson={fetchActivityJson} />
+						) : undefined}
+						bundles={showDocsBundles ? (active) => (
 							<DocsBundlesPanel
 								readOnly={readOnly}
-								active={selected === "admin-docs-bundles"}
+								active={active}
 								trackers={featureAdmin.featureVisibility}
 								fetchActivityJson={fetchActivityJson}
-								canAssign={
-									!featureAdmin.featureEditId &&
-									!featureAdmin.featureEditIsNew
-								}
+								canAssign={!featureAdmin.featureEditId && !featureAdmin.featureEditIsNew}
 								onError={showError}
 								onSuccess={(message) => {
 									clearError();
@@ -211,9 +256,10 @@ export function AdminWorkspace({
 								}}
 								onAssign={featureAdmin.assignGremlinCommit}
 							/>
-						),
-					},
-				]
+						) : undefined}
+					/>
+				),
+			}]
 			: []),
 		{
 			id: "admin-servers",
@@ -256,6 +302,7 @@ export function AdminWorkspace({
 			),
 		},
 	];
+	const current = sections.some(({ id }) => id === selected) ? selected : "admin-trackers";
 	return (
 		<TabBar.Panel id="admin" aria-label="Administration">
 			<section
@@ -274,7 +321,7 @@ export function AdminWorkspace({
 				<div className="admin-section-surface">
 					<TabBar
 						type="top-pill"
-						selectedItem={selected}
+						selectedItem={current}
 						onItemSelect={(id) => {
 							if (
 								typeof id !== "string" ||
@@ -303,7 +350,7 @@ export function AdminWorkspace({
 								key={id}
 								id={id}
 								aria-label={label}
-								hidden={selected !== id}
+								hidden={current !== id}
 								className="admin-section-panel"
 							>
 								{visited.has(id) ? content : null}
