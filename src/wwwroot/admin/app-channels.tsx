@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import {
+	Button,
 	Card,
 	Chip,
 	HashmarkIcon,
@@ -60,6 +61,7 @@ type Notifications = {
 type Props = Notifications & {
 	readOnly: boolean;
 	initialGuildId?: string | null;
+	onOpenRegistryBot: (guildId: string, botId: string) => void;
 	fetchActivityJson: ActivityJsonFetcher;
 };
 const isUnlinked = (channel: Channel) => !channel.applicationId;
@@ -68,6 +70,7 @@ const personName = (person: Person) =>
 
 export function AdminAppChannels({
 	readOnly,
+	onOpenRegistryBot,
 	initialGuildId,
 	fetchActivityJson,
 	onError,
@@ -132,6 +135,7 @@ export function AdminAppChannels({
 			guild={guild}
 			guilds={guilds}
 			onGuildChange={setGuildId}
+			onOpenRegistryBot={onOpenRegistryBot}
 			readOnly={readOnly}
 			fetchActivityJson={fetchActivityJson}
 			onError={onError}
@@ -154,6 +158,7 @@ function AppChannelInventory({
 	guild,
 	guilds,
 	onGuildChange,
+	onOpenRegistryBot,
 	readOnly,
 	fetchActivityJson,
 	onError,
@@ -365,9 +370,20 @@ function AppChannelInventory({
 							<Card padding={12}>
 								<Text variant="text-sm/semibold">Registered apps without App Channel support</Text>
 								{unsupported.length > 0 ? (
-									<div className="admin-app-channel-people">
-										{unsupported.map((person) => identity(person, snapshot.preview))}
-									</div>
+									<ul className="activity-list admin-app-channel-list" aria-label="Registered apps without App Channel support">
+										{unsupported.map((person) => (
+											<li key={person.id} className="activity-list-item admin-app-channel-unsupported-row">
+												{identity(person, snapshot.preview)}
+												<Button
+													text="Manage bot"
+													aria-label={"Manage bot: " + personName(person)}
+													variant="secondary"
+													size="sm"
+													onClick={() => onOpenRegistryBot(guild.id, person.id)}
+												/>
+											</li>
+										))}
+									</ul>
 								) : (
 									<Text variant="text-sm/normal" color="text-secondary">
 										{term ? "No matching apps." : "None confirmed."}

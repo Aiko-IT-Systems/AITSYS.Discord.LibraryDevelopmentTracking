@@ -46,6 +46,24 @@ export function AdminWorkspace({
 }) {
 	const [selected, setSelected] = useState("admin-trackers");
 	const [visited, setVisited] = useState(() => new Set(["admin-trackers"]));
+	const [registryTarget, setRegistryTarget] = useState<{
+		guildId: string;
+		botId: string;
+		visit: number;
+	} | null>(null);
+	const openRegistryBot = (guildId: string, botId: string) => {
+		setRegistryTarget((previous) => ({
+			guildId,
+			botId,
+			visit: (previous?.visit ?? 0) + 1,
+		}));
+		setSelected("admin-bots");
+		setVisited((previous) =>
+			previous.has("admin-bots")
+				? previous
+				: new Set([...previous, "admin-bots"]),
+		);
+	};
 	useEffect(() => {
 		if (!openRequestsVersion) return;
 		setSelected("admin-bots");
@@ -135,8 +153,10 @@ export function AdminWorkspace({
 						onError={showError}
 					/>
 					<TestBotRegistryPanel
+						key={registryTarget?.visit ?? 0}
 						readOnly={readOnly}
-						initialGuildId={initialGuildId}
+						initialGuildId={registryTarget?.guildId ?? initialGuildId}
+						initialBotId={registryTarget?.botId}
 						fetchActivityJson={fetchActivityJson}
 						onError={showError}
 						onSuccess={(message) => {
@@ -152,6 +172,7 @@ export function AdminWorkspace({
 			label: "App Channels",
 			content: (
 				<AdminAppChannels
+					onOpenRegistryBot={openRegistryBot}
 					readOnly={readOnly}
 					initialGuildId={initialGuildId}
 					fetchActivityJson={fetchActivityJson}

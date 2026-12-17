@@ -1,5 +1,5 @@
 import { ActivitySectionHeading } from "../../activity/activity-heading";
-import { useState, useId, useEffectEvent, useEffect, useMemo } from "react";
+import { useState, useId, useEffectEvent, useEffect, useMemo, useRef } from "react";
 import { appChannelEligibilityLabel } from "./model";
 import { emptyRegistryDraft, memberName, toRegistryDraft } from "./model";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
@@ -27,12 +27,14 @@ import { RegistryRemovalDialog, useRegistryRemoval } from "./registry-removal";
 export function TestBotRegistryPanel({
 	readOnly,
 	initialGuildId,
+	initialBotId,
 	fetchActivityJson,
 	onError,
 	onSuccess,
 }: {
 	readOnly: boolean;
 	initialGuildId?: string | null;
+	initialBotId?: string;
 	fetchActivityJson: ActivityJsonFetcher;
 	onError: (cause: unknown, title: string) => void;
 	onSuccess?: (message: string) => void;
@@ -42,7 +44,13 @@ export function TestBotRegistryPanel({
 	const [expandedBot, setExpandedBot] = useState<{
 		guildId: string;
 		botId: string;
-	} | null>(null);
+	} | null>(
+		initialGuildId && initialBotId
+			? { guildId: initialGuildId, botId: initialBotId }
+			: null,
+	);
+	const shouldFocusInitialBot = useRef(Boolean(initialGuildId && initialBotId));
+	const initialBotDisclosure = useRef<HTMLButtonElement>(null);
 	const registryId = useId();
 	const roster = useRegistryRoster(fetchActivityJson, onError, initialGuildId);
 	const { guildId, snapshot, setSnapshot, requestGate } = roster;
@@ -205,10 +213,18 @@ export function TestBotRegistryPanel({
 		);
 	};
 
-	const loadInitial = useEffectEvent(load);
+	const loadInitial = useEffectEvent(() =>
+		load(initialBotId ? initialGuildId ?? undefined : undefined),
+	);
 	useEffect(() => {
 		void loadInitial();
 	}, []);
+	useEffect(() => {
+		if (!shouldFocusInitialBot.current || guildId !== initialGuildId || !initialBotDisclosure.current)
+			return;
+		shouldFocusInitialBot.current = false;
+		initialBotDisclosure.current.focus();
+	}, [guildId, initialGuildId, snapshot]);
 
 	return (
 		<section className="admin-content-section" aria-label="Bot Registry">
@@ -457,6 +473,7 @@ export function TestBotRegistryPanel({
 											<button
 												type="button"
 												className="test-bot-disclosure"
+												ref={guildId === initialGuildId && bot.botId === initialBotId ? initialBotDisclosure : undefined}
 												aria-label={
 													"Details for " + name
 												}
@@ -479,7 +496,7 @@ export function TestBotRegistryPanel({
 												>
 													{name}
 												</Text>
-												{eligibility && (
+												{eligibility === "enabled" && (
 													<Text variant="text-xs/normal" color="text-subtle" tag="span">
 														{appChannelEligibilityLabel(eligibility)}
 													</Text>
@@ -641,6 +658,12 @@ export function TestBotRegistryPanel({
 														Access
 													</Text>
 													<dl className="test-bot-facts">
+															{eligibility && (
+																<div>
+																	<dt>App Channel support</dt>
+																	<dd>{appChannelEligibilityLabel(eligibility)}</dd>
+																</div>
+															)}
 														<div>
 															<dt>
 																App channels in

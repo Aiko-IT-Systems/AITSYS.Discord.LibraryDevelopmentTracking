@@ -1610,6 +1610,13 @@ button {
 	min-width: 0;
 }
 
+.admin-app-channel-unsupported-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px 12px;
+}
+
 .admin-app-channel-row {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto;
