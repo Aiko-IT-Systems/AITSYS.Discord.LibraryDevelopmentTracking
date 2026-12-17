@@ -71,7 +71,7 @@ export function DocsCollectionsPanel({
 	}
 
 	return (
-		<section className="docs-bundle-list">
+		<section className="admin-content-section docs-bundle-list" aria-label="Docs collections">
 			<ActivitySectionHeading title="Docs collections" description="Upload private documentation, then select it under a server’s Activity settings." />
 			{!readOnly && (
 				<section className="docs-collections-upload">
