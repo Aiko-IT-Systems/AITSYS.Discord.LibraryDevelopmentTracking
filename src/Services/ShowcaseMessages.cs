@@ -95,7 +95,7 @@ internal static class ShowcaseMessages
 			|| !int.TryParse(fields[1], out var index) || index < 0 || index >= s_anime.Length
 			|| !int.TryParse(fields[2], out var saved) || saved < 0 || saved >= (1 << s_anime.Length)
 			|| fields[3] is not ("save" or "roll" or "remove")
-			|| !await ShowcaseCatalog.TestingAllowedAsync(config, interaction.GuildId, ephemeral: true, token))
+			|| await ShowcaseCatalog.FindAsync(ShowcaseSurface.Message, ShowcaseSources.WatchlistKey, config, interaction.GuildId, ephemeral: true, token) is null)
 		{
 			await interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
 				new DiscordInteractionResponseBuilder().AsEphemeral().WithContent("This showcase is unavailable to you."), cancellationToken: token);
