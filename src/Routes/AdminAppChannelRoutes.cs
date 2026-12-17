@@ -29,7 +29,7 @@ internal static class AdminAppChannelRoutes
 	private const Permissions View = Permissions.AccessChannels;
 	private sealed record Person(string Id, string Username, string? DisplayName = null, string? AvatarHash = null, bool IsBot = false, string? AppChannelEligibility = null);
 	private sealed record Channel(string Id, string Name, string? Category, string? ApplicationId, Person? Bot, bool Registered,
-		Person[] ExplicitUsers, bool HasRoleGrants, bool EveryoneDenied, bool Preview = false, bool Protected = false, string? AppChannelEligibility = null);
+		Person[] ExplicitUsers, bool HasRoleGrants, bool EveryoneDenied, bool Preview = false, bool Protected = false);
 	private sealed record Snapshot(Channel[] Channels, Person[] BotsWithoutVisibleChannels, bool Preview = false, Person[]? UnsupportedBots = null);
 
 	internal static void Map(RouteGroupBuilder routes, DiscordClient discord, IReadOnlySet<ulong> guildIds, bool designPreview,
@@ -67,12 +67,7 @@ internal static class AdminAppChannelRoutes
 					.ToDictionary(channel => channel.Id, channel => channel.Name);
 				var eligibility = await embeddedApps.ReadAsync(guild, token);
 				var visible = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Application && TestingChannelAccessOverwrites.CanView(channel, member))
-					.Select(channel =>
-					{
-						var row = Describe(guild, channel, categories, registered, discord.CurrentUser?.Id);
-						return DiscordSnowflake.TryParseCanonical(row.ApplicationId, out var applicationId)
-							? row with { AppChannelEligibility = eligibility?.ByApplication.GetValueOrDefault(applicationId) } : row;
-					});
+					.Select(channel => Describe(guild, channel, categories, registered, discord.CurrentUser?.Id));
 				var registeredPeople = registered.Select(bot =>
 				{
 					var person = ToPerson(guild, bot, isBot: true);
@@ -205,7 +200,7 @@ internal static class AdminAppChannelRoutes
 		Person sleepyBot = new("900000000000000203", "sleepybot", "Sleepy Bot", IsBot: true, AppChannelEligibility: "surface-not-supported");
 		Person guest = new("900000000000000204", "localtester", "Local Tester");
 		return ([
-			new("900000000000000211", "cat-playground", "App Channels", catBot.Id, catBot, true, [guest], true, true, Preview: true, AppChannelEligibility: "enabled"),
+			new("900000000000000211", "cat-playground", "App Channels", catBot.Id, catBot, true, [guest], true, true, Preview: true),
 			new("900000000000000212", "unregistered-bot", "App Channels", otherBot.Id, otherBot, false, [], false, false, Preview: true),
 			new(DiscordSnowflake.Format(TrackerAppChannelProtection.CapTrackingChannelId), "missing-app-id", null, null, null, false, [], false, true, Preview: true,
 				Protected: TrackerAppChannelProtection.IsProtected(TrackerAppChannelProtection.CapTrackingChannelId, null, null))

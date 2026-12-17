@@ -885,7 +885,7 @@ internal static class LibraryCreationHttpSmoke
 			|| matched.GetProperty("explicitUsers").GetArrayLength() != 1
 			|| channels.Count(channel => !channel.GetProperty("registered").GetBoolean()) != 2
 			|| before.GetProperty("botsWithoutVisibleChannels").GetArrayLength() != 1
-			|| matched.GetProperty("appChannelEligibility").GetString() != "enabled"
+			|| matched.TryGetProperty("appChannelEligibility", out _)
 			|| before.GetProperty("unsupportedBots").EnumerateArray().Single().GetProperty("appChannelEligibility").GetString() != "surface-not-supported")
 			throw new InvalidOperationException("The app channel inventory must distinguish direct grants, unmatched channels and bots without visible channels.");
 

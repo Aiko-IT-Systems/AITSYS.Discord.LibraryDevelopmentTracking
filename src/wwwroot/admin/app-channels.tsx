@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import {
 	Button,
 	Card,
+	ChevronSmallDownIcon,
 	Chip,
 	HashmarkIcon,
 	Modal,
@@ -13,7 +14,6 @@ import {
 	Select,
 	Switch,
 	Text,
-	TrashIcon,
 } from "@discord/mana";
 import { ActionTooltipButton } from "../action-tooltip-button";
 import {
@@ -24,7 +24,6 @@ import { openActivityLink } from "../activity/discord-actions";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { ViewerAvatar } from "../activity/viewer-avatar";
-import { appChannelEligibilityLabel, type AppChannelEligibility } from "./test-bots/model";
 
 const endpoint = "/api/v1/admin/servers";
 type Guild = { id: string; name: string };
@@ -41,7 +40,6 @@ type Channel = {
 	applicationId?: string;
 	bot?: Person;
 	registered: boolean;
-	appChannelEligibility?: AppChannelEligibility;
 	explicitUsers: Person[];
 	hasRoleGrants: boolean;
 	everyoneDenied: boolean;
@@ -108,7 +106,7 @@ export function AdminAppChannels({
 	if (!guilds)
 		return (
 			<section
-				className="admin-app-channels"
+				className="admin-content-section admin-app-channels"
 				aria-label="App channel inventory"
 			>
 				<ActivitySectionHeading title="App Channels" />
@@ -143,7 +141,7 @@ export function AdminAppChannels({
 		/>
 	) : (
 		<section
-			className="admin-app-channels"
+			className="admin-content-section admin-app-channels"
 			aria-label="App channel inventory"
 		>
 			<ActivitySectionHeading title="App Channels" />
@@ -177,6 +175,7 @@ function AppChannelInventory({
 	const [reload, setReload] = useState(0);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState("");
+	const [expandedChannelId, setExpandedChannelId] = useState<string | null>(null);
 	const [deleting, setDeleting] = useState<Channel | null>(null);
 	const [deleteError, setDeleteError] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -292,291 +291,161 @@ function AppChannelInventory({
 
 	return (
 		<section
-			className="admin-app-channels"
+			className="admin-content-section admin-app-channels"
 			aria-label="App channel inventory"
 		>
 			<ActivitySectionHeading
 				title="App Channels"
 				description="Only channels you can see in Discord are listed. Direct grants don’t show everyone who can view a channel through server permissions or roles."
-				actions={
-					<div className="activity-server-controls">
-						<Select<string>
-							label="Server"
-							options={guilds.map(({ id, name }) => ({
-								value: id,
-								label: name,
-							}))}
-							value={guild.id}
-							onChange={onGuildChange}
-							disabled={busy || !!deleting}
-							fullWidth
-						/>
-						<ActionTooltipButton
-							aria-label="Refresh app channels"
-							tooltip="Refresh app channels"
-							icon={RefreshIcon}
-							onClick={refresh}
-							loading={loading}
-							disabled={loading || busy || !!deleting}
+			/>
+			<div className="admin-access-content test-bot-registry" aria-busy={loading}>
+				<div className="admin-list-tools test-bot-toolbar">
+					<Select<string>
+						label="Server"
+						options={guilds.map(({ id, name }) => ({ value: id, label: name }))}
+						value={guild.id}
+						onChange={onGuildChange}
+						disabled={busy || !!deleting}
+					/>
+					<div className="admin-feature-search">
+						<SearchBar
+							aria-label="Search app channels"
+							placeholder="Search channels, bots, or users"
+							query={query}
+							onChange={setQuery}
 							size="md"
-							variant="secondary"
 						/>
 					</div>
-				}
-			/>
-			{snapshot && !loadError && (
-				<div className="admin-app-channel-filters">
-					<SearchBar
-						aria-label="Search app channels"
-						placeholder="Search channels, bots, or users"
-						query={query}
-						onChange={setQuery}
+					<ActionTooltipButton
+						aria-label="Refresh app channels"
+						tooltip="Refresh app channels"
+						icon={RefreshIcon}
+						onClick={refresh}
+						loading={loading}
+						disabled={loading || busy || !!deleting}
+						size="md"
+						variant="secondary"
 					/>
-					<Switch
-						label="Show only unlinked channels"
-						disabled={showingUnsupported}
-						checked={unlinkedOnly}
-						onChange={setUnlinkedOnly}
-					/>
-					{snapshot.unsupportedBots != null && (
-						<Switch label="Show only apps without App Channel support" checked={unsupportedOnly} onChange={setUnsupportedOnly} />
-					)}
 				</div>
-			)}
-			{loadError ? (
-				<ActivitySectionStatus error onRetry={refresh}>
-					{loadError}
-				</ActivitySectionStatus>
-			) : loading ? (
-				<ActivitySectionStatus loading>
-					Loading app channels…
-				</ActivitySectionStatus>
-			) : (
-				snapshot && (
-					<>
-						<Text
-							variant="text-sm/medium"
-							color="text-secondary"
-							role="status"
-						>
-							{snapshot.channels.length} visible ·{" "}
-							{snapshot.channels.filter(isUnlinked).length}{" "}
-							without an app ID
-							{snapshot.unsupportedBots != null && (
-								<> · {snapshot.unsupportedBots.length} registered apps without App Channel support</>
-							)}
-						</Text>
-						{showingUnsupported && (
-							<Card padding={12}>
-								<Text variant="text-sm/semibold">Registered apps without App Channel support</Text>
-								{unsupported.length > 0 ? (
-									<ul className="activity-list admin-app-channel-list" aria-label="Registered apps without App Channel support">
-										{unsupported.map((person) => (
-											<li key={person.id} className="activity-list-item admin-app-channel-unsupported-row">
-												{identity(person, snapshot.preview)}
-												<Button
-													text="Manage bot"
-													aria-label={"Manage bot: " + personName(person)}
-													variant="secondary"
-													size="sm"
-													onClick={() => onOpenRegistryBot(guild.id, person.id)}
-												/>
-											</li>
-										))}
-									</ul>
-								) : (
-									<Text variant="text-sm/normal" color="text-secondary">
-										{term ? "No matching apps." : "None confirmed."}
-									</Text>
-								)}
-							</Card>
+				{snapshot && !loadError && (
+					<div className="admin-app-channel-filters">
+						<Switch
+							label="Show only unlinked channels"
+							disabled={showingUnsupported}
+							checked={unlinkedOnly}
+							onChange={setUnlinkedOnly}
+						/>
+						{snapshot.unsupportedBots != null && (
+							<Switch
+								label="Show only apps without App Channel support"
+								checked={unsupportedOnly}
+								onChange={setUnsupportedOnly}
+							/>
 						)}
-						{!showingUnsupported && missing.length > 0 && (
-							<Card padding={12}>
-								<details className="admin-app-channel-missing">
-									<summary>
-										Registered bots with no visible channel
-										({missing.length})
-									</summary>
-									<div className="admin-app-channel-people">
-										{missing.map((person) =>
-											identity(person, snapshot.preview),
-										)}
-									</div>
-								</details>
-							</Card>
-						)}
-						{!showingUnsupported && !rows.length && (
+					</div>
+				)}
+
+				{loadError ? (
+					<ActivitySectionStatus error onRetry={refresh}>
+						{loadError}
+					</ActivitySectionStatus>
+				) : loading ? (
+					<ActivitySectionStatus loading>
+						Loading app channels…
+					</ActivitySectionStatus>
+				) : (
+					snapshot && (
+						<>
 							<Text
-								variant="text-sm/normal"
+								variant="text-sm/medium"
 								color="text-secondary"
+								role="status"
 							>
-								{term
-									? "No matching app channels."
-									: unlinkedOnly
-										? "No app channels without an app ID."
-										: "No visible app channels."}
+								{snapshot.channels.length} visible ·{" "}
+								{snapshot.channels.filter(isUnlinked).length}{" "}
+								without an app ID
+								{snapshot.unsupportedBots != null && (
+									<> · {snapshot.unsupportedBots.length} registered apps without App Channel support</>
+								)}
 							</Text>
-						)}
-						{!showingUnsupported && rows.length > 0 && (
-							<ul
-								className="activity-list admin-app-channel-list"
-								aria-label="Visible app channels"
-							>
-								{rows.map((channel) => {
-									const url =
-										"https://discord.com/channels/" +
-										guild.id +
-										"/" +
-										channel.id;
-									return (
-										<li
+							{showingUnsupported && (
+								<Card padding={12}>
+									<Text variant="text-sm/semibold">Registered apps without App Channel support</Text>
+									{unsupported.length > 0 ? (
+										<ul className="activity-list admin-app-channel-list" aria-label="Registered apps without App Channel support">
+											{unsupported.map((person) => (
+												<li key={person.id} className="activity-list-item admin-app-channel-unsupported-row">
+													{identity(person, snapshot.preview)}
+													<Button
+														text="Manage bot"
+														aria-label={"Manage bot: " + personName(person)}
+														variant="secondary"
+														size="sm"
+														onClick={() => onOpenRegistryBot(guild.id, person.id)}
+													/>
+												</li>
+											))}
+										</ul>
+									) : (
+										<Text variant="text-sm/normal" color="text-secondary">
+											{term ? "No matching apps." : "None confirmed."}
+										</Text>
+									)}
+								</Card>
+							)}
+							{!showingUnsupported && missing.length > 0 && (
+								<Card padding={12}>
+									<details className="admin-app-channel-missing">
+										<summary>
+											Registered bots with no visible channel
+											({missing.length})
+										</summary>
+										<div className="admin-app-channel-people">
+											{missing.map((person) =>
+												identity(person, snapshot.preview),
+											)}
+										</div>
+									</details>
+								</Card>
+							)}
+							{!showingUnsupported && !rows.length && (
+								<Text
+									variant="text-sm/normal"
+									color="text-secondary"
+								>
+									{term
+										? "No matching app channels."
+										: unlinkedOnly
+											? "No app channels without an app ID."
+											: "No visible app channels."}
+								</Text>
+							)}
+							{!showingUnsupported && rows.length > 0 && (
+								<ul
+									className="activity-list admin-app-channel-list"
+									aria-label="Visible app channels"
+								>
+									{rows.map((channel) => (
+										<AppChannelRow
 											key={channel.id}
-											className="activity-list-item admin-app-channel-row"
-										>
-											<div className="admin-app-channel-identity">
-												<HashmarkIcon
-													size={20}
-													aria-hidden="true"
-												/>
-												<div className="admin-app-channel-copy">
-													<div className="admin-app-channel-title">
-														{channel.appChannelEligibility && (
-															<Text variant="text-xs/normal" color="text-secondary">
-																{appChannelEligibilityLabel(channel.appChannelEligibility)}
-															</Text>
-														)}
-														<Text
-															variant="text-md/semibold"
-															tag="h3"
-														>
-															{channel.preview ? (
-																channel.name
-															) : (
-																<a
-																	href={url}
-																	target="_blank"
-																	rel="noreferrer"
-																	onClick={(
-																		event,
-																	) => {
-																		if (
-																			event.button !==
-																				0 ||
-																			event.ctrlKey ||
-																			event.metaKey ||
-																			event.shiftKey ||
-																			event.altKey
-																		)
-																			return;
-																		event.preventDefault();
-																		void openActivityLink(
-																			url,
-																		).catch(
-																			(
-																				cause,
-																			) =>
-																				onError(
-																					cause,
-																					"Couldn't open app channel",
-																				),
-																		);
-																	}}
-																>
-																	{
-																		channel.name
-																	}
-																</a>
-															)}
-														</Text>
-														{isUnlinked(
-															channel,
-														) && (
-															<Chip text="No app ID" />
-														)}
-														{channel.everyoneDenied && (
-															<Chip text="Restricted" />
-														)}
-														{channel.protected && (
-															<Chip text="Protected" />
-														)}
-													</div>
-													{channel.category && (
-														<Text
-															variant="text-xs/normal"
-															color="text-subtle"
-														>
-															{channel.category}
-														</Text>
-													)}
-												</div>
-											</div>
-											<dl className="admin-app-channel-facts">
-												<div>
-													<dt>App</dt>
-													<dd>
-														{channel.bot
-															? identity(
-																	channel.bot,
-																	channel.preview,
-																)
-															: (channel.applicationId ??
-																"None linked")}
-													</dd>
-												</div>
-												<div>
-													<dt>Direct user grants</dt>
-													<dd>
-														{channel.explicitUsers
-															.length
-															? channel.explicitUsers.map(
-																	(person) =>
-																		identity(
-																			person,
-																			channel.preview,
-																		),
-																)
-															: "None"}
-													</dd>
-													{channel.hasRoleGrants && (
-														<dd className="admin-app-channel-role-access">
-															Also grants access
-															by role
-														</dd>
-													)}
-												</div>
-											</dl>
-											{!readOnly &&
-												!channel.protected && (
-													<div className="admin-app-channel-action">
-														<ActionTooltipButton
-															aria-label={
-																"Delete app channel " +
-																channel.name
-															}
-															tooltip="Delete app channel"
-															icon={TrashIcon}
-															size="sm"
-															variant="critical-primary"
-															onClick={() => {
-																setDeleteError(
-																	"",
-																);
-																setDeleting(
-																	channel,
-																);
-															}}
-														/>
-													</div>
-												)}
-										</li>
-									);
-								})}
-							</ul>
-						)}
-					</>
-				)
-			)}
+											guildId={guild.id}
+											channel={channel}
+											expanded={expandedChannelId === channel.id}
+											onToggle={() => setExpandedChannelId((current) => current === channel.id ? null : channel.id)}
+											onError={onError}
+											onDelete={readOnly || channel.protected ? undefined : () => {
+												setDeleteError("");
+												setDeleting(channel);
+											}}
+											identity={identity}
+										/>
+									))}
+								</ul>
+							)}
+						</>
+					)
+				)}
+			</div>
 			<Modal
 				open={!readOnly && deleting !== null}
 				onClose={() => {
@@ -629,5 +498,111 @@ function AppChannelInventory({
 				/>
 			</Modal>
 		</section>
+	);
+}
+
+function AppChannelRow({
+	guildId,
+	channel,
+	expanded,
+	onToggle,
+	onError,
+	onDelete,
+	identity,
+}: {
+	guildId: string;
+	channel: Channel;
+	expanded: boolean;
+	onToggle: () => void;
+	onError: Notifications["onError"];
+	onDelete?: () => void;
+	identity: (person: Person, preview?: boolean) => React.ReactNode;
+}) {
+	const detailsId = "admin-app-channel-details-" + channel.id;
+	const url = "https://discord.com/channels/" + guildId + "/" + channel.id;
+	return (
+		<li className="activity-list-item test-bot-row admin-app-channel-row">
+			<div className="test-bot-row-header">
+				<HashmarkIcon size={20} aria-hidden="true" />
+				<button
+					type="button"
+					className="test-bot-disclosure"
+					aria-label={"Details for #" + channel.name}
+					aria-expanded={expanded}
+					aria-controls={detailsId}
+					onClick={onToggle}
+				>
+					<Text variant="text-md/semibold" tag="span">{channel.name}</Text>
+					{channel.category && (
+						<Text variant="text-xs/normal" color="text-subtle" tag="span">
+							{channel.category}
+						</Text>
+					)}
+				</button>
+				<ChevronSmallDownIcon className="tracker-media-chevron" size={20} aria-hidden="true" />
+			</div>
+			<div id={detailsId} className="test-bot-row-details" hidden={!expanded}>
+				<div className="test-bot-detail-columns">
+					<section className="test-bot-detail-group" aria-labelledby={detailsId + "-app"}>
+						<Text id={detailsId + "-app"} variant="text-sm/semibold" tag="h3">Channel</Text>
+						<dl className="test-bot-facts">
+							<div>
+								<dt>App</dt>
+								<dd>{channel.bot ? identity(channel.bot, channel.preview) : (channel.applicationId ?? "None linked")}</dd>
+							</div>
+							<div>
+								<dt>Tracker registration</dt>
+								<dd>{channel.registered ? "Registered" : "Not registered"}</dd>
+							</div>
+						</dl>
+					</section>
+					<section className="test-bot-detail-group" aria-labelledby={detailsId + "-access"}>
+						<Text id={detailsId + "-access"} variant="text-sm/semibold" tag="h3">Access</Text>
+						<dl className="test-bot-facts">
+							<div>
+								<dt>Direct user grants</dt>
+								<dd className="admin-app-channel-people">
+									{channel.explicitUsers.length ? channel.explicitUsers.map((person) => identity(person, channel.preview)) : "None"}
+								</dd>
+							</div>
+							<div>
+								<dt>Other access</dt>
+								<dd>
+									{channel.everyoneDenied ? "Restricted" : "Not restricted by an @everyone deny"}
+									{channel.hasRoleGrants ? "; also grants access by role" : ""}
+								</dd>
+							</div>
+						</dl>
+					</section>
+				</div>
+				<div className="test-bot-actions">
+					{channel.protected && <Chip text="Protected" />}
+					{!channel.preview && (
+						<a
+							className="test-bot-channel-link"
+							href={url}
+							target="_blank"
+							rel="noreferrer"
+							onClick={(event) => {
+								if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+								event.preventDefault();
+								void openActivityLink(url).catch((cause) => onError(cause, "Couldn't open app channel"));
+							}}
+						>
+							Open in Discord
+						</a>
+					)}
+					{onDelete && (
+						<Button
+							text="Delete app channel"
+							aria-label={"Delete app channel " + channel.name}
+							variant="critical-primary"
+							size="sm"
+							onClick={onDelete}
+						/>
+					)}
+				</div>
+			</div>
+		</li>
 	);
 }
