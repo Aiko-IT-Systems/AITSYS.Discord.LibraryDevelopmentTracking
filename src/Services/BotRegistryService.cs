@@ -41,6 +41,10 @@ public sealed class BotRegistryService(TrackerDbContext database)
 		return [.. candidates.DistinctBy(entity => entity.BotId).OrderBy(entity => entity.RetiredAt != null).ThenBy(entity => entity.BotId)];
 	}
 
+	internal async Task<HashSet<string>> ListActiveBotIdsAsync(string guildId, string[] visibleBotIds, string[] configuredGuildIds, CancellationToken token)
+		=> (await this.ListAsync(guildId, token, visibleBotIds, configuredGuildIds))
+			.Where(row => row.RetiredAt is null).Select(row => row.BotId).ToHashSet(StringComparer.Ordinal);
+
 	public async Task<BotRegistryRow> MutateAsync(BotRegistryMutation request, string actorId, CancellationToken cancellationToken)
 	{
 		var guildId = ValidateSnowflake(request.GuildId, "Server ID");

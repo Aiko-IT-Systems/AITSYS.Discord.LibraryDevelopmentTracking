@@ -36,7 +36,8 @@ internal static class AdminAppChannelRoutes
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var previewDeletes = new ConcurrentDictionary<(ulong Guild, string Channel), byte>();
-		routes.MapGet("/{guildId}/app-channels", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, GuildEmbeddedApps embeddedApps, string guildId, CancellationToken token) =>
+		var configuredGuildIds = guildIds.Select(DiscordSnowflake.Format).ToArray();
+		routes.MapGet("/{guildId}/app-channels", async (HttpContext context, ActivityAuthService auth, BotRegistryService registry, ActivitySystemHealth health, GuildEmbeddedApps embeddedApps, string guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
@@ -59,9 +60,9 @@ internal static class AdminAppChannelRoutes
 				if (await guild.TryGetMemberAsync(session.UserId, fetch: true, cancellationToken: token) is not { IsBot: false } member)
 					return Results.StatusCode(403);
 				var all = await health.ReadGuildChannelsAsync(guild, token);
-				var registered = (await db.Set<BotRegistryEntry>().AsNoTracking()
-					.Where(row => row.GuildId == guildId && row.RetiredAt == null).Select(row => row.BotId).ToArrayAsync(token))
-					.ToHashSet(StringComparer.Ordinal);
+				var visibleBotIds = guild.Members.Values.Where(member => member.IsBot)
+					.Select(member => DiscordSnowflake.Format(member.Id)).ToArray();
+				var registered = await registry.ListActiveBotIdsAsync(guildId, visibleBotIds, configuredGuildIds, token);
 				var categories = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Category && TestingChannelAccessOverwrites.CanView(channel, member))
 					.ToDictionary(channel => channel.Id, channel => channel.Name);
 				var eligibility = await embeddedApps.ReadAsync(guild, token);

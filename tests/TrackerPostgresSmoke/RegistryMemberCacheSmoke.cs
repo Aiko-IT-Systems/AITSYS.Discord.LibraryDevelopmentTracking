@@ -122,7 +122,13 @@ internal static class RegistryMemberCacheSmoke
 		await database.SaveChangesAsync(token);
 		var service = new BotRegistryService(database);
 		var offline = await service.ListAsync(local, token);
-		var crossListed = await service.ListAsync(local, token, ["101", "102", "104", "105"], [local, remote, secondRemote]);
+		string[] presentBots = ["101", "102", "104", "105"];
+		string[] configuredGuilds = [local, remote, secondRemote];
+		var crossListed = await service.ListAsync(local, token, presentBots, configuredGuilds);
+		var active = await service.ListActiveBotIdsAsync(local, presentBots, configuredGuilds, token);
+		var noPresence = await service.ListActiveBotIdsAsync(local, [], configuredGuilds, token);
+		if (!active.SetEquals(["101", "102"]) || !noPresence.SetEquals(["101"]))
+			throw new InvalidOperationException("The App Channels inventory must include active local and installed cross-server registrations, but never unseen, retired, or unconfigured remote bots.");
 		if (offline.Count is not 1 || offline[0].RegistrationGuildId != local
 			|| crossListed.Count is not 3
 			|| !crossListed.Any(row => row.BotId == "101" && row.RegistrationGuildId == local)
