@@ -45,7 +45,6 @@ type Draft = Record<RoleField, string | null> & {
 	autoAssignApplicationRole: boolean;
 	libraryDevelopersCanViewUnpublished: boolean;
 	botDevelopersCanViewUnpublished: boolean;
-	allowTestingShowcases: boolean;
 	allowAppChannelCreation: boolean;
 	allowAppChannelCategories: boolean;
 	appChannelCategoryId: string | null;
@@ -324,7 +323,6 @@ function draftOf(value: Snapshot): Draft {
 		botDevelopersCanViewUnpublished:
 			value.botDevelopersCanViewUnpublished ?? false,
 		libraryRoleMappingsEnabled: value.libraryRoleMappingsEnabled ?? false,
-		allowTestingShowcases: value.allowTestingShowcases ?? false,
 		startingPage:
 			value.startingPage === "test-bots" || value.startingPage === "docs" ? value.startingPage : "trackers",
 		hideDocsTab: value.hideDocsTab ?? false,
@@ -889,34 +887,6 @@ export function ServerSettingsPanel({
 									</details>
 								)}
 						</section>
-						<section
-							className="server-setting-group"
-							aria-labelledby="server-showcases-heading"
-						>
-							<Text
-								id="server-showcases-heading"
-								tag="h3"
-								variant="heading-sm/semibold"
-							>
-								Component showcases
-							</Text>
-							<SettingRow
-								label="Allow testing showcases"
-								description="Let members try unreleased components in private replies."
-							>
-								<Switch
-									label="Allow testing showcases"
-									checked={draft.allowTestingShowcases}
-									disabled={busy || readOnly}
-									onChange={(checked) =>
-										updateDraft((previous) => ({
-											...previous,
-											allowTestingShowcases: checked,
-										}))
-									}
-								/>
-							</SettingRow>
-						</section>
 					</TabBar.Panel>
 					<TabBar.Panel
 						id="server-channels"
@@ -1185,14 +1155,6 @@ export function ServerSettingsPanel({
 									{draft.hideDocsTab
 										? "Docs and Diff will be unavailable when the Activity launches in this server."
 										: "Members with Docs access can open Docs and Diff in this server again."}
-								</Text>
-							)}
-							{draft.allowTestingShowcases !==
-								editor.snapshot.allowTestingShowcases && (
-								<Text tag="p" variant="text-sm/normal">
-									{draft.allowTestingShowcases
-										? "Members will be able to run private showcases for features in testing."
-										: "Showcases for features in testing will be disabled in this server."}
 								</Text>
 							)}
 							{saveError && (

@@ -119,16 +119,14 @@ public class ModalShowcaseProvider : IAutocompleteProvider
 
 internal static class ShowcaseAutocomplete
 {
-	internal static async Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Choices(AutocompleteContext ctx, ShowcaseSurface surface)
+	internal static Task<IEnumerable<DiscordApplicationCommandAutocompleteChoice>> Choices(AutocompleteContext ctx, ShowcaseSurface surface)
 	{
-		var ephemeral = ctx.Options.FirstOrDefault(option => option.Name == "ephemeral")?.Value is not false;
 		var search = ctx.FocusedOption.Value?.ToString()?.Trim() ?? string.Empty;
 		var config = DiscordBot.Configuration.DiscordConfig;
 		var guildId = ctx.Interaction.GuildId;
-		var testingAllowed = await ShowcaseCatalog.TestingAllowedAsync(config, guildId, ephemeral, DiscordBot.Shutdown.Token);
-		return ShowcaseCatalog.Available(surface, config.ShowcaseEnabled, guildId, ephemeral, testingAllowed)
+		return Task.FromResult(ShowcaseCatalog.Available(surface, config.ShowcaseEnabled, guildId)
 			.Where(demo => demo.Feature.Contains(search, StringComparison.OrdinalIgnoreCase)
 				|| demo.Title.Contains(search, StringComparison.OrdinalIgnoreCase) || demo.Key.Contains(search, StringComparison.OrdinalIgnoreCase))
-			.Select(demo => new DiscordApplicationCommandAutocompleteChoice($"{demo.Feature} · {demo.Title}", demo.Key));
+			.Select(demo => new DiscordApplicationCommandAutocompleteChoice($"{demo.Feature} · {demo.Title}", demo.Key)));
 	}
 }

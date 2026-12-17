@@ -68,7 +68,7 @@ internal static class ShowcaseSources
 
 		var response = new DiscordInteractionResponseBuilder().AsEphemeral().WithAllowedMentions(Mentions.None);
 		if (!TryParse(customId, out var surface, out var key, out var page, out var saved)
-			|| await ShowcaseCatalog.FindAsync(surface, key, config, interaction.GuildId, ephemeral: true, token) is not { } demo)
+			|| ShowcaseCatalog.Find(surface, key, config.ShowcaseEnabled, interaction.GuildId) is not { } demo)
 		{
 			await interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
 				response.WithContent("This showcase source is unavailable here."), cancellationToken: token);

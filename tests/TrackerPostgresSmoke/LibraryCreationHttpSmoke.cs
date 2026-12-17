@@ -833,8 +833,8 @@ internal static class LibraryCreationHttpSmoke
 			|| stale.StatusCode != HttpStatusCode.Conflict || updated.GetProperty("userRoleId").GetString() != role)
 			throw new InvalidOperationException("Role changes must validate server scope, persist, and reject stale edits.");
 		if (initial.GetProperty("allowTestingShowcases").GetBoolean() || !updated.GetProperty("allowTestingShowcases").GetBoolean()
-			|| !await ShowcaseCatalog.ReadTestingGrantAsync(db, 123456789012345679, token)
-			|| await ShowcaseCatalog.ReadTestingGrantAsync(db, 123456789012345678, token))
+			|| !await db.Set<GuildRoleSettings>().AnyAsync(row => row.GuildId == "123456789012345679" && row.AllowTestingShowcases, token)
+			|| await db.Set<GuildRoleSettings>().AnyAsync(row => row.GuildId == "123456789012345678" && row.AllowTestingShowcases, token))
 			throw new InvalidOperationException("The testing showcase grant must default off and apply only to the server selected in Admin.");
 		var catalogId = updated.GetProperty("libraries").EnumerateArray().First(item => item.GetProperty("isActive").GetBoolean())
 			.GetProperty("id").GetString();
@@ -867,7 +867,7 @@ internal static class LibraryCreationHttpSmoke
 			expectedRevision = withMapping.GetProperty("revision").GetUInt32(), libraryDeveloperRoleId = developer, userRoleId = role, allowTestingShowcases = false
 		}, token);
 		revoke.EnsureSuccessStatusCode();
-		if (await ShowcaseCatalog.ReadTestingGrantAsync(db, 123456789012345679, token))
+		if (await db.Set<GuildRoleSettings>().AnyAsync(row => row.GuildId == "123456789012345679" && row.AllowTestingShowcases, token))
 			throw new InvalidOperationException("Revoking the grant must affect the next showcase lookup.");
 		Console.WriteLine("Passed: Server Settings scope, revisions, library mappings, and live showcase grants.");
 	}
