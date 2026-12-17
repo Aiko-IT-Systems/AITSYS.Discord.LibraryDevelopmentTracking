@@ -27,16 +27,16 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 internal static class AdminAppChannelRoutes
 {
 	private const Permissions View = Permissions.AccessChannels;
-	private sealed record Person(string Id, string Username, string? DisplayName = null, string? AvatarHash = null, bool IsBot = false);
+	private sealed record Person(string Id, string Username, string? DisplayName = null, string? AvatarHash = null, bool IsBot = false, string? AppChannelEligibility = null);
 	private sealed record Channel(string Id, string Name, string? Category, string? ApplicationId, Person? Bot, bool Registered,
-		Person[] ExplicitUsers, bool HasRoleGrants, bool EveryoneDenied, bool Preview = false, bool Protected = false);
-	private sealed record Snapshot(Channel[] Channels, Person[] BotsWithoutVisibleChannels, bool Preview = false);
+		Person[] ExplicitUsers, bool HasRoleGrants, bool EveryoneDenied, bool Preview = false, bool Protected = false, string? AppChannelEligibility = null);
+	private sealed record Snapshot(Channel[] Channels, Person[] BotsWithoutVisibleChannels, bool Preview = false, Person[]? UnsupportedBots = null);
 
 	internal static void Map(RouteGroupBuilder routes, DiscordClient discord, IReadOnlySet<ulong> guildIds, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorize, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
 		var previewDeletes = new ConcurrentDictionary<(ulong Guild, string Channel), byte>();
-		routes.MapGet("/{guildId}/app-channels", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, string guildId, CancellationToken token) =>
+		routes.MapGet("/{guildId}/app-channels", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db, ActivitySystemHealth health, GuildEmbeddedApps embeddedApps, string guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(403);
@@ -48,7 +48,7 @@ internal static class AdminAppChannelRoutes
 				if (!auth.IsDesignModeActive)
 					return Results.NotFound();
 				var (fixtureChannels, fixtureBots) = Preview();
-				return Results.Json(BuildSnapshot(fixtureChannels.Where(channel => !previewDeletes.ContainsKey((id, channel.Id))), fixtureBots) with { Preview = true });
+				return Results.Json(BuildSnapshot(fixtureChannels.Where(channel => !previewDeletes.ContainsKey((id, channel.Id))), fixtureBots) with { Preview = true, UnsupportedBots = fixtureBots.Where(bot => bot.AppChannelEligibility == "surface-not-supported").ToArray() });
 			}
 			if (!discord.Guilds.TryGetValue(id, out var guild) || guild.IsUnavailable)
 				return Error(503, "Discord channels are temporarily unavailable.");
@@ -64,9 +64,24 @@ internal static class AdminAppChannelRoutes
 					.ToHashSet(StringComparer.Ordinal);
 				var categories = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Category && TestingChannelAccessOverwrites.CanView(channel, member))
 					.ToDictionary(channel => channel.Id, channel => channel.Name);
+				var eligibility = await embeddedApps.ReadAsync(guild, token);
 				var visible = all.Where(channel => channel.GuildId == id && channel.Type == ChannelType.Application && TestingChannelAccessOverwrites.CanView(channel, member))
-					.Select(channel => Describe(guild, channel, categories, registered, discord.CurrentUser?.Id));
-				return Results.Json(BuildSnapshot(visible, registered.Select(bot => ToPerson(guild, bot, isBot: true))));
+					.Select(channel =>
+					{
+						var row = Describe(guild, channel, categories, registered, discord.CurrentUser?.Id);
+						return DiscordSnowflake.TryParseCanonical(row.ApplicationId, out var applicationId)
+							? row with { AppChannelEligibility = eligibility?.ByApplication.GetValueOrDefault(applicationId) } : row;
+					});
+				var registeredPeople = registered.Select(bot =>
+				{
+					var person = ToPerson(guild, bot, isBot: true);
+					return DiscordSnowflake.TryParseCanonical(bot, out var botId)
+						? person with { AppChannelEligibility = eligibility?.ByBot.GetValueOrDefault(botId) } : person;
+				}).ToArray();
+				return Results.Json(BuildSnapshot(visible, registeredPeople) with
+				{
+					UnsupportedBots = eligibility is null ? null : registeredPeople.Where(bot => bot.AppChannelEligibility == "surface-not-supported").ToArray()
+				});
 			}
 			catch (Exception ex) when (ex is DisCatSharpException or HttpRequestException)
 			{
@@ -186,10 +201,10 @@ internal static class AdminAppChannelRoutes
 	{
 		Person catBot = new("900000000000000201", "catbot", "Cat Bot", IsBot: true);
 		Person otherBot = new("900000000000000202", "unlinkedbot", "Unregistered Bot", IsBot: true);
-		Person sleepyBot = new("900000000000000203", "sleepybot", "Sleepy Bot", IsBot: true);
+		Person sleepyBot = new("900000000000000203", "sleepybot", "Sleepy Bot", IsBot: true, AppChannelEligibility: "surface-not-supported");
 		Person guest = new("900000000000000204", "localtester", "Local Tester");
 		return ([
-			new("900000000000000211", "cat-playground", "App Channels", catBot.Id, catBot, true, [guest], true, true, Preview: true),
+			new("900000000000000211", "cat-playground", "App Channels", catBot.Id, catBot, true, [guest], true, true, Preview: true, AppChannelEligibility: "enabled"),
 			new("900000000000000212", "unregistered-bot", "App Channels", otherBot.Id, otherBot, false, [], false, false, Preview: true),
 			new(DiscordSnowflake.Format(TrackerAppChannelProtection.CapTrackingChannelId), "missing-app-id", null, null, null, false, [], false, true, Preview: true,
 				Protected: TrackerAppChannelProtection.IsProtected(TrackerAppChannelProtection.CapTrackingChannelId, null, null))

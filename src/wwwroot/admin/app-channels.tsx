@@ -23,6 +23,7 @@ import { openActivityLink } from "../activity/discord-actions";
 import { describeActivityError } from "../activity/http";
 import type { ActivityJsonFetcher } from "../activity/request-types";
 import { ViewerAvatar } from "../activity/viewer-avatar";
+import { appChannelEligibilityLabel, type AppChannelEligibility } from "./test-bots/model";
 
 const endpoint = "/api/v1/admin/servers";
 type Guild = { id: string; name: string };
@@ -39,6 +40,7 @@ type Channel = {
 	applicationId?: string;
 	bot?: Person;
 	registered: boolean;
+	appChannelEligibility?: AppChannelEligibility;
 	explicitUsers: Person[];
 	hasRoleGrants: boolean;
 	everyoneDenied: boolean;
@@ -48,6 +50,7 @@ type Channel = {
 type Snapshot = {
 	channels: Channel[];
 	botsWithoutVisibleChannels: Person[];
+	unsupportedBots?: Person[] | null;
 	preview?: boolean;
 };
 type Notifications = {
@@ -165,6 +168,7 @@ function AppChannelInventory({
 	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 	const [query, setQuery] = useState("");
 	const [unlinkedOnly, setUnlinkedOnly] = useState(false);
+	const [unsupportedOnly, setUnsupportedOnly] = useState(false);
 	const [reload, setReload] = useState(0);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState("");
@@ -255,6 +259,10 @@ function AppChannelInventory({
 						]),
 					)),
 		) ?? [];
+	const showingUnsupported = unsupportedOnly && snapshot?.unsupportedBots != null;
+	const unsupported = snapshot?.unsupportedBots?.filter(
+		(bot) => !term || matches(bot.id, bot.displayName, bot.username),
+	) ?? [];
 	const missing =
 		snapshot?.botsWithoutVisibleChannels.filter(
 			(bot) => !term || matches(bot.id, bot.displayName, bot.username),
@@ -321,9 +329,13 @@ function AppChannelInventory({
 					/>
 					<Switch
 						label="Show only unlinked channels"
+						disabled={showingUnsupported}
 						checked={unlinkedOnly}
 						onChange={setUnlinkedOnly}
 					/>
+					{snapshot.unsupportedBots != null && (
+						<Switch label="Show only apps without App Channel support" checked={unsupportedOnly} onChange={setUnsupportedOnly} />
+					)}
 				</div>
 			)}
 			{loadError ? (
@@ -345,8 +357,25 @@ function AppChannelInventory({
 							{snapshot.channels.length} visible ·{" "}
 							{snapshot.channels.filter(isUnlinked).length}{" "}
 							without an app ID
+							{snapshot.unsupportedBots != null && (
+								<> · {snapshot.unsupportedBots.length} registered apps without App Channel support</>
+							)}
 						</Text>
-						{missing.length > 0 && (
+						{showingUnsupported && (
+							<Card padding={12}>
+								<Text variant="text-sm/semibold">Registered apps without App Channel support</Text>
+								{unsupported.length > 0 ? (
+									<div className="admin-app-channel-people">
+										{unsupported.map((person) => identity(person, snapshot.preview))}
+									</div>
+								) : (
+									<Text variant="text-sm/normal" color="text-secondary">
+										{term ? "No matching apps." : "None confirmed."}
+									</Text>
+								)}
+							</Card>
+						)}
+						{!showingUnsupported && missing.length > 0 && (
 							<Card padding={12}>
 								<details className="admin-app-channel-missing">
 									<summary>
@@ -361,7 +390,7 @@ function AppChannelInventory({
 								</details>
 							</Card>
 						)}
-						{!rows.length && (
+						{!showingUnsupported && !rows.length && (
 							<Text
 								variant="text-sm/normal"
 								color="text-secondary"
@@ -373,7 +402,7 @@ function AppChannelInventory({
 										: "No visible app channels."}
 							</Text>
 						)}
-						{rows.length > 0 && (
+						{!showingUnsupported && rows.length > 0 && (
 							<ul
 								className="activity-list admin-app-channel-list"
 								aria-label="Visible app channels"
@@ -396,6 +425,11 @@ function AppChannelInventory({
 												/>
 												<div className="admin-app-channel-copy">
 													<div className="admin-app-channel-title">
+														{channel.appChannelEligibility && (
+															<Text variant="text-xs/normal" color="text-secondary">
+																{appChannelEligibilityLabel(channel.appChannelEligibility)}
+															</Text>
+														)}
 														<Text
 															variant="text-md/semibold"
 															tag="h3"

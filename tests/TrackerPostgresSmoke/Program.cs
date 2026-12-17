@@ -11,6 +11,9 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
+using DisCatSharp.Entities;
+using DisCatSharp.Net.Serialization;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -41,6 +44,8 @@ if (args is ["--app-channel-diagnostics"])
 			"an RPC response for a different application is ignored");
 	}
 	Console.WriteLine("Passed: App Channel RPC readiness classification.");
+	VerifyEmbeddedAppEligibility();
+	Console.WriteLine("Passed: Guild App Channel eligibility classification.");
 	return;
 }
 
@@ -524,4 +529,23 @@ static async Task VerifyRequestUpdateReadsAsync(TrackerDbContext db, DbContextOp
 	Expect(await ActivityTestBotSelfService.MarkRequestUpdatesReadAsync(reconnected, requester, [guild], [read.Id, another.Id], token) is 1,
 		"mark all read clears the remaining seen decision");
 	Console.WriteLine("Passed: bot request updates stay read after reconnecting, with ownership, pending and history preserved.");
+}
+
+static void VerifyEmbeddedAppEligibility()
+{
+	static DiscordGuildEmbeddedApplication Read(string json) => DiscordJson.DeserializeObject<DiscordGuildEmbeddedApplication>(json, null);
+	var snapshot = GuildEmbeddedApps.Summarize([
+		Read("""{"application":{"id":"100","bot":{"id":"200"}},"status":{"supported":true}}"""),
+		Read("""{"application":{"id":"101","bot":{"id":"201"}},"status":{"supported":false,"reason":2}}"""),
+		Read("""{"application":{"id":"102","bot":null},"status":{"supported":false,"reason":1}}"""),
+		Read("""{"application":{"id":"103","bot":{"id":"203"}},"status":{"supported":false,"reason":99}}"""),
+		Read("""{"application":{"id":"104","bot":{"id":"204"}},"status":{"supported":false,"reason":2}}"""),
+		Read("""{"application":{"id":"105","bot":{"id":"204"}},"status":{"supported":true}}""")
+	]);
+	Expect(snapshot.ByApplication[100] == "enabled" && snapshot.ByBot[200] == "enabled"
+		&& !snapshot.ByBot.ContainsKey(100), "app and bot identifiers are not interchangeable");
+	Expect(snapshot.ByBot[201] == "surface-not-supported" && snapshot.ByApplication[102] == "requires-bot",
+		"known reasons distinguish unsupported surfaces from missing bot installations");
+	Expect(!snapshot.ByApplication.ContainsKey(103) && !snapshot.ByBot.ContainsKey(203)
+		&& !snapshot.ByBot.ContainsKey(204), "unknown or ambiguous entries stay unknown");
 }

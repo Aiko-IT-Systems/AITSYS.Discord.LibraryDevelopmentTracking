@@ -58,6 +58,7 @@ type EditableInstallation = {
 type ManagedBot = BotReference &
 	EditableInstallation & {
 		presentIn?: Guild[];
+		appChannelStatus?: RegistrationVisibility["appChannelStatus"];
 		removalGuildIds?: string[];
 		editableInstallations?: EditableInstallation[];
 	};
@@ -92,7 +93,7 @@ const postJson = (body: object): RequestInit => ({
 
 type RegistrationVisibility = {
 	botPublic: boolean | null;
-	appChannelStatus?: "enabled" | "activity-only" | "not-embedded" | null;
+	appChannelStatus?: "enabled" | "activity-only" | "not-embedded" | "surface-not-supported" | null;
 };
 
 function registrationVisibilityPath(guildId: string, applicationId: string) {
@@ -137,26 +138,17 @@ function useRegistrationVisibility(
 }
 
 function AppChannelAvailabilityNotice({ status }: { status?: RegistrationVisibility["appChannelStatus"] }) {
-	if (status !== "activity-only" && status !== "not-embedded") return null;
+	if (status !== "activity-only" && status !== "not-embedded" && status !== "surface-not-supported") return null;
 	return (
 		<InlineNotice type="warning">
 			<strong>
 				{status === "activity-only"
 					? "This app supports Activities only."
-					: "This app isn’t enabled as an Embedded App."}
+					: status === "not-embedded" ? "This app isn’t enabled as an Embedded App." : "This app isn’t enabled for App Channels."}
 			</strong>{" "}
 			To use it in an App Channel, enable the App Channels surface in the Discord Developer Portal.
 		</InlineNotice>
 	);
-}
-
-function ManagedBotAppChannelNotice({ botId, guildId, fetchActivityJson }: {
-	botId: string;
-	guildId: string;
-	fetchActivityJson: ActivityJsonFetcher;
-}) {
-	const { visibility } = useRegistrationVisibility(registrationVisibilityPath(guildId, botId), fetchActivityJson);
-	return <AppChannelAvailabilityNotice status={visibility?.appChannelStatus} />;
 }
 
 function AppSlotNotice({ server }: { server: TestingServer }) {
@@ -620,7 +612,6 @@ export function TestingSelfServicePanel({
 								).some((id) =>
 									hasPending(bot.botId, id, "removal"),
 								);
-								const appChannelGuild = snapshot.guilds.find((server) => server.allowAppChannelCreation && servers.has(server.id));
 								const expanded = expandedBots.has(bot.botId);
 								const serverListId =
 									"testing-servers-" + bot.botId;
@@ -736,12 +727,8 @@ export function TestingSelfServicePanel({
 												)}
 											</div>
 										</div>
-										{expanded && appChannelGuild && (
-											<ManagedBotAppChannelNotice
-												botId={bot.botId}
-												guildId={appChannelGuild.id}
-												fetchActivityJson={fetchActivityJson}
-											/>
+										{expanded && (
+											<AppChannelAvailabilityNotice status={bot.appChannelStatus} />
 										)}
 										<ul
 											id={serverListId}

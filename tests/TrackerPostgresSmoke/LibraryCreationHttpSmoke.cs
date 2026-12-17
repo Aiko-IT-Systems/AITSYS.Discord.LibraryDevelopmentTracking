@@ -61,6 +61,7 @@ internal static class LibraryCreationHttpSmoke
 		builder.Services.AddSingleton<GitHubPullRequestClient>();
 		builder.Services.AddMemoryCache();
 		builder.Services.AddSingleton<GuildAppIntegrations>();
+		builder.Services.AddSingleton<GuildEmbeddedApps>();
 		builder.Services.AddSingleton(services => new ActivitySystemHealth(services.GetRequiredService<IServiceScopeFactory>(),
 			services.GetRequiredService<ILogger<ActivitySystemHealth>>(), discord, true, () => null));
 		builder.Services.AddDistributedMemoryCache();
@@ -883,7 +884,9 @@ internal static class LibraryCreationHttpSmoke
 		if (channels.Length != 3 || !matched.GetProperty("registered").GetBoolean()
 			|| matched.GetProperty("explicitUsers").GetArrayLength() != 1
 			|| channels.Count(channel => !channel.GetProperty("registered").GetBoolean()) != 2
-			|| before.GetProperty("botsWithoutVisibleChannels").GetArrayLength() != 1)
+			|| before.GetProperty("botsWithoutVisibleChannels").GetArrayLength() != 1
+			|| matched.GetProperty("appChannelEligibility").GetString() != "enabled"
+			|| before.GetProperty("unsupportedBots").EnumerateArray().Single().GetProperty("appChannelEligibility").GetString() != "surface-not-supported")
 			throw new InvalidOperationException("The app channel inventory must distinguish direct grants, unmatched channels and bots without visible channels.");
 
 		var protectedId = DiscordSnowflake.Format(TrackerAppChannelProtection.CapTrackingChannelId);

@@ -103,7 +103,7 @@ internal static class BotRegistryRoutes
 		var guildIds = GetRegistryGuilds(config);
 
 		app.MapGet(ApiV1.Admin + "/bots", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			BotRegistryService registry, IMemoryCache cache, GuildAppIntegrations integrations, ActivitySystemHealth health, string? guildId, CancellationToken token) =>
+			BotRegistryService registry, IMemoryCache cache, GuildAppIntegrations integrations, GuildEmbeddedApps embeddedApps, ActivitySystemHealth health, string? guildId, CancellationToken token) =>
 		{
 			if (!await authorizeRead(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -172,6 +172,18 @@ internal static class BotRegistryRoutes
 					&& integration.FindRemovalTarget(botId, self.Id) is ulong integrationId)
 					integrationRemovalTargets[bot.BotId] = DiscordSnowflake.Format(integrationId);
 			}
+			Dictionary<string, string>? appChannelEligibility = null;
+			if (designPreview && auth.IsDesignModeActive && bots.FirstOrDefault(bot => bot.RetiredAt is null) is { } previewBot)
+				appChannelEligibility = new(StringComparer.Ordinal) { [previewBot.BotId] = "enabled" };
+			if (!designPreview && guildId is not null && bots.Count is not 0
+				&& discord.Guilds.TryGetValue(selectedGuildId, out var eligibilityGuild) && !eligibilityGuild.IsUnavailable
+				&& await embeddedApps.ReadAsync(eligibilityGuild, token) is { } eligibility)
+			{
+				appChannelEligibility = new(StringComparer.Ordinal);
+				foreach (var bot in bots)
+					if (DiscordSnowflake.TryParseCanonical(bot.BotId, out var botId) && eligibility.ByBot.TryGetValue(botId, out var status))
+						appChannelEligibility[bot.BotId] = status;
+			}
 			Dictionary<string, RegistryAppChannel[]>? appChannels = null;
 			if (guildId is not null)
 			{
@@ -199,6 +211,7 @@ internal static class BotRegistryRoutes
 				integrationInstallers,
 				integrationRemovalTargets,
 				appChannels,
+				appChannelEligibility,
 				importAvailable = !designPreview && guildId is not null
 			});
 		});

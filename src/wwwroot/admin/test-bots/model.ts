@@ -1,3 +1,7 @@
+export type AppChannelEligibility = "enabled" | "surface-not-supported" | "requires-bot";
+export const appChannelEligibilityLabel = (status: AppChannelEligibility) =>
+	status === "enabled" ? "App Channels enabled" : status === "surface-not-supported" ? "App Channels not enabled" : "App bot required";
+
 export type RegistryOption = { id: string; name: string };
 
 export type RegistryMember = {
@@ -42,6 +46,7 @@ export type RegistrySnapshot = {
 	integrationInstallers?: Record<string, string>;
 	integrationRemovalTargets?: Record<string, string>;
 	importAvailable?: boolean;
+	appChannelEligibility?: Record<string, AppChannelEligibility> | null;
 	appChannels?: Record<
 		string,
 		{ id: string; name: string; preview?: boolean }[]

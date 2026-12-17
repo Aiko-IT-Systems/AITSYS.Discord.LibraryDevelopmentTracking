@@ -86,7 +86,7 @@ internal static class ActivityTestBotSelfService
 		var ids = configured.Select(DiscordSnowflake.Format).ToArray();
 		var members = app.MapGroup(ApiV1.Activity + "/testing/bots");
 		members.MapGet("/", async (HttpContext context, ActivityAuthService auth, TrackerDbContext db,
-			GuildAppIntegrations integrations, CancellationToken token) =>
+			GuildAppIntegrations integrations, GuildEmbeddedApps embeddedApps, CancellationToken token) =>
 		{
 			context.Response.Headers.CacheControl = "no-store";
 			var session = context.Items[typeof(ActivitySession)] as ActivitySession;
@@ -136,6 +136,28 @@ internal static class ActivityTestBotSelfService
 				&& !await bots.AnyAsync(row => row.GuildId == previewGuild && row.BotId == PreviewClaimBot, token))
 				claimRows.Add(new { GuildId = previewGuild, BotId = PreviewClaimBot, botName = (string?)"Preview Bot" });
 
+			var presentByBot = registeredIds.ToDictionary(id => id, PresentIn, StringComparer.Ordinal);
+			var enabledGuilds = guilds.Where(guild => guild.AllowAppChannelCreation).Select(guild => guild.Id).ToHashSet(StringComparer.Ordinal);
+			var relevantGuilds = presentByBot.Values.SelectMany(servers => servers).Select(server => server.id)
+				.Where(enabledGuilds.Contains).ToHashSet(StringComparer.Ordinal);
+			var embeddedByGuild = localPreview ? [] : await Task.WhenAll(memberServers
+				.Where(item => relevantGuilds.Contains(DiscordSnowflake.Format(item.guild.Id)))
+				.Select(async item => (Id: DiscordSnowflake.Format(item.guild.Id), Snapshot: await embeddedApps.ReadAsync(item.guild, token))));
+			var eligibilityByGuild = embeddedByGuild.ToDictionary(item => item.Id, item => item.Snapshot, StringComparer.Ordinal);
+
+			(string id, string name)[] PresentIn(string discordBotId)
+			{
+				if (localPreview)
+					return [.. guilds.Where(guild => byBot[discordBotId].Any(entry => entry.GuildId == guild.Id && entry.RetiredAt is null)
+						|| discordBotId is PreviewRemovalBot).Select(guild => (guild.Id, guild.Name))];
+				return DiscordSnowflake.TryParseCanonical(discordBotId, out var botId)
+					? [.. memberServers.Where(item => discord.CurrentUser?.Id == botId
+						|| (item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot)
+						|| byGuild.GetValueOrDefault(item.guild.Id)?.BotIdsByIntegrationId.Values.Contains(botId) is true)
+						.Select(item => (DiscordSnowflake.Format(item.guild.Id), item.guild.Name))]
+					: [];
+			}
+
 			return Results.Json(new
 			{
 				guilds,
@@ -159,14 +181,12 @@ internal static class ActivityTestBotSelfService
 				{
 					var parsed = DiscordSnowflake.TryParse(row.BotId, out var botId);
 					var entries = byBot[row.BotId].ToArray();
-					var presentIn = localPreview
-						? guilds.Where(guild => entries.Any(entry => entry.GuildId == guild.Id && entry.RetiredAt is null)
-							|| row.BotId is PreviewRemovalBot).Select(guild => new { id = guild.Id, name = guild.Name }).ToArray()
-						: parsed ? [.. memberServers.Where(item => discord.CurrentUser?.Id == botId
-							|| (item.guild.Members.TryGetValue(botId, out var bot) && bot.IsBot)
-							|| byGuild.GetValueOrDefault(item.guild.Id)?.BotIdsByIntegrationId.Values.Contains(botId) is true)
-							.Select(item => new { id = DiscordSnowflake.Format(item.guild.Id), name = item.guild.Name })]
-						: [];
+					var presentIn = presentByBot[row.BotId];
+					var statuses = presentIn.Where(server => enabledGuilds.Contains(server.id)).Select(server =>
+						localPreview ? (row.BotId is PreviewRemovalBot ? "enabled" : "surface-not-supported")
+						: eligibilityByGuild.GetValueOrDefault(server.id)?.ByBot.GetValueOrDefault(botId)).ToArray();
+					var appChannelStatus = statuses.Contains("enabled", StringComparer.Ordinal) ? "enabled"
+						: statuses.Contains("surface-not-supported", StringComparer.Ordinal) ? "surface-not-supported" : null;
 					var installed = eligible.Where(id => presentIn.Any(server => server.id == id)).ToArray();
 					return new
 					{
@@ -174,7 +194,8 @@ internal static class ActivityTestBotSelfService
 						row.BotId,
 						row.Purpose,
 						row.Revision,
-						presentIn,
+						presentIn = presentIn.Select(server => new { server.id, server.name }).ToArray(),
+						appChannelStatus,
 						botAvatarHash = localPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
 						botName = localPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId),
 						removalGuildIds = !parsed || discord.CurrentUser?.Id == botId ? [] : installed
@@ -215,8 +236,8 @@ internal static class ActivityTestBotSelfService
 				return auth.IsDesignModeActive
 					? Results.Json(applicationId switch
 					{
-						PreviewClaimBot => new RegistrationVisibility(false, "not-embedded"),
-						PreviewRemovalBot => new RegistrationVisibility(true, "enabled"),
+						PreviewClaimBot => new RegistrationVisibility(false, settings.AllowAppChannelCreation ? "not-embedded" : null),
+						PreviewRemovalBot => new RegistrationVisibility(true, settings.AllowAppChannelCreation ? "enabled" : null),
 						_ => s_unknownVisibility
 					})
 					: Results.NotFound();
@@ -225,7 +246,7 @@ internal static class ActivityTestBotSelfService
 				|| !guild.Members.TryGetValue(session.UserId, out var member) || member.IsBot || !settings.AllowsTestBots(member.RoleIds))
 				return Results.NotFound();
 
-			var key = ("testing-registration-visibility", application);
+			var key = ("testing-registration-visibility", application, settings.AllowAppChannelCreation);
 			if (cache.TryGetValue<RegistrationVisibility>(key, out var cached))
 				return Results.Json(cached);
 			if (!await s_visibilityLookups.WaitAsync(0, token))
@@ -235,6 +256,8 @@ internal static class ActivityTestBotSelfService
 				using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
 				deadline.CancelAfter(TimeSpan.FromSeconds(3));
 				var visibility = await ReadPublicRegistrationVisibilityAsync(application, deadline.Token);
+				if (!settings.AllowAppChannelCreation)
+					visibility = visibility with { AppChannelStatus = null };
 				if (visibility.BotPublic is null)
 				{
 					var rpc = await discord.GetRpcApplicationAsync(application, deadline.Token);

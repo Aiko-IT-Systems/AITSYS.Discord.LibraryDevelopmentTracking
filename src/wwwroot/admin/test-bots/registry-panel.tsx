@@ -1,5 +1,6 @@
 import { ActivitySectionHeading } from "../../activity/activity-heading";
 import { useState, useId, useEffectEvent, useEffect, useMemo } from "react";
+import { appChannelEligibilityLabel } from "./model";
 import { emptyRegistryDraft, memberName, toRegistryDraft } from "./model";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
 import { openActivityLink } from "../../activity/discord-actions";
@@ -436,6 +437,7 @@ export function TestBotRegistryPanel({
 								const locations = guildLocations(bot.botId);
 								const appChannels =
 									snapshot.appChannels?.[bot.botId] ?? [];
+								const eligibility = snapshot.appChannelEligibility?.[bot.botId];
 								const installerId =
 									installerHints.get(bot.botId)
 										?.installerId ??
@@ -477,6 +479,11 @@ export function TestBotRegistryPanel({
 												>
 													{name}
 												</Text>
+												{eligibility && (
+													<Text variant="text-xs/normal" color="text-subtle" tag="span">
+														{appChannelEligibilityLabel(eligibility)}
+													</Text>
+												)}
 												{bot.libraryId && (
 													<Text
 														variant="text-xs/normal"
