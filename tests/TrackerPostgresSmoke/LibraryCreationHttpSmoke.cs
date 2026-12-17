@@ -177,7 +177,7 @@ internal static class LibraryCreationHttpSmoke
 		await ExpectAsync(client, "Inject unrelated conflict", HttpStatusCode.InternalServerError, "Could not add that library", cancellationToken);
 		Console.WriteLine("Passed: library create HTTP conflicts return 409 and unrelated database failures still return 500.");
 		await TrackerLifecycleHttpSmoke.VerifyAsync(client, db, mediaFixture, cancellationToken);
-		await LibraryLifecycleHttpSmoke.VerifyAsync(client, db, cancellationToken);
+		await LibraryLifecycleHttpSmoke.VerifyAsync(client, db, scope.ServiceProvider.GetRequiredService<TrackerService>(), cancellationToken);
 	}
 
 	private static async Task VerifyLibraryPresenceAsync(IServiceProvider services, HttpClient client, CancellationToken token)

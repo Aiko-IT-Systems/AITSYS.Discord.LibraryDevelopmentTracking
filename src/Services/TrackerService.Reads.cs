@@ -21,7 +21,7 @@ public sealed partial class TrackerService
 	private static readonly JsonSerializerOptions s_cacheOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, bool includeDisabled = false, CancellationToken cancellationToken = default)
 	{
-		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:{(includeDisabled ? "with-disabled" : "active")}:v3";
+		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:{(includeDisabled ? "with-disabled" : "active")}:v4";
 		var generation = await this._cache.GetGenerationAsync(cancellationToken);
 		var cached = await this._cache.ReadAsync<IReadOnlyList<FeatureSummaryDto>>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (cached is not null)
@@ -40,8 +40,8 @@ public sealed partial class TrackerService
 				feature.Description,
 				feature.Category,
 				feature.DiscordReleaseDate,
-				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Status != ImplementationStatus.Released) : 0,
-				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Status == ImplementationStatus.Released) : 0,
+				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Library.IsActive && implementation.Status != ImplementationStatus.Released) : 0,
+				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Library.IsActive && implementation.Status == ImplementationStatus.Released) : 0,
 				null, feature.IsActive))
 			.ToListAsync(cancellationToken);
 		await this._cache.WriteAsync(cacheKey, features, generation, s_cacheLifetime, s_cacheOptions, cancellationToken);
@@ -130,7 +130,7 @@ public sealed partial class TrackerService
 		var feature = await query.AsSplitQuery()
 			.Include(item => item.References)
 			.Include(item => item.Media)
-			.Include(item => item.Implementations).ThenInclude(item => item.Library)
+			.Include(item => item.Implementations.Where(implementation => implementation.Library.IsActive)).ThenInclude(item => item.Library)
 			.Include(item => item.Implementations).ThenInclude(item => item.PullRequest)
 			.Include(item => item.Implementations).ThenInclude(item => item.Releases)
 			.FirstOrDefaultAsync(cancellationToken);
@@ -257,5 +257,5 @@ public sealed partial class TrackerService
 		=> await this._db.Implementations.AsNoTracking().Where(item => item.Id == implementationId).Select(item => item.Library).FirstOrDefaultAsync(cancellationToken);
 
 	private static string GetFeatureDetailsCacheKey(string key, bool includeUnpublished)
-		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v8";
+		=> $"tracker:feature:{key}:{(includeUnpublished ? "all" : "public")}:v9";
 }

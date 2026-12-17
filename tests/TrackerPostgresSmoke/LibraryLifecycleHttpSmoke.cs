@@ -9,21 +9,23 @@ using System.Text.Json;
 using AITSYS.Discord.LibraryDevelopmentTracking.Data;
 using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
+using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using Microsoft.EntityFrameworkCore;
 
 internal static class LibraryLifecycleHttpSmoke
 {
-	internal static async Task VerifyAsync(HttpClient client, TrackerDbContext db, CancellationToken token)
+	internal static async Task VerifyAsync(HttpClient client, TrackerDbContext db, TrackerService tracker, CancellationToken token)
 	{
-		var existingFeature = new TrackedFeature { Key = "library-lifecycle-existing", Title = "Existing tracker" };
+		var existingFeature = new TrackedFeature { Key = "library-lifecycle-existing", Title = "Existing tracker", IsPublic = true };
 		var library = new TrackedLibrary { Key = "library-lifecycle-fixture", Name = "Library lifecycle fixture", Language = "C#" };
 		var implementation = new FeatureImplementation { Feature = existingFeature, Library = library, Status = ImplementationStatus.Released };
 		implementation.PullRequest = new() { RepositoryOwner = "TestOrg", RepositoryName = "Lifecycle", Number = 1, Url = "https://github.com/TestOrg/Lifecycle/pull/1" };
 		implementation.Releases.Add(new() { Version = "2.0" });
 		implementation.StatusEvents.Add(new() { Source = "smoke", NewStatus = ImplementationStatus.Released });
 		implementation.AuditEntries.Add(new() { Source = "smoke", EventType = "seed", Summary = "Saved history" });
-		db.Implementations.Add(implementation);
+		var activeLibrary = new TrackedLibrary { Key = "library-lifecycle-stays-active", Name = "Active library", Language = "Rust" };
+		db.Implementations.AddRange(implementation, new FeatureImplementation { Feature = existingFeature, Library = activeLibrary, Status = ImplementationStatus.InProgress });
 		var bot = new BotRegistryEntry
 		{
 			GuildId = "123456789012345678", BotId = "123456789012345679",
@@ -32,6 +34,24 @@ internal static class LibraryLifecycleHttpSmoke
 		db.Set<BotRegistryEntry>().Add(bot);
 		await db.SaveChangesAsync(token);
 
+		async Task VerifyTrackerAsync(bool showLifecycleLibrary)
+		{
+			foreach (var includeUnpublished in new[] { false, true })
+			{
+				var summary = (await tracker.GetFeaturesAsync(includeUnpublished, cancellationToken: token)).Single(item => item.Id == existingFeature.Id);
+				var details = await tracker.GetFeatureAsync(existingFeature.Key, includeUnpublished, token);
+				Expect(summary is { IncompleteCount: 1 } && summary.ReleasedCount == (showLifecycleLibrary ? 1 : 0),
+					"tracker summary counts only active libraries");
+				Expect(details is not null && details.Libraries.Any(item => item.LibraryKey == activeLibrary.Key)
+					&& details.Libraries.Any(item => item.LibraryKey == library.Key) == showLifecycleLibrary
+					&& details.StatusCounts.Single(item => item.Name == "Released").Count == (showLifecycleLibrary ? 1 : 0)
+					&& details.LanguageBreakdown.Count == (showLifecycleLibrary ? 2 : 1)
+					&& details.LanguageBreakdown.Any(item => item.Language == "Rust"),
+					"tracker details and charts only include active libraries");
+			}
+		}
+
+		await VerifyTrackerAsync(true);
 		var path = $"/api/v1/admin/libraries/{library.Id:D}";
 		var active = await ReadPreviewAsync(client, path, token);
 		await EditAsync(client, path, "Unauthorized rename", "Go", null, active.Version, HttpStatusCode.Forbidden, token, restricted: true);
@@ -55,6 +75,7 @@ internal static class LibraryLifecycleHttpSmoke
 		await ChangeAsync(client, HttpMethod.Post, path + "/archive", active, HttpStatusCode.OK, token);
 		var archived = await ReadPreviewAsync(client, path, token);
 		Expect(!archived.Active, "archive preserves a restorable library");
+		await VerifyTrackerAsync(false);
 		await VerifyCatalogFilterAsync(client, db, library.Id, token);
 
 		var newFeature = new TrackedFeature { Key = "library-lifecycle-new", Title = "Added while archived" };
@@ -65,6 +86,7 @@ internal static class LibraryLifecycleHttpSmoke
 		await ChangeAsync(client, HttpMethod.Post, path + "/restore", archived, HttpStatusCode.OK, token);
 		var restored = await ReadPreviewAsync(client, path, token);
 		Expect(restored.Active && restored.Tracked > archived.Tracked, "restore fills missing tracker entries");
+		await VerifyTrackerAsync(true);
 		Expect(await db.Implementations.AsNoTracking().AnyAsync(item => item.Id == implementation.Id && item.Status == ImplementationStatus.Released, token)
 			&& await db.Releases.AnyAsync(item => item.ImplementationId == implementation.Id, token)
 			&& await db.AuditEntries.AnyAsync(item => item.ImplementationId == implementation.Id && item.Summary == "Saved history", token)
