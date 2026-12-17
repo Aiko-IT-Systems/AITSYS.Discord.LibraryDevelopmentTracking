@@ -22,7 +22,7 @@ namespace AITSYS.Discord.LibraryDevelopmentTracking.Commands;
 public class ShowcaseCommands : ApplicationCommandsModule
 {
 	private const string EphemeralDescription = "Show the response only to you. Defaults to true.";
-	private const string Unavailable = "That showcase isn’t available here. Some examples are only available in servers.";
+	private const string Unavailable = "That showcase isn’t available with these options. Try an available demo or set ephemeral to true.";
 
 	[SlashCommand("all", "Try the full component showcase")]
 	public Task<DiscordInteractionCallbackResponse> AllAsync(InteractionContext ctx,
@@ -35,7 +35,7 @@ public class ShowcaseCommands : ApplicationCommandsModule
 		[Option("ephemeral", EphemeralDescription)] bool ephemeral = true)
 	{
 		var config = DiscordBot.Configuration.DiscordConfig;
-		if (ShowcaseCatalog.Find(ShowcaseSurface.Message, feature, config.ShowcaseEnabled, ctx.GuildId) is not { } demo)
+		if (await ShowcaseCatalog.FindAsync(ShowcaseSurface.Message, feature, config, ctx.GuildId, ephemeral, DiscordBot.Shutdown.Token) is not { } demo)
 		{
 			await ExplainAsync(ctx, Unavailable);
 			return;
@@ -59,9 +59,9 @@ public class ShowcaseCommands : ApplicationCommandsModule
 			}
 			await ctx.EditResponseAsync(message);
 		}
-		catch (BadRequestException) when (demo.GuildOnly)
+		catch (BadRequestException) when (demo.Testing)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Discord didn’t accept this component in this server yet."));
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Discord didn’t accept this test component here. Try again in an approved test server using a supported client."));
 		}
 		finally
 		{
@@ -76,7 +76,7 @@ public class ShowcaseCommands : ApplicationCommandsModule
 		[Option("ephemeral", EphemeralDescription)] bool ephemeral = true)
 	{
 		var config = DiscordBot.Configuration.DiscordConfig;
-		if (ShowcaseCatalog.Find(ShowcaseSurface.Modal, feature, config.ShowcaseEnabled, ctx.GuildId) is not { } demo)
+		if (await ShowcaseCatalog.FindAsync(ShowcaseSurface.Modal, feature, config, ctx.GuildId, ephemeral, DiscordBot.Shutdown.Token) is not { } demo)
 		{
 			await ExplainAsync(ctx, Unavailable);
 			return;
@@ -90,11 +90,11 @@ public class ShowcaseCommands : ApplicationCommandsModule
 		{
 			await ctx.CreateModalResponseAsync(modal);
 		}
-		catch (BadRequestException) when (demo.GuildOnly)
+		catch (BadRequestException) when (demo.Testing)
 		{
 			await timeout.CancelAsync();
 			await submission;
-			await ExplainAsync(ctx, "Discord didn’t accept this modal in this server yet.");
+			await ExplainAsync(ctx, "Discord didn’t accept this test modal here.");
 			return;
 		}
 		catch
@@ -110,7 +110,7 @@ public class ShowcaseCommands : ApplicationCommandsModule
 
 		var interaction = result.Result.Interaction;
 		if (interaction.User.Id != ctx.UserId || interaction.GuildId != ctx.GuildId || interaction.ChannelId != ctx.Interaction.ChannelId
-			|| ShowcaseCatalog.Find(ShowcaseSurface.Modal, feature, config.ShowcaseEnabled, interaction.GuildId) is null)
+			|| await ShowcaseCatalog.FindAsync(ShowcaseSurface.Modal, feature, config, interaction.GuildId, ephemeral, DiscordBot.Shutdown.Token) is null)
 		{
 			await interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
 				new DiscordInteractionResponseBuilder().AsEphemeral().WithContent(Unavailable));

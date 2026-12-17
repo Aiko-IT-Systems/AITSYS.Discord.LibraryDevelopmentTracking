@@ -30,19 +30,18 @@ internal static class ShowcaseSmoke
 			"showcase all registers an optional ephemeral boolean defaulting to true");
 
 		var config = new DiscordConfig { ShowcaseEnabled = true };
-		ShowcaseDemo[] Available(ShowcaseSurface surface, ulong? guild)
-			=> [.. ShowcaseCatalog.Available(surface, config.ShowcaseEnabled, guild)];
-		Expect(Available(ShowcaseSurface.Message, 101).Length == 4 && Available(ShowcaseSurface.Modal, 101).Length == 6,
-			"a server without a testing grant can discover all ten standalone demos");
-		Expect(ShowcaseCatalog.Find(ShowcaseSurface.Message, "overflow-menus", config.ShowcaseEnabled, 101) is { GuildOnly: true }
-			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, 101) is { GuildOnly: true },
-			"typed keys and component callbacks can use the released showcases in regular servers");
-		Expect(Available(ShowcaseSurface.Modal, null).Length == 5 && Available(ShowcaseSurface.Message, null).Length == 1
-			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, null) is null
-			&& ShowcaseCatalog.Find(ShowcaseSurface.Message, "overflow-menus", config.ShowcaseEnabled, 0) is null,
-			"the new showcases stay out of DMs until that rollout is ready");
-		Expect(!ShowcaseCatalog.Available(ShowcaseSurface.Message, new DiscordConfig().ShowcaseEnabled, 101).Any()
-			&& ShowcaseCatalog.Find(ShowcaseSurface.Message, "overflow-menus", false, 101) is null, "showcases default to off");
+		ShowcaseDemo[] Available(ShowcaseSurface surface, ulong? guild, bool ephemeral = true)
+			=> [.. ShowcaseCatalog.Available(surface, config.ShowcaseEnabled, guild, ephemeral, testingAllowed: guild == 100)];
+		Expect(Available(ShowcaseSurface.Message, 100).Length == 4 && Available(ShowcaseSurface.Modal, 100).Length == 6,
+			"the approved guild can discover ten standalone demos");
+		Expect(Available(ShowcaseSurface.Message, 100, false).Length == 1 && Available(ShowcaseSurface.Modal, 100, false).Length == 5,
+			"shared replies never offer alpha demos");
+		Expect(Available(ShowcaseSurface.Modal, 101).Length == 5 && Available(ShowcaseSurface.Modal, null).Length == 5
+			&& Available(ShowcaseSurface.Message, null).Length == 1
+			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, null, true, testingAllowed: true) is null
+			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, 101, true) is null,
+			"outside-guild or typed alpha keys cannot bypass discovery rules");
+		Expect(!ShowcaseCatalog.Available(ShowcaseSurface.Message, new DiscordConfig().ShowcaseEnabled, 100, true, testingAllowed: true).Any(), "showcases default to off");
 
 		foreach (var demo in Available(ShowcaseSurface.Message, 100).Concat(Available(ShowcaseSurface.Modal, 100)))
 		{
@@ -100,7 +99,7 @@ internal static class ShowcaseSmoke
 			&& watchJson.Contains("Magic Knight Rayearth", StringComparison.Ordinal) && watchJson.Contains("Next pick", StringComparison.Ordinal)
 			&& watchJson.Contains("2 of 3", StringComparison.Ordinal), "watchlist source follows the page and saved mask without dropping real controls");
 
-		JArray Form(string key) => JArray.FromObject(ShowcaseModals.Create(ShowcaseCatalog.Find(ShowcaseSurface.Modal, key, config.ShowcaseEnabled, 100)!).Components!);
+		JArray Form(string key) => JArray.FromObject(ShowcaseModals.Create(ShowcaseCatalog.Find(ShowcaseSurface.Modal, key, config.ShowcaseEnabled, 100, true, testingAllowed: true)!).Components!);
 		JArray Layout(ShowcaseKind kind) => (JArray)JObject.FromObject(ShowcaseMessages.Create(kind, 200))["components"]!;
 		var cafe = Layout(ShowcaseKind.ComponentsV2);
 		Expect(cafe.Select(component => (int)component["type"]!).SequenceEqual([10, 9, 14, 12, 13])
