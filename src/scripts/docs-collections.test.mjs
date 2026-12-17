@@ -34,6 +34,30 @@ try {
 	assert.equal(await restored.asset(normalize(b.id), "diagram.webp"), null);
 	assert.equal((await restored.list()).length, 2);
 	console.log("Collection persistence, page identity, inline links and private image lookup passed.");
+	const id = normalize(a.id);
+	const replacement = { ...input, name: "Sample A updated", pages: [{ slug: "overview", source: "# Updated collection" }], images: [] };
+	await assert.rejects(restored.save({ ...replacement, pages: [] }, id), TypeError);
+	assert.deepEqual(await restored.metadata(id), a);
+	const write = restored.save(replacement, id);
+	await assert.rejects(restored.remove(id), { code: "COLLECTION_BUSY" });
+	const updated = await write;
+	assert.equal(updated.id, a.id);
+	assert.equal(updated.createdAt, a.createdAt);
+	assert.equal(updated.pages, 1);
+	assert.equal(updated.images, 0);
+	const reopened = createDocsCollections(root);
+	const secondBundle = await reopened.read(id);
+	assert.notEqual(secondBundle.head, bundleA.head);
+	assert.equal(secondBundle.collection, replacement.name);
+	assert.match(secondBundle.pages[0].html, /Updated collection/);
+	assert.equal(await reopened.asset(id, "diagram.webp"), null);
+	assert.equal(await reopened.remove(id), true);
+	assert.equal(await reopened.read(id), null);
+	assert.equal(await reopened.asset(id, "diagram.webp"), null);
+	assert.equal(await reopened.remove(id), false);
+	assert.equal(await reopened.save(replacement, id), null);
+	assert.deepEqual(await reopened.list(), [b]);
+	console.log("Collection replacement, invalid update preservation, writes in flight, and deletion passed.");
 } finally {
 	await rm(root, { force: true, recursive: true });
 }

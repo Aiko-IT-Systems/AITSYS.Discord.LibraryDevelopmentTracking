@@ -344,12 +344,14 @@ export function ServerSettingsPanel({
 	readOnly,
 	initialGuildId,
 	showDocsCollections,
+	docsCollectionsVersion,
 	fetchActivityJson,
 	onSaved,
 }: {
 	readOnly: boolean;
 	initialGuildId?: string | null;
 	showDocsCollections: boolean;
+	docsCollectionsVersion: number;
 	fetchActivityJson: ActivityJsonFetcher;
 	onSaved: () => void;
 }) {
@@ -390,7 +392,7 @@ export function ServerSettingsPanel({
 			if (!abort.signal.aborted) setDocsCollectionsFailed(true);
 		});
 		return () => abort.abort();
-	}, [showDocsCollections, section]);
+	}, [showDocsCollections, section, docsCollectionsVersion]);
 
 	useEffect(() => {
 		const controller = new AbortController();

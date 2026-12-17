@@ -44,6 +44,7 @@ export function AdminWorkspace({
 	openRequestsVersion: number;
 	onRequestsChanged: () => void;
 }) {
+	const [docsCollectionsVersion, setDocsCollectionsVersion] = useState(0);
 	const [selected, setSelected] = useState("admin-trackers");
 	const [visited, setVisited] = useState(() => new Set(["admin-trackers"]));
 	const [registryTarget, setRegistryTarget] = useState<{
@@ -195,6 +196,7 @@ export function AdminWorkspace({
 								active={selected === "admin-docs"}
 								readOnly={readOnly}
 								fetchActivityJson={fetchActivityJson}
+								onChanged={() => setDocsCollectionsVersion((version) => version + 1)}
 							/>
 						)}
 						{showDocsBundles && (
@@ -224,6 +226,7 @@ export function AdminWorkspace({
 					readOnly={readOnly}
 					initialGuildId={initialGuildId}
 					showDocsCollections={showDocsCollections}
+					docsCollectionsVersion={docsCollectionsVersion}
 					fetchActivityJson={fetchActivityJson}
 					onSaved={() => {
 						onServerSettingsSaved();

@@ -27,6 +27,9 @@ public sealed class TrackerDbContext(DbContextOptions<TrackerDbContext> options)
 	internal Task<IDbContextTransaction> BeginCatalogWriteAsync(CancellationToken cancellationToken)
 		=> this.BeginLockedWriteAsync($"SELECT pg_advisory_xact_lock({1948352171}, {1})", cancellationToken);
 
+	internal Task<IDbContextTransaction> BeginDocsSelectionWriteAsync(CancellationToken cancellationToken)
+		=> this.BeginLockedWriteAsync($"SELECT pg_advisory_xact_lock({1948352171}, {2})", cancellationToken);
+
 	internal Task<IDbContextTransaction> BeginGalleryWriteAsync(Guid featureId, CancellationToken cancellationToken)
 		=> this.BeginLockedWriteAsync(GalleryLockCommand(featureId), cancellationToken);
 

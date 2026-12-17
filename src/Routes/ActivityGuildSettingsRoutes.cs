@@ -208,6 +208,10 @@ internal static class ActivityGuildSettingsRoutes
 			if (input.StartingPage is not (null or GuildRoleSettings.TrackerStartingPage or GuildRoleSettings.ManageAppsStartingPage or GuildRoleSettings.DocsStartingPage))
 				return Error(400, "Choose Tracker, Manage Apps, or Docs as the starting page.");
 			row.StartingPage = input.StartingPage ?? row.StartingPage;
+			// Share the guard with deletion so a collection cannot be assigned while it is being removed.
+			await using var docsSelection = input.DocsCollectionId is not null
+				? await db.BeginDocsSelectionWriteAsync(token)
+				: null;
 			if (input.DocsCollectionId is { } source)
 			{
 				if (source.Length is 0)
@@ -224,6 +228,8 @@ internal static class ActivityGuildSettingsRoutes
 			row.AllowAppChannelCreation = allowCreation;
 			row.AllowAppChannelCategories = allowCategories;
 			await db.SaveChangesAsync(token);
+			if (docsSelection is not null)
+				await docsSelection.CommitAsync(token);
 			return Results.Json(new { row.Revision });
 		});
 	}

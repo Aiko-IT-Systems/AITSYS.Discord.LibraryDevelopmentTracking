@@ -4268,19 +4268,46 @@ tr.docs-preview-changed> :first-child {
 	height: 14px;
 }
 
-.docs-collections-upload,
-.docs-collections-actions {
+.docs-collections-scroll {
+	max-height: min(320px, 42dvh);
+}
+
+.docs-collections-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.docs-collection-row {
 	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding-block: 10px;
+}
+
+.docs-collection-row + .docs-collection-row {
+	border-top: 1px solid var(--border-subtle);
+}
+
+.docs-collection-copy,
+.docs-collections-form {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.docs-collections-form {
 	gap: 12px;
 }
 
-.docs-collections-upload {
-	flex-direction: column;
-	align-items: flex-start;
-}
-
 .docs-collections-actions {
+	display: flex;
+	flex: none;
+	align-items: center;
 	flex-wrap: wrap;
+	gap: 6px;
 }
 
 .docs-preview-collection article a {

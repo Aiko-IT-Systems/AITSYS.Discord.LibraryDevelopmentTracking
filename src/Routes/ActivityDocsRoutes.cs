@@ -111,27 +111,25 @@ internal static class ActivityDocsRoutes
 				? await ForwardAsync(context, service, secret, HttpMethod.Get, "/collections", token)
 				: Results.StatusCode(StatusCodes.Status403Forbidden));
 		collections.MapPost("/", async (HttpContext context, ActivityAuthService auth, string? name, CancellationToken token) =>
+			await canManageTrackers(context, auth)
+				? await SaveCollectionAsync(context, service, secret, HttpMethod.Post, "/collections", name, token)
+				: Results.StatusCode(StatusCodes.Status403Forbidden));
+		collections.MapPut("/{id:guid}", async (HttpContext context, ActivityAuthService auth, Guid id, string? name, CancellationToken token) =>
+			await canManageTrackers(context, auth)
+				? await SaveCollectionAsync(context, service, secret, HttpMethod.Put, $"/collections/{id:N}", name, token)
+				: Results.StatusCode(StatusCodes.Status403Forbidden));
+		collections.MapDelete("/{id:guid}", async (HttpContext context, ActivityAuthService auth, TrackerDbContext database, Guid id, CancellationToken token) =>
 		{
 			if (!await canManageTrackers(context, auth))
 				return Results.StatusCode(StatusCodes.Status403Forbidden);
-			if (context.Request.Headers["X-Tracker-Docs-Upload"] != "1" || context.Request.ContentType != "application/octet-stream"
-				|| string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
-				return Results.BadRequest(new { message = "Enter a collection name and select a ZIP file." });
-			if (context.Request.ContentLength is not (>= 1 and <= DocsCollectionArchive.MaxUploadSize))
-				return Results.Json(new { message = "Choose a ZIP file up to 16 MiB." }, statusCode: StatusCodes.Status413PayloadTooLarge);
-			try
-			{
-				var content = await DocsCollectionArchive.ReadAsync(context.Request.Body, name.Trim(), token);
-				return await ForwardAsync(context, service, secret, HttpMethod.Post, "/collections", token, content: JsonContent.Create(content));
-			}
-			catch (InvalidDataException error)
-			{
-				return Results.BadRequest(new { message = error.Message });
-			}
-			catch (Exception error) when (error is NotSupportedException or DecoderFallbackException)
-			{
-				return Results.BadRequest(new { message = "Choose a supported ZIP archive with UTF-8 Markdown pages." });
-			}
+			if (context.Request.Headers["X-Tracker-Docs-Upload"] != "1")
+				return Results.BadRequest(new { message = "Confirm which Docs collection to delete." });
+
+			await using var guard = await database.BeginDocsSelectionWriteAsync(token);
+			if (await database.Set<GuildRoleSettings>().AnyAsync(row => row.DocsCollectionId == id, token))
+				return Results.Conflict(new { message = "This collection is assigned to a server. Remove it under Servers → Activity before deleting it." });
+
+			return await ForwardAsync(context, service, secret, HttpMethod.Delete, $"/collections/{id:N}", token);
 		});
 
 		if (!gitDocs)
@@ -153,6 +151,28 @@ internal static class ActivityDocsRoutes
 				return Results.Json(new { message = "Choose a bundle up to 16 MiB." }, statusCode: StatusCodes.Status413PayloadTooLarge);
 			return await ForwardAsync(context, service, secret, HttpMethod.Post, "/upload", token);
 		});
+	}
+
+	private static async Task<IResult> SaveCollectionAsync(HttpContext context, Uri service, string secret, HttpMethod method, string path, string? name, CancellationToken token)
+	{
+		if (context.Request.Headers["X-Tracker-Docs-Upload"] != "1" || context.Request.ContentType != "application/octet-stream"
+			|| string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
+			return Results.BadRequest(new { message = "Enter a collection name and select a ZIP file." });
+		if (context.Request.ContentLength is not (>= 1 and <= DocsCollectionArchive.MaxUploadSize))
+			return Results.Json(new { message = "Choose a ZIP file up to 16 MiB." }, statusCode: StatusCodes.Status413PayloadTooLarge);
+		try
+		{
+			var content = await DocsCollectionArchive.ReadAsync(context.Request.Body, name.Trim(), token);
+			return await ForwardAsync(context, service, secret, method, path, token, content: JsonContent.Create(content));
+		}
+		catch (InvalidDataException error)
+		{
+			return Results.BadRequest(new { message = error.Message });
+		}
+		catch (Exception error) when (error is NotSupportedException or DecoderFallbackException)
+		{
+			return Results.BadRequest(new { message = "Choose a supported ZIP archive with UTF-8 Markdown pages." });
+		}
 	}
 
 	private static bool TryGetService(out Uri service, out string secret)

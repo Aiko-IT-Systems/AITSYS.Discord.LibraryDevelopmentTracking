@@ -33,7 +33,14 @@ createServer(async (req, res) => {
 	const url = new URL(req.url, "http://localhost");
 	try {
 		if (req.method === "GET" && url.pathname === "/collections") return send(200, await collections.list());
-		if (req.method === "POST" && url.pathname === "/collections") {
+		const collection = /^\/collections\/([0-9a-f]{32})(?:\/(metadata|assets\/([a-z0-9_.-]+)))?$/.exec(url.pathname);
+		const collectionRoot = collection && !collection[2];
+		if (req.method === "DELETE" && collectionRoot)
+			return await collections.remove(collection[1])
+				? send(200, { deleted: true })
+				: send(404, { message: "Docs collection not found." });
+		const replacing = req.method === "PUT" && collectionRoot;
+		if (replacing || req.method === "POST" && url.pathname === "/collections") {
 			const data = [];
 			let size = 0;
 			for await (const chunk of req) {
@@ -43,14 +50,14 @@ createServer(async (req, res) => {
 			}
 			try {
 				const input = JSON.parse(Buffer.concat(data));
-				return send(201, await collections.save(input));
+				const saved = await collections.save(input, replacing ? collection[1] : undefined);
+				return saved ? send(replacing ? 200 : 201, saved) : send(404, { message: "Docs collection not found." });
 			} catch (error) {
 				if (error instanceof SyntaxError || error instanceof TypeError || !error.code)
 					return send(422, { message: "The collection could not be rendered. Check the Markdown and individual files." });
 				throw error;
 			}
 		}
-		const collection = /^\/collections\/([0-9a-f]{32})(?:\/(metadata|assets\/([a-z0-9_.-]+)))?$/.exec(url.pathname);
 		if (req.method === "GET" && collection) {
 			const [, id, kind, name] = collection;
 			if (name) {
@@ -124,6 +131,7 @@ createServer(async (req, res) => {
 			if (directory) await rm(directory, { recursive: true, force: true }).catch(console.error);
 		}
 	} catch (error) {
+		if (error.code === "COLLECTION_BUSY") return send(409, { message: "This collection is being changed. Try again shortly." });
 		if (error.code === 128) return send(404, { message: "This revision is not available in the published docs history." });
 		console.error(error.message);
 		return send(503, { message: "The Docs repository is unavailable." });
