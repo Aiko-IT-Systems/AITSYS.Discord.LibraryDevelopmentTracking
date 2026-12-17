@@ -29,15 +29,15 @@ internal static class ShowcaseCatalog
 	private static readonly ShowcaseDemo[] s_demos =
 	[
 		new(ShowcaseKind.ComponentsV2, ShowcaseSurface.Message, "components-v2", "Components V2", "Cat Café Noticeboard"),
-		new(ShowcaseKind.Collapsibles, ShowcaseSurface.Message, "collapsibles", "Collapsible Component", "Familiar Adoption Centre", Testing: true),
-		new(ShowcaseKind.OverflowMenus, ShowcaseSurface.Message, "overflow-menus", "Overflow Menus", "Fall Anime Watchlist", Testing: true),
-		new(ShowcaseKind.ThumbnailSizes, ShowcaseSurface.Message, "thumbnail-sizes", "Thumbnail Sizing", "Five Sizes of Meow", Testing: true),
+		new(ShowcaseKind.Collapsibles, ShowcaseSurface.Message, "collapsibles", "Collapsible Component", "Familiar Adoption Centre"),
+		new(ShowcaseKind.OverflowMenus, ShowcaseSurface.Message, "overflow-menus", "Overflow Menus", "Fall Anime Watchlist"),
+		new(ShowcaseKind.ThumbnailSizes, ShowcaseSurface.Message, "thumbnail-sizes", "Thumbnail Sizing", "Five Sizes of Meow"),
 		new(ShowcaseKind.StringSelect, ShowcaseSurface.Modal, "string-select", "Select Menus in Modals", "Studio Reservation"),
 		new(ShowcaseKind.EntitySelects, ShowcaseSurface.Modal, "entity-selects", "More Selects and Text Displays", "Screening Cast List"),
 		new(ShowcaseKind.FileUpload, ShowcaseSurface.Modal, "file-upload", "File Uploads in Modals", "Sticker Drop"),
 		new(ShowcaseKind.ChoiceGroups, ShowcaseSurface.Modal, "choice-groups", "Radio Groups, Checkbox Groups and Checkboxes", "Bento Box Order"),
 		new(ShowcaseKind.FileFiltering, ShowcaseSurface.Modal, "file-type-filtering", "File Type Filtering", "Clip Check"),
-		new(ShowcaseKind.ColorPicker, ShowcaseSurface.Modal, "color-picker", "Color Picker", "Magical Girl Palette Lab", Testing: true)
+		new(ShowcaseKind.ColorPicker, ShowcaseSurface.Modal, "color-picker", "Color Picker", "Magical Girl Palette Lab")
 	];
 
 	internal static IEnumerable<ShowcaseDemo> Available(ShowcaseSurface surface, bool enabled, ulong? guildId, bool ephemeral, bool testingAllowed = false)

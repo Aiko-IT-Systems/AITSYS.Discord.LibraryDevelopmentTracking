@@ -59,9 +59,9 @@ public class ShowcaseCommands : ApplicationCommandsModule
 			}
 			await ctx.EditResponseAsync(message);
 		}
-		catch (BadRequestException) when (demo.Testing)
+		catch (BadRequestException) when (demo.Testing || demo.Kind is ShowcaseKind.Collapsibles or ShowcaseKind.OverflowMenus or ShowcaseKind.ThumbnailSizes)
 		{
-			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Discord didn’t accept this test component here. Try again in an approved test server using a supported client."));
+			await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent("Discord didn’t accept this component here. If you’re in a DM, try it in a server."));
 		}
 		finally
 		{
@@ -90,11 +90,11 @@ public class ShowcaseCommands : ApplicationCommandsModule
 		{
 			await ctx.CreateModalResponseAsync(modal);
 		}
-		catch (BadRequestException) when (demo.Testing)
+		catch (BadRequestException) when (demo.Testing || demo.Kind is ShowcaseKind.ColorPicker)
 		{
 			await timeout.CancelAsync();
 			await submission;
-			await ExplainAsync(ctx, "Discord didn’t accept this test modal here.");
+			await ExplainAsync(ctx, "Discord didn’t accept this modal here. If you’re in a DM, try it in a server.");
 			return;
 		}
 		catch

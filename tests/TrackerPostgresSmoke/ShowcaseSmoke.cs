@@ -32,15 +32,17 @@ internal static class ShowcaseSmoke
 		var config = new DiscordConfig { ShowcaseEnabled = true };
 		ShowcaseDemo[] Available(ShowcaseSurface surface, ulong? guild, bool ephemeral = true)
 			=> [.. ShowcaseCatalog.Available(surface, config.ShowcaseEnabled, guild, ephemeral, testingAllowed: guild == 100)];
-		Expect(Available(ShowcaseSurface.Message, 100).Length == 4 && Available(ShowcaseSurface.Modal, 100).Length == 6,
-			"the approved guild can discover ten standalone demos");
-		Expect(Available(ShowcaseSurface.Message, 100, false).Length == 1 && Available(ShowcaseSurface.Modal, 100, false).Length == 5,
-			"shared replies never offer alpha demos");
-		Expect(Available(ShowcaseSurface.Modal, 101).Length == 5 && Available(ShowcaseSurface.Modal, null).Length == 5
-			&& Available(ShowcaseSurface.Message, null).Length == 1
-			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, null, true, testingAllowed: true) is null
-			&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, 101, true) is null,
-			"outside-guild or typed alpha keys cannot bypass discovery rules");
+		foreach (var guild in new ulong?[] { null, 100, 101 })
+		{
+			foreach (var ephemeral in new[] { false, true })
+			{
+				Expect(Available(ShowcaseSurface.Message, guild, ephemeral).Length == 4 && Available(ShowcaseSurface.Modal, guild, ephemeral).Length == 6,
+					"the bot no longer restricts the released demos by guild or response visibility");
+				Expect(ShowcaseCatalog.Find(ShowcaseSurface.Message, "overflow-menus", config.ShowcaseEnabled, guild, ephemeral) is { Testing: false }
+					&& ShowcaseCatalog.Find(ShowcaseSurface.Modal, "color-picker", config.ShowcaseEnabled, guild, ephemeral) is { Testing: false },
+					"exact lookup uses the same visibility rule without a testing grant");
+			}
+		}
 		Expect(!ShowcaseCatalog.Available(ShowcaseSurface.Message, new DiscordConfig().ShowcaseEnabled, 100, true, testingAllowed: true).Any(), "showcases default to off");
 
 		foreach (var demo in Available(ShowcaseSurface.Message, 100).Concat(Available(ShowcaseSurface.Modal, 100)))
