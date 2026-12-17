@@ -39,7 +39,7 @@ export function TestBotRegistryPanel({
 	onError: (cause: unknown, title: string) => void;
 	onSuccess?: (message: string) => void;
 }) {
-	const [query, setQuery] = useState("");
+	const [query, setQuery] = useState(initialBotId ?? "");
 	const [showRetired, setShowRetired] = useState(false);
 	const [expandedBot, setExpandedBot] = useState<{
 		guildId: string;
