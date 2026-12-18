@@ -7,13 +7,15 @@ import java from "highlight.js/lib/languages/java";
 import javascript from "highlight.js/lib/languages/javascript";
 import json from "highlight.js/lib/languages/json";
 import python from "highlight.js/lib/languages/python";
+import typescript from "highlight.js/lib/languages/typescript";
 
 const parser = unified().use(remarkParse).use(remarkMdx).use(remarkGfm);
 const tableParser = unified().use(remarkParse).use(remarkGfm);
-for (const [name, grammar] of Object.entries({ java, javascript, json, python })) highlighter.registerLanguage(name, grammar);
+for (const [name, grammar] of Object.entries({ java, javascript, json, python, typescript })) highlighter.registerLanguage(name, grammar);
 highlighter.registerAliases("jsonc", { languageName: "json" });
+highlighter.registerAliases("ts", { languageName: "typescript" });
 const languageLabels = new Map(Object.entries({
-	java: "Java", javascript: "JavaScript", js: "JavaScript", json: "JSON", jsonc: "JSONC", py: "Python", python: "Python",
+	java: "Java", javascript: "JavaScript", js: "JavaScript", json: "JSON", jsonc: "JSONC", py: "Python", python: "Python", ts: "TypeScript", typescript: "TypeScript",
 }));
 const docsOrigin = "https://docs.discord.com";
 const escaped = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };

@@ -6,12 +6,14 @@ import { createDocsCollections } from "./docs-collections.mjs";
 
 const root = await mkdtemp(join(tmpdir(), "tracker-docs-test-"));
 try {
+	const ts = ["import type { Foo } from 'example';", "const value: Foo<string> = '<value>';"];
 	const source = [
 		"---", "title: Introduction", "sidebarTitle: Intro", "---", "",
 		"Read the [guide](/partners/test/getting-started#setup), then [the SDK](/developers/sdk).",
 		"", '<img src="/images/partners/diagram.webp" alt="Example diagram" style={{width: "80%"}} />',
 		"", "![Optional](//outside.example/other.webp)", "",
-		"<iframe src=\"https://outside.example\" />"
+		"<iframe src=\"https://outside.example\" />",
+		"", "```typescript", ...ts, "```", "", "```ts", ...ts, "```"
 	].join("\n");
 	const input = {
 		name: "Sample A",
@@ -28,6 +30,11 @@ try {
 	assert.match(html, /<p[^>]*>Read the <a href="\?docsPage=getting-started#setup">guide<\/a>, then <a href="https:\/\/docs\.discord\.com\/developers\/sdk"[^>]+>the SDK<\/a>\.<\/p>/);
 	assert.match(html, /<img[^>]+alt="Example diagram"/);
 	assert.doesNotMatch(html, /outside\.example|<iframe/);
+	assert.equal((html.match(/<figcaption><span>TypeScript<\/span>/g) ?? []).length, 2);
+	assert.equal((html.match(/class="hljs-keyword">import<\/span>/g) ?? []).length, 2);
+	assert.match(html, /Foo<\/span>&lt;/);
+	assert.match(html, /&lt;value&gt;/);
+	assert.doesNotMatch(html, /<value>/);
 	assert.doesNotMatch(bundleB.pages[0].html, /Read the/);
 	assert.equal(bundleA.pages[0].navigationTitle, "Intro");
 	assert.equal((await restored.asset(normalize(a.id), "diagram.webp")).type, "image/webp");
