@@ -1,3 +1,4 @@
+import { StreamerRedaction, useStreamerMode } from "../activity/streamer-mode";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
 	Button,
@@ -171,6 +172,7 @@ function AppChannelInventory({
 	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 	const [query, setQuery] = useState("");
 	const [unlinkedOnly, setUnlinkedOnly] = useState(false);
+	const streamerMode = useStreamerMode();
 	const [unsupportedOnly, setUnsupportedOnly] = useState(false);
 	const [reload, setReload] = useState(0);
 	const [loading, setLoading] = useState(true);
@@ -282,7 +284,7 @@ function AppChannelInventory({
 						className="test-bot-avatar"
 					/>
 				)}
-				<Text variant="text-sm/normal" tag="span" title={person.id}>
+				<Text variant="text-sm/normal" tag="span" title={streamerMode ? undefined : person.id}>
 					{personName(person)}
 				</Text>
 			</span>
@@ -548,7 +550,7 @@ function AppChannelRow({
 						<dl className="test-bot-facts">
 							<div>
 								<dt>App</dt>
-								<dd>{channel.bot ? identity(channel.bot, channel.preview) : (channel.applicationId ?? "None linked")}</dd>
+								<dd>{channel.bot ? identity(channel.bot, channel.preview) : (channel.applicationId ? <StreamerRedaction>{channel.applicationId}</StreamerRedaction> : "None linked")}</dd>
 							</div>
 							<div>
 								<dt>Tracker registration</dt>

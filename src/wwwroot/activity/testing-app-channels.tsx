@@ -1,3 +1,4 @@
+import { StreamerRedaction } from "./streamer-mode";
 import {
 	type ReactNode,
 	useEffect,
@@ -666,7 +667,7 @@ function ChannelManager({
 						error
 						onRetry={() => setReload((value) => value + 1)}
 					>
-						{loadError}
+						<StreamerRedaction>{loadError}</StreamerRedaction>
 					</ActivitySectionStatus>
 				) : !snapshot ? (
 					<ActivitySectionStatus loading>
@@ -1187,7 +1188,7 @@ function ChannelManager({
 												color="text-feedback-critical"
 												variant="text-sm/normal"
 											>
-												{guestError}
+												<StreamerRedaction>{guestError}</StreamerRedaction>
 											</Text>
 										)}
 									</ChannelField>
@@ -1198,7 +1199,7 @@ function ChannelManager({
 										color="text-feedback-critical"
 										variant="text-sm/normal"
 									>
-										{error}
+										<StreamerRedaction>{error}</StreamerRedaction>
 									</Text>
 								)}
 							</div>
@@ -1248,7 +1249,7 @@ function ChannelManager({
 								Using category access can let new people see the channel and its history, or remove access from current guests.
 							</Text>
 							{error && (
-								<Text role="alert" color="text-feedback-critical" variant="text-sm/normal">{error}</Text>
+								<Text role="alert" color="text-feedback-critical" variant="text-sm/normal"><StreamerRedaction>{error}</StreamerRedaction></Text>
 							)}
 						</div>
 					</ModalBody>
@@ -1300,7 +1301,7 @@ function ChannelManager({
 								color="text-feedback-critical"
 								variant="text-sm/normal"
 							>
-								{error}
+								<StreamerRedaction>{error}</StreamerRedaction>
 							</Text>
 						)}
 					</ModalBody>

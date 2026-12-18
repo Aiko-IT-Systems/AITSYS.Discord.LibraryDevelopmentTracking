@@ -1,3 +1,4 @@
+import { StreamerRedaction, useStreamerMode } from "./streamer-mode";
 import {
 	ActivityPageHeading,
 	ActivitySectionHeading,
@@ -252,6 +253,7 @@ export function TestingSelfServicePanel({
 		};
 	}, [snapshot?.requests]);
 	const registrationForm = useRef<HTMLFormElement>(null);
+	const streamerMode = useStreamerMode();
 	const [botId, setBotId] = useState("");
 	const [purpose, setPurpose] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -521,7 +523,7 @@ export function TestingSelfServicePanel({
 									key={claim.guildId + ":" + claim.botId}
 								>
 									<Text variant="text-sm/normal">
-										{claim.botName ?? "Bot " + claim.botId}{" "}
+										{claim.botName ?? "Bot"}{!claim.botName && <> <StreamerRedaction>{claim.botId}</StreamerRedaction></>}{" "}
 										· {guildName(claim.guildId)}
 									</Text>
 									<Button
@@ -913,7 +915,7 @@ export function TestingSelfServicePanel({
 														? "Removal reason"
 														: "Testing purpose"}
 												</dt>
-												<dd>{request.purpose}</dd>
+												<dd><StreamerRedaction>{request.purpose}</StreamerRedaction></dd>
 											</dl>
 										)}
 										{request.decision &&
@@ -921,7 +923,7 @@ export function TestingSelfServicePanel({
 												<dl className="testing-request-reason">
 													<dt>Reviewer feedback</dt>
 													<dd>
-														{request.reviewReason}
+														<StreamerRedaction>{request.reviewReason}</StreamerRedaction>
 													</dd>
 												</dl>
 											)}
@@ -1030,7 +1032,7 @@ export function TestingSelfServicePanel({
 				<ModalHeader
 					title="Request another server"
 					subtitle={
-						addingServer?.bot.botName ?? addingServer?.bot.botId
+						addingServer?.bot.botName ?? (streamerMode ? undefined : addingServer?.bot.botId)
 					}
 				/>
 				<ModalBody>
@@ -1106,7 +1108,7 @@ export function TestingSelfServicePanel({
 			>
 				<ModalHeader
 					title="Request bot removal"
-					subtitle={removing?.bot.botName ?? removing?.bot.botId}
+					subtitle={removing?.bot.botName ?? (streamerMode ? undefined : removing?.bot.botId)}
 				/>
 				<ModalBody>
 					{removing && (
@@ -1210,7 +1212,7 @@ export function TestingSelfServicePanel({
 					title="Edit bot details"
 					subtitle={
 						editing
-							? `${editing.bot.botName ?? editing.bot.botId} · ${guildName(editing.bot.guildId)}`
+							? `${editing.bot.botName ?? (streamerMode ? "Bot" : editing.bot.botId)} · ${guildName(editing.bot.guildId)}`
 							: undefined
 					}
 				/>
@@ -1270,7 +1272,8 @@ function BotIdentity({
 	onError: (cause: unknown, title: string) => void;
 	heading?: boolean;
 }) {
-	const name = bot.botName ?? "Bot " + bot.botId;
+	const streamerMode = useStreamerMode();
+	const name = bot.botName ?? (streamerMode ? "Bot" : "Bot " + bot.botId);
 	return (
 		<div className="testing-identity">
 			<ViewerAvatar
@@ -1456,7 +1459,7 @@ export function TestBotRequestQueue({
 											variant="text-sm/normal"
 											className="test-bot-request-note"
 										>
-											{request.purpose}
+											<StreamerRedaction>{request.purpose}</StreamerRedaction>
 										</Text>
 									)}
 								</div>

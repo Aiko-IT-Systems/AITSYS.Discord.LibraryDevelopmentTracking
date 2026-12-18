@@ -1,3 +1,4 @@
+import { useStreamerMode } from "../activity/streamer-mode";
 import { ActivitySectionHeading } from "../activity/activity-heading";
 import type { FeatureAdminController } from "./use-feature-admin";
 import { useState, useRef } from "react";
@@ -46,6 +47,7 @@ export function TrackerAdminPanel({
 	controller,
 	readOnly,
 }: TrackerAdminPanelProps) {
+	const streamerMode = useStreamerMode();
 	const [trackerFilter, setTrackerFilter] =
 		useState<AdminTrackerFilter>("all");
 	const featureMediaInputRef = useRef<HTMLInputElement>(null);
@@ -96,9 +98,13 @@ export function TrackerAdminPanel({
 		visibleAdminFeatures,
 	} = controller;
 
+	const screenSafeFeatures = streamerMode ? featureVisibility.filter((feature) => feature.isPublic) : featureVisibility;
+	const safeDraft = featureEditIsNew && !streamerMode;
+	const safeDeleteTarget = !streamerMode || featureDeleteTarget?.isPublic ? featureDeleteTarget : null;
 	const editing = featureEditIsNew || featureEditId !== null;
 	const filteredFeatures = visibleAdminFeatures.filter((feature) => {
-		switch (trackerFilter) {
+		if (streamerMode && !feature.isPublic) return false;
+		switch (streamerMode && trackerFilter === "private" ? "all" : trackerFilter) {
 			case "active":
 				return feature.isActive;
 			case "inactive":
@@ -111,7 +117,7 @@ export function TrackerAdminPanel({
 				return true;
 		}
 	});
-	const editingFeature = featureVisibility.find(
+	const editingFeature = screenSafeFeatures.find(
 		(feature) => feature.id === featureEditId,
 	);
 	const editingOutsideFilter =
@@ -422,8 +428,8 @@ export function TrackerAdminPanel({
 						</div>
 						<Select<AdminTrackerFilter>
 							label="Filter trackers"
-							options={[...adminTrackerFilters]}
-							value={trackerFilter}
+							options={adminTrackerFilters.filter((option) => !streamerMode || option.value !== "private")}
+							value={streamerMode && trackerFilter === "private" ? "all" : trackerFilter}
 							onChange={setTrackerFilter}
 							className="admin-feature-filter"
 						/>
@@ -455,7 +461,7 @@ export function TrackerAdminPanel({
 							disabled={
 								readOnly ||
 								featureEditBusy ||
-								(editing && !featureEditIsNew)
+								((editing || streamerMode) && !featureEditIsNew)
 							}
 							onClick={
 								featureEditIsNew
@@ -469,7 +475,7 @@ export function TrackerAdminPanel({
 							<Text variant="text-sm/semibold" tag="span">
 								{publicationLoading
 									? "Refreshing trackers…"
-									: `${filteredFeatures.length} of ${featureVisibility.length} trackers`}
+									: `${filteredFeatures.length} of ${screenSafeFeatures.length} trackers`}
 							</Text>
 						</div>
 					</div>
@@ -480,7 +486,7 @@ export function TrackerAdminPanel({
 						aria-busy={publicationLoading}
 						tabIndex={0}
 					>
-						{featureEditIsNew && (
+						{safeDraft && (
 							<div
 								id="new-tracker-draft"
 								className="publication-row"
@@ -621,7 +627,7 @@ export function TrackerAdminPanel({
 							);
 						})}
 						{displayedFeatures.length === 0 &&
-							!featureEditIsNew && (
+							!safeDraft && (
 								<Text
 									variant="text-sm/normal"
 									color="text-subtle"
@@ -630,7 +636,7 @@ export function TrackerAdminPanel({
 								>
 									{publicationLoading
 										? "Loading features…"
-										: featureVisibility.length
+										: screenSafeFeatures.length
 											? "No trackers match your search or filter."
 											: "No trackers yet."}
 								</Text>
@@ -639,7 +645,7 @@ export function TrackerAdminPanel({
 				</div>
 			</section>
 			<Modal
-				open={featureDeleteTarget !== null}
+				open={safeDeleteTarget !== null}
 				onClose={closeFeatureDelete}
 				dismissable={!featureDeleteBusy}
 				role="alertdialog"
@@ -647,7 +653,7 @@ export function TrackerAdminPanel({
 			>
 				<ModalHeader
 					title="Permanently delete tracker?"
-					subtitle={featureDeleteTarget?.title}
+					subtitle={safeDeleteTarget?.title}
 				/>
 				<ModalBody>
 					<Text variant="text-md/normal" tag="p">

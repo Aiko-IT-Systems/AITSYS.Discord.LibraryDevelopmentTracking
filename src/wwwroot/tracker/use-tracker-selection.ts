@@ -1,3 +1,4 @@
+import { isStreamerMode } from "../activity/streamer-mode";
 import { useRef, useState, type RefObject } from "react";
 import { setActivityPresence } from "../activity/discord-actions";
 import { HttpError } from "../activity/http";
@@ -60,7 +61,7 @@ export function useTrackerSelection({
 		keepVisible = false,
 	) {
 		const listItem = availableTrackers.find((tracker) => tracker.id === id);
-		if (!listItem) return true;
+		if (!listItem || (isStreamerMode() && listItem.isPublic !== true)) return true;
 		selectedIdRef.current = id;
 		setSelectedId(id);
 		if (!keepVisible) {
@@ -83,7 +84,7 @@ export function useTrackerSelection({
 					[id]: tracker,
 				}));
 				setCurrentTracker(tracker);
-				if (keepVisible || tracker.isActive === false) return true;
+				if (keepVisible || tracker.isActive === false || (isStreamerMode() && listItem.isPublic !== true)) return true;
 				const config = await getAuthConfig();
 				if (!config.localDevActive && config.activityRequired)
 					await setActivityPresence({
@@ -147,6 +148,7 @@ export function useTrackerSelection({
 					customId: string;
 					title: string;
 					isActive?: boolean;
+					isPublic?: boolean;
 				}>
 			>("/api/v1/activity/trackers");
 			if (listRequest !== trackerListRequestId.current) return true;
@@ -156,10 +158,12 @@ export function useTrackerSelection({
 				name: feature.title,
 				customId: feature.customId,
 				isActive: feature.isActive !== false,
+				isPublic: feature.isPublic === true,
 			}));
 			setTrackers(loaded);
 			setTrackerDetailsById({});
-			const firstActive = loaded.find((tracker) => tracker.isActive);
+			const selectable = isStreamerMode() ? loaded.filter((tracker) => tracker.isPublic) : loaded;
+			const firstActive = selectable.find((tracker) => tracker.isActive);
 			// Pending-work badges can arrive after the initial tracker is visible.
 			void pendingWorkRequest.then((pendingWork) => {
 				if (listRequest !== trackerListRequestId.current) return;
@@ -180,18 +184,18 @@ export function useTrackerSelection({
 				}
 			});
 			const linked = targetCustomId
-				? loaded.find((tracker) => tracker.customId === targetCustomId)
+				? selectable.find((tracker) => tracker.customId === targetCustomId)
 				: undefined;
 			const previewKey = publicKey?.();
 			const preview = previewKey
-				? loaded.find((tracker) => tracker.key === previewKey && tracker.isActive)
+				? selectable.find((tracker) => tracker.key === previewKey && tracker.isActive)
 				: undefined;
 			const previousId = selectedIdRef.current;
 			const nextId =
 				linked?.id ?? preview?.id ??
-				(preserve && loaded.some((tracker) => tracker.id === previousId)
+				(preserve && selectable.some((tracker) => tracker.id === previousId)
 					? previousId
-					: (loaded[0]?.id ?? null));
+					: (selectable[0]?.id ?? null));
 			if (nextId)
 				return await selectTracker(
 					nextId,

@@ -1,3 +1,4 @@
+import { useStreamerMode } from "../activity/streamer-mode";
 import { ActivityPageHeading } from "../activity/activity-heading";
 import { useEffect, useState } from "react";
 import { TabBar, Text } from "@discord/mana";
@@ -45,6 +46,7 @@ export function AdminWorkspace({
 	onRequestsChanged: () => void;
 }) {
 	const [docsCollectionsVersion, setDocsCollectionsVersion] = useState(0);
+	const streamerMode = useStreamerMode();
 	const [selected, setSelected] = useState("admin-trackers");
 	const [visited, setVisited] = useState(() => new Set(["admin-trackers"]));
 	const [registryTarget, setRegistryTarget] = useState<{
@@ -203,7 +205,7 @@ export function AdminWorkspace({
 							<DocsBundlesPanel
 								readOnly={readOnly}
 								active={selected === "admin-docs"}
-								trackers={featureAdmin.featureVisibility}
+								trackers={streamerMode ? featureAdmin.featureVisibility.filter((feature) => feature.isPublic) : featureAdmin.featureVisibility}
 								fetchActivityJson={fetchActivityJson}
 								canAssign={!featureAdmin.featureEditId && !featureAdmin.featureEditIsNew}
 								onError={showError}

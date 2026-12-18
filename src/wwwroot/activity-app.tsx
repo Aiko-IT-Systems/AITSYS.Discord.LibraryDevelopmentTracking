@@ -1,3 +1,4 @@
+import { useStreamerMode } from "./activity/streamer-mode";
 import { useActivitySession } from "./activity/use-activity-session";
 import { useLibraryAudit } from "./tracker/use-library-audit";
 import { useTrackerSelection } from "./tracker/use-tracker-selection";
@@ -310,7 +311,23 @@ export function App() {
 		clearError,
 		showError,
 	});
-	const trackerDisabled = currentTracker?.isActive === false;
+	const streamerMode = useStreamerMode();
+	const visibleTrackers = streamerMode ? trackers.filter((tracker) => tracker.isPublic) : trackers;
+	const visibleTracker = !streamerMode || visibleTrackers.some((tracker) => tracker.id === currentTracker?.id)
+		? currentTracker
+		: null;
+	const visibleSelectedId = streamerMode && !visibleTrackers.some((tracker) => tracker.id === selectedId)
+		? null
+		: selectedId;
+	const firstStreamerTracker = streamerMode && !visibleSelectedId
+		? (visibleTrackers.find((tracker) => tracker.isActive) ?? visibleTrackers[0])?.id
+		: undefined;
+	const selectStreamerTracker = useEffectEvent((id: string) => { void selectTracker(id); });
+	useEffect(() => {
+		if (trackerView && !showPublicTracker && firstStreamerTracker)
+			selectStreamerTracker(firstStreamerTracker);
+	}, [trackerView, showPublicTracker, firstStreamerTracker]);
+	const trackerDisabled = visibleTracker?.isActive === false;
 	const handoffKey = useRef<string | null>(null);
 	const finishPublicHandoff = useEffectEvent(() => {
 		if (!liveUpdatesReady || !session || !showPublicTracker || loadingDetails) return;
@@ -349,6 +366,9 @@ export function App() {
 		shareCurrentActivity,
 		shareChart,
 	} = useTrackerSharing({ currentTracker, fetchActivityJson, showError });
+	useEffect(() => {
+		if (streamerMode && !visibleTracker) setShareChartDialogKind(null);
+	}, [streamerMode, visibleTracker, setShareChartDialogKind]);
 	const {
 		auditLibrary,
 		auditEntries,
@@ -627,8 +647,8 @@ export function App() {
 						canUseTesting={showSignedInNavigation && canUseTesting}
 						canViewAdmin={showSignedInNavigation && canViewAdmin}
 						selectActivityView={selectActivityView}
-						trackers={showPublicTracker ? publicTracker.trackers : trackers}
-						selectedId={showPublicTracker ? publicTracker.selectedKey : selectedId}
+						trackers={showPublicTracker ? publicTracker.trackers : visibleTrackers}
+						selectedId={showPublicTracker ? publicTracker.selectedKey : visibleSelectedId}
 						loadingTrackers={showPublicTracker ? publicTracker.loadingList : loadingTrackers}
 						selectTracker={showPublicTracker ? async (key) => publicTracker.select(key) : selectTracker}
 						inboxOpen={inboxOpen}
@@ -678,12 +698,12 @@ export function App() {
 
 								view={docsView}
 								setView={selectActivityView}
-								trackerTitle={currentTracker?.title}
+								trackerTitle={visibleTracker?.title}
 								onLinkError={(cause) =>
 									showError(cause, "Could not open link.")
 								}
 								trackerSha={gremlinCommitSha(
-									currentTracker?.references.find(
+									visibleTracker?.references.find(
 										(reference) =>
 											reference.kind ===
 											"GremlinDocumentationCommit",
@@ -746,7 +766,7 @@ export function App() {
 								revision={libraryListingsRevision}
 								onLinkError={(cause, title) => showError(cause, title ?? "Could not open implementation link.")}
 								fetchActivityJson={fetchActivityJson}
-								navigableIds={new Set(trackers.map((tracker) => tracker.id))}
+								navigableIds={new Set(visibleTrackers.map((tracker) => tracker.id))}
 								onOpenFeature={(id) => {
 									selectActivityView("trackers");
 									void selectTracker(id);
@@ -755,8 +775,8 @@ export function App() {
 						) : trackerView ? (
 							<TrackerDashboard
 								loadingDetails={showPublicTracker ? publicTracker.loadingList || publicTracker.loadingDetail : loadingDetails}
-								hasTrackers={(showPublicTracker ? publicTracker.trackers : trackers).length > 0}
-								currentTracker={showPublicTracker ? publicTracker.currentTracker : currentTracker}
+								hasTrackers={(showPublicTracker ? publicTracker.trackers : visibleTrackers).length > 0}
+								currentTracker={showPublicTracker ? publicTracker.currentTracker : visibleTracker}
 								onOpenDocs={
 									!showPublicTracker && canPreviewDocs
 										? () => selectActivityView("docs")
@@ -821,10 +841,10 @@ export function App() {
 			)}
 
 			<ShareChartModal
-				shareChartDialogKind={shareChartDialogKind}
+				shareChartDialogKind={visibleTracker ? shareChartDialogKind : null}
 				setShareChartDialogKind={setShareChartDialogKind}
 				shareChartBusy={shareChartBusy}
-				trackerTitle={currentTracker?.title ?? ""}
+				trackerTitle={visibleTracker?.title ?? ""}
 				shareChartContent={shareChartContent}
 				setShareChartContent={setShareChartContent}
 				shareChart={shareChart}

@@ -21,7 +21,7 @@ public sealed partial class TrackerService
 	private static readonly JsonSerializerOptions s_cacheOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 	public async Task<IReadOnlyList<FeatureSummaryDto>> GetFeaturesAsync(bool includeUnpublished = true, bool includeDisabled = false, CancellationToken cancellationToken = default)
 	{
-		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:{(includeDisabled ? "with-disabled" : "active")}:v4";
+		var cacheKey = $"tracker:features:{(includeUnpublished ? "all" : "public")}:{(includeDisabled ? "with-disabled" : "active")}:v5";
 		var generation = await this._cache.GetGenerationAsync(cancellationToken);
 		var cached = await this._cache.ReadAsync<IReadOnlyList<FeatureSummaryDto>>(cacheKey, generation, s_cacheOptions, cancellationToken);
 		if (cached is not null)
@@ -42,7 +42,7 @@ public sealed partial class TrackerService
 				feature.DiscordReleaseDate,
 				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Library.IsActive && implementation.Status != ImplementationStatus.Released) : 0,
 				feature.IsActive ? feature.Implementations.Count(implementation => implementation.Library.IsActive && implementation.Status == ImplementationStatus.Released) : 0,
-				null, feature.IsActive))
+				null, feature.IsActive, feature.IsPublic))
 			.ToListAsync(cancellationToken);
 		await this._cache.WriteAsync(cacheKey, features, generation, s_cacheLifetime, s_cacheOptions, cancellationToken);
 		return features;

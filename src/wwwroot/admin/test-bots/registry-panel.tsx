@@ -1,7 +1,8 @@
+import { StreamerRedaction, useStreamerMode } from "../../activity/streamer-mode";
 import { ActivitySectionHeading } from "../../activity/activity-heading";
 import { useState, useId, useEffectEvent, useEffect, useMemo, useRef } from "react";
 import { appChannelEligibilityLabel } from "./model";
-import { emptyRegistryDraft, memberName, toRegistryDraft } from "./model";
+import { emptyRegistryDraft, isDiscordSnowflake, memberName, toRegistryDraft } from "./model";
 import type { ActivityJsonFetcher } from "../../activity/request-types";
 import { openActivityLink } from "../../activity/discord-actions";
 import { ViewerAvatar } from "../../activity/viewer-avatar";
@@ -39,6 +40,7 @@ export function TestBotRegistryPanel({
 	onError: (cause: unknown, title: string) => void;
 	onSuccess?: (message: string) => void;
 }) {
+	const streamerMode = useStreamerMode();
 	const [query, setQuery] = useState(initialBotId ?? "");
 	const [showRetired, setShowRetired] = useState(false);
 	const [expandedBot, setExpandedBot] = useState<{
@@ -112,7 +114,7 @@ export function TestBotRegistryPanel({
 		const person = profiles.get(id);
 		return (
 			(person?.isBot && memberName(person)) ||
-			(id ? "Bot " + id : "Unknown bot")
+			(id && !streamerMode ? "Bot " + id : "Unknown bot")
 		);
 	};
 	const personLabel = (id: string) => {
@@ -265,7 +267,7 @@ export function TestBotRegistryPanel({
 							/>
 							<div className="admin-feature-search">
 								<SearchBar
-									query={query}
+									query={streamerMode && isDiscordSnowflake(query.trim()) ? "" : query}
 									size="md"
 									placeholder="Search bots, maintainers or libraries"
 									aria-label="Search bots"
@@ -573,7 +575,7 @@ export function TestBotRegistryPanel({
 														<div>
 															<dt>Bot ID</dt>
 															<dd className="test-bot-snowflake">
-																{bot.botId}
+																<StreamerRedaction>{bot.botId}</StreamerRedaction>
 															</dd>
 														</div>
 														<div>
@@ -633,9 +635,7 @@ export function TestBotRegistryPanel({
 															<div>
 																<dt>Purpose</dt>
 																<dd className="test-bot-purpose">
-																	{
-																		bot.purpose
-																	}
+																	<StreamerRedaction>{bot.purpose}</StreamerRedaction>
 																</dd>
 															</div>
 														)}

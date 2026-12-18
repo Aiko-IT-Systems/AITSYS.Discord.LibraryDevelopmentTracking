@@ -4,6 +4,7 @@ export type TrackerListItem = {
 	name: string;
 	customId: string;
 	isActive: boolean;
+	isPublic?: boolean;
 };
 
 export type FeatureVisibility = {

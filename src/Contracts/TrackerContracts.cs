@@ -6,7 +6,7 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 
 namespace AITSYS.Discord.LibraryDevelopmentTracking.Contracts;
 
-public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount, uint? Revision = null, bool IsActive = true);
+public sealed record FeatureSummaryDto(Guid Id, string Key, string CustomId, string Title, string? Description, string? Category, DateOnly? DiscordReleaseDate, int IncompleteCount, int ReleasedCount, uint? Revision = null, bool IsActive = true, bool IsPublic = false);
 public sealed record FeatureVisibilityDto(Guid Id, string Title, string? Description, DateOnly? DiscordReleaseDate, bool IsActive, bool IsPublic, IReadOnlyList<FeatureReferenceDto> References, IReadOnlyList<FeatureMediaDto> Media, uint Revision);
 public sealed record FeatureReferenceInput(FeatureReferenceKind Kind, string Url);
 public sealed record FeatureReferenceDto(string Kind, string Url);

@@ -183,12 +183,14 @@ export function MemberPicker({
 	onChange,
 	onSearch,
 	disabledPlaceholder = "10 maintainers selected",
+	hideIds = false,
 }: {
 	label: string;
 	members: RegistryMember[];
 	selected?: string;
 	excluded?: string[];
 	disabledPlaceholder?: string;
+	hideIds?: boolean;
 	disabled?: boolean;
 	onChange: (id: string) => void;
 	onSearch?: (term: string) => void;
@@ -198,7 +200,7 @@ export function MemberPicker({
 		: undefined;
 	const selectedLabel = selectedPerson
 		? memberName(selectedPerson)
-		: selected;
+		: selected && hideIds ? "Bot ID hidden" : selected;
 	function findMembers(term: string) {
 		const excludedIds = new Set(excluded);
 		const results: PickerOption[] = [];
@@ -216,7 +218,7 @@ export function MemberPicker({
 				results.push({
 					value: person.id,
 					label:
-						matchesId && !matchesName
+						matchesId && !matchesName && !hideIds
 							? named + " · " + person.id
 							: named,
 				});
@@ -234,7 +236,7 @@ export function MemberPicker({
 			placeholder={
 				disabled
 					? disabledPlaceholder
-					: "Search by name, username or ID"
+					: hideIds ? "Search by name or username" : "Search by name, username or ID"
 			}
 			findOptions={findMembers}
 			onChange={onChange}

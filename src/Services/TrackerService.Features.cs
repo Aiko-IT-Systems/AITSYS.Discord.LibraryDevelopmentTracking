@@ -62,7 +62,7 @@ public sealed partial class TrackerService
 		this._db.Features.Add(feature);
 		await this.CommitWriteAsync(transaction, cancellationToken);
 		await this.InvalidateTrackerAsync();
-		return new FeatureSummaryDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DiscordReleaseDate, feature.Implementations.Count, 0, feature.Version);
+		return new FeatureSummaryDto(feature.Id, feature.Key, $"feature-{feature.Id:N}".ToLowerInvariant(), feature.Title, feature.Description, feature.Category, feature.DiscordReleaseDate, feature.Implementations.Count, 0, feature.Version, feature.IsActive, feature.IsPublic);
 	}
 
 	public async Task<IReadOnlyList<FeatureVisibilityDto>> GetFeatureVisibilityAsync(CancellationToken cancellationToken = default)

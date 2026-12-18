@@ -481,6 +481,28 @@ export function DocsPreview({
 		openPage(new URLSearchParams(route).get("docsPage") ?? pageSlug, id);
 	}
 
+	const pagePicker = view === "docs" && bundle && (
+		<div className="docs-preview-picker">
+			<Select<string>
+				label="Documentation page"
+				placeholder="Choose a page"
+				fullWidth
+				maxOptionsVisible={7}
+				value={pageSlug}
+				onChange={(slug) => openPage(slug)}
+				options={bundle.pages.map((item) => ({
+					value: item.slug,
+					label: item.navigationTitle ?? item.title,
+					description: bundle.collection ? undefined : item.slug.startsWith(
+						"developers/components/",
+					)
+						? "Components"
+						: "Interactions",
+				}))}
+			/>
+		</div>
+	);
+
 	return (
 		<TabBar.Panel id="docs" aria-label="Docs">
 			<section className="activity-page docs-preview">
@@ -497,27 +519,6 @@ export function DocsPreview({
 								: "Review documentation changes for the selected tracker.")
 						}
 					/>
-					{view === "docs" && bundle && (
-						<div className="docs-preview-picker">
-							<Select<string>
-								label="Documentation page"
-								placeholder="Choose a page"
-								fullWidth
-								maxOptionsVisible={7}
-								value={pageSlug}
-								onChange={(slug) => openPage(slug)}
-								options={bundle.pages.map((item) => ({
-									value: item.slug,
-									label: item.navigationTitle ?? item.title,
-									description: bundle.collection ? undefined : item.slug.startsWith(
-										"developers/components/",
-									)
-										? "Components"
-										: "Interactions",
-								}))}
-							/>
-						</div>
-					)}
 				</div>
 				{error ? (
 					<DocsStatus error onRetry={retry}>
@@ -705,6 +706,7 @@ export function DocsPreview({
 						role="group"
 						aria-label="Preview navigation"
 					>
+						{pagePicker}
 						{view === "docs" && stops.length > 0 && (
 							<>
 								<span className="docs-preview-prev-change">

@@ -1,3 +1,4 @@
+import { StreamerRedaction, useStreamerMode } from "../../activity/streamer-mode";
 import {
 	useEffect,
 	useEffectEvent,
@@ -304,6 +305,7 @@ export function RegistryEditorDialog({
 		isDiscordSnowflake(draft.botId.trim()) &&
 		draft.maintainers.length <= 10 &&
 		draft.maintainers.every(isDiscordSnowflake);
+	const streamerMode = useStreamerMode();
 	const modalTitle = confirmation
 		? confirmation.action === "retire"
 			? "Retire bot?"
@@ -337,7 +339,7 @@ export function RegistryEditorDialog({
 							</Text>
 						</div>
 						<Text variant="text-sm/normal" color="text-subtle">
-							Bot ID: {confirmation.draft.botId}
+							Bot ID: <StreamerRedaction>{confirmation.draft.botId}</StreamerRedaction>
 						</Text>
 						{confirmation.action === "retire" ? (
 							<Text variant="text-sm/normal">
@@ -363,7 +365,7 @@ export function RegistryEditorDialog({
 								{confirmation.draft.purpose.trim() && (
 									<Text variant="text-sm/normal">
 										Purpose:{" "}
-										{confirmation.draft.purpose.trim()}
+										<StreamerRedaction>{confirmation.draft.purpose.trim()}</StreamerRedaction>
 									</Text>
 								)}
 							</>
@@ -386,10 +388,12 @@ export function RegistryEditorDialog({
 											variant="text-sm/normal"
 											color="text-subtle"
 										>
-											Bot ID: {draft.botId}
+											Bot ID: <StreamerRedaction>{draft.botId}</StreamerRedaction>
 										</Text>
 									</div>
 								</div>
+							) : manualIds && streamerMode ? (
+								<Text variant="text-sm/normal">Bot ID: <StreamerRedaction>{draft.botId}</StreamerRedaction></Text>
 							) : manualIds ? (
 								<TextInput
 									label="Bot user ID"
@@ -407,6 +411,7 @@ export function RegistryEditorDialog({
 									</Text>
 									<MemberPicker
 										label="Bot account"
+										hideIds={streamerMode}
 										members={botCandidates}
 										selected={draft.botId}
 										onChange={(botId) =>
@@ -573,14 +578,18 @@ export function RegistryEditorDialog({
 									setDraft({ ...draft, libraryId })
 								}
 							/>
-							<TextInput
-								label="Purpose (optional)"
-								value={draft.purpose}
-								maxLength={500}
-								onChange={(purpose) =>
-									setDraft({ ...draft, purpose })
-								}
-							/>
+							{streamerMode ? (
+								<Text variant="text-sm/normal">Purpose: <StreamerRedaction>{draft.purpose}</StreamerRedaction></Text>
+							) : (
+								<TextInput
+									label="Purpose (optional)"
+									value={draft.purpose}
+									maxLength={500}
+									onChange={(purpose) =>
+										setDraft({ ...draft, purpose })
+									}
+								/>
+							)}
 						</div>
 					)
 				)}
