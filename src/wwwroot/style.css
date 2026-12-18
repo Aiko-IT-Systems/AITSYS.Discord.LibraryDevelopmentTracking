@@ -4401,7 +4401,9 @@ tr.docs-preview-changed> :first-child {
 }
 
 .docs-preview-collection-image {
-	max-inline-size: 100%;
+	max-inline-size: min(100%, 760px);
+	max-block-size: min(60svh, 520px);
+	inline-size: auto;
 	block-size: auto;
 	border-radius: 6px;
 }
