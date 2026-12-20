@@ -1589,6 +1589,7 @@ export function TestBotRequestQueue({
 					)}
 				</ModalBody>
 				<ModalActionBar
+					className="activity-review-actions"
 					actions={[
 						{
 							text: confirmRemoval ? "Back" : "Cancel",

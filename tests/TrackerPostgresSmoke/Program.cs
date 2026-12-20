@@ -64,7 +64,7 @@ if (args is ["--bot-request-notifications"])
 	request.ReviewReason = null;
 	await notifications.DecisionAsync(request, logger);
 	request.Decision = null;
-	await notifications.UpdateAsync(request, "Please wait for a slot. <@9876>", "666", logger);
+	await notifications.UpdateAsync(request, "Please wait for a slot. ```note```", "666", logger);
 	await new BotRequestNotifications(config, false, Send).UpdateAsync(request, "No cached avatars.", "666", logger);
 	Expect(sent.Select(item => item.Id).SequenceEqual([444UL, 333UL, 333UL, 333UL, 333UL]),
 		"only the configured owner and stored requester receive messages");
@@ -91,16 +91,21 @@ if (args is ["--bot-request-notifications"])
 	Expect((int?)header["accessory"]!["size"] == (int)ThumbnailSize.MediumResponsive
 		&& header["components"]!.Count() == 2, "server and outcome have separate text displays and a medium-responsive icon");
 	var detailText = (string)approved[0]!["components"]![1]!["content"]!;
-	Expect(detailText.Contains("request purpose", StringComparison.Ordinal) && detailText.Contains("222", StringComparison.Ordinal)
+	Expect(detailText.Contains("```\nrequest purpose\n```", StringComparison.Ordinal) && detailText.Contains("222", StringComparison.Ordinal)
 		&& detailText.Contains("<t:1760000000:f>", StringComparison.Ordinal)
 		&& (string?)approved[0]!["components"]![0]!["accessory"]!["media"]!["url"] == "https://cdn.discordapp.com/avatars/222/abc.png",
 		"the request carries its bot, purpose and Discord timestamp");
 	string Response(JToken items) => (string)items[1]!["components"]![0]!["components"]![0]!["content"]!;
-	Expect(Response(approved).Contains("decision reason", StringComparison.Ordinal)
-		&& Response(denied).Contains("Your request was denied.", StringComparison.Ordinal)
+	Expect(Response(approved).Contains("```\ndecision reason\n```", StringComparison.Ordinal)
+		&& Response(denied).EndsWith("Your request was denied.", StringComparison.Ordinal)
+		&& !Response(denied).Contains("```", StringComparison.Ordinal)
 		&& Response(notice).Contains("Notice reviewer", StringComparison.Ordinal)
-		&& !Response(notice).Contains("<@9876>", StringComparison.Ordinal),
-		"the recipient sees only the right response, with reviewer attribution and neutralized mentions");
+		&& Response(notice).Contains("```\nPlease wait for a slot. ", StringComparison.Ordinal)
+		&& Response(notice).Split("```", StringSplitOptions.None).Length == 3,
+		"typed responses use one code block, including pasted backticks; automatic status stays plain");
+	Expect(new[] { header["accessory"], approved[0]!["components"]![0]!["accessory"], approved[1]!["components"]![0]!["accessory"] }
+		.All(thumbnail => thumbnail is not null && thumbnail["description"]?.Type is (null or JTokenType.Null)),
+		"server, bot, and reviewer thumbnails omit the redundant descriptions");
 	var fallback = JObject.FromObject(sent[4].Card)["components"]!;
 	Expect((int?)fallback[0]!["type"] == 10 && (int?)fallback[1]!["type"] == 10,
 		"missing icons degrade to text instead of invalid accessory-less sections");

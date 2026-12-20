@@ -1546,6 +1546,11 @@ button {
 	}
 }
 
+.activity-review-actions .mana-modal-action-bar-trailing {
+	width: 100%;
+	justify-content: flex-end;
+}
+
 .activity-dialog-error {
 	margin: 12px 0 0;
 	color: var(--text-feedback-critical, var(--text-danger, #a10f13));

@@ -47,10 +47,8 @@ internal sealed partial class BotRequestNotifications(DiscordConfig config, bool
 	internal Task<string> DecisionAsync(BotRegistrationRequest request, ILogger logger)
 	{
 		var approved = request.Decision == "approved";
-		var confirmation = approved ? "Your request was approved." : "Your request was denied.";
-		var response = request.ReviewReason ?? confirmation;
 		return ForRequesterAsync(request, approved ? "Request approved" : "Request denied", approved ? "Approved" : "Denied",
-			response, request.ReviewerId, logger);
+			request.ReviewReason, request.ReviewerId, logger);
 	}
 
 	internal Task<string> UpdateAsync(BotRegistrationRequest request, string update, string reviewer, ILogger logger)
@@ -58,7 +56,7 @@ internal sealed partial class BotRequestNotifications(DiscordConfig config, bool
 
 	private static string RequestType(bool removal) => removal ? "Bot removal request" : "Bot addition request";
 
-	private Task<string> ForRequesterAsync(BotRegistrationRequest request, string heading, string status, string response,
+	private Task<string> ForRequesterAsync(BotRegistrationRequest request, string heading, string status, string? response,
 		string? reviewer, ILogger logger)
 		=> RequesterUpdatesEnabled && DiscordSnowflake.TryParse(request.RequesterId, out var id)
 			? DeliverAsync(id, () => BuildResponse(request, heading, status, response, profiles?.Invoke(request, reviewer)
@@ -66,12 +64,16 @@ internal sealed partial class BotRequestNotifications(DiscordConfig config, bool
 			: Task.FromResult("disabled");
 
 	private static DiscordContainerComponent BuildResponse(BotRegistrationRequest request, string heading, string status,
-		string response, CardProfiles profiles)
+		string? response, CardProfiles profiles)
 	{
 		var serverName = Escape(profiles.Server.Name);
 		var kind = RequestType(request.Kind == BotRegistrationRequest.RemovalKind);
+		var reason = string.IsNullOrWhiteSpace(request.Purpose) ? " No reason provided." : $"\n{CodeBlock(request.Purpose)}";
 		var details = $"**Bot ID:** `{request.BotId}`\n**What:** {kind}\n**Where:** {serverName}"
-			+ $"\n**When:** <t:{request.CreatedAt.ToUnixTimeSeconds()}:f>\n**Reason:** {Escape(request.Purpose ?? "No reason provided.")}";
+			+ $"\n**When:** <t:{request.CreatedAt.ToUnixTimeSeconds()}:f>\n**Reason:**{reason}";
+		var responseText = string.IsNullOrWhiteSpace(response)
+			? status == "Approved" ? "Your request was approved." : "Your request was denied."
+			: CodeBlock(response);
 
 		return new([
 			.. WithProfile(profiles.Server, ThumbnailSize.MediumResponsive, new(serverName), new($"## {heading}")).Cast<DiscordComponent>(),
@@ -81,14 +83,14 @@ internal sealed partial class BotRequestNotifications(DiscordConfig config, bool
 					new DiscordTextDisplayComponent(details)
 				], kind, expanded: false),
 				new("Staff response", WithProfile(profiles.Reviewer, ThumbnailSize.Small,
-					new DiscordTextDisplayComponent($"**{Escape(profiles.Reviewer.Name)}**\n{Escape(response)}")), status, expanded: true)
+					new DiscordTextDisplayComponent($"**{Escape(profiles.Reviewer.Name)}**\n{responseText}")), status, expanded: true)
 			])
 		]);
 	}
 
 	private static ICollapsibleItemComponent[] WithProfile(Profile profile, ThumbnailSize size, params DiscordTextDisplayComponent[] text)
 		=> profile.ImageUrl is { Length: > 0 } url
-			? [new DiscordSectionComponent(text).WithThumbnailComponent(url, profile.Name, size: size)]
+			? [new DiscordSectionComponent(text).WithThumbnailComponent(url, size: size)]
 			: [.. text];
 
 	private static CardProfiles ResolveProfiles(DiscordClient discord, BotRegistrationRequest request, string? reviewer)
@@ -112,6 +114,9 @@ internal sealed partial class BotRequestNotifications(DiscordConfig config, bool
 	[GeneratedRegex(@"[\\`*_~|>#\[\]()]")]
 	private static partial Regex DiscordMarkdown();
 	private static string Escape(string text) => DiscordMarkdown().Replace(text.Replace("<", "<\u200B", StringComparison.Ordinal), @"\$0");
+
+	// Keep pasted backticks from closing the surrounding Discord code block.
+	private static string CodeBlock(string text) => $"```\n{text.Replace("``", "`\u200B`", StringComparison.Ordinal)}\n```";
 
 	private async Task<string> DeliverAsync(ulong id, Func<DiscordContainerComponent> buildCard, ILogger logger)
 	{
