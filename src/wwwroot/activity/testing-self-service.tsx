@@ -75,6 +75,7 @@ type BotRequest = BotReference & {
 };
 type StaffRequest = BotRequest & {
 	serverName: string;
+	canSendUpdate?: boolean;
 	requesterId: string;
 	requesterName?: string | null;
 	requesterAvatarHash?: string | null;
@@ -1349,7 +1350,7 @@ export function TestBotRequestQueue({
 	const [reviewReason, setReviewReason] = useState("");
 	const [confirmRemoval, setConfirmRemoval] = useState(false);
 	const [decisionInFlight, setDecisionInFlight] = useState<
-		"approved" | "declined" | null
+		"approved" | "declined" | "update" | null
 	>(null);
 	const busy = decisionInFlight !== null;
 	const [reviewError, setReviewError] = useState("");
@@ -1376,7 +1377,7 @@ export function TestBotRequestQueue({
 		if (!review && !busy) await load(signal);
 	});
 
-	async function decide(decision: "approved" | "declined") {
+	async function decide(decision: "approved" | "declined" | "update") {
 		if (!review || busy || readOnly) return;
 		setDecisionInFlight(decision);
 		setReviewError("");
@@ -1384,14 +1385,27 @@ export function TestBotRequestQueue({
 		try {
 			const result = await fetchActivityJson<{
 				channelCleanupIncomplete?: boolean;
+				notification?: "sent" | "preview" | "unconfirmed" | "disabled";
 			}>(
 				adminRequests + "/" + encodeURIComponent(review.id),
 				postJson({ decision, reason: reviewReason.trim() || null }),
 			);
-			if (result.channelCleanupIncomplete)
+			if (decision === "update") {
 				setReviewNotice(
-					"Bot kicked, but channel cleanup was incomplete. Check the selected server in Discord.",
+					result.notification === "preview"
+						? "Preview only. No DM was sent and the request is still pending."
+						: "Update sent. The request is still pending.",
 				);
+				setReview(null);
+				return;
+			}
+
+			const notices: string[] = [];
+			if (result.channelCleanupIncomplete)
+				notices.push("Bot kicked, but channel cleanup was incomplete. Check the selected server in Discord.");
+			if (result.notification === "unconfirmed")
+				notices.push("Decision saved, but the DM could not be confirmed. The requester can see the decision in Manage Apps.");
+			setReviewNotice(notices.join(" "));
 			++requestRefresh.current;
 			setRequests(
 				(existing) =>
@@ -1554,8 +1568,9 @@ export function TestBotRequestQueue({
 										variant="text-sm/normal"
 										color="text-subtle"
 									>
-										The requester will see this in their
-										request history.
+										{review.canSendUpdate
+											? "Approving or declining saves this in request history. Send update DMs this text without closing the request."
+											: "The requester will see this in their request history."}
 									</Text>
 								</>
 							)}
@@ -1586,6 +1601,17 @@ export function TestBotRequestQueue({
 								} else setReview(null);
 							},
 						},
+						...(!confirmRemoval && review?.canSendUpdate
+							? [
+									{
+										text: "Send update",
+										variant: "secondary" as const,
+										disabled: busy || readOnly || !reviewReason.trim(),
+										loading: decisionInFlight === "update",
+										onClick: () => void decide("update"),
+									},
+								]
+							: []),
 						...(!confirmRemoval
 							? [
 									{
