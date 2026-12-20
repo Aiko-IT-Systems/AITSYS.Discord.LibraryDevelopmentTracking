@@ -20,7 +20,7 @@ Both settings in `discord_config` are off by default. To opt in:
 - Set `bot_request_admin_dm_user_id` to **one** consenting administrator’s Discord user ID for new-request notices. This does not notify any roles or other admins.
 - Set `bot_request_requester_dms` to `true` for decision DMs and **Send update** in **Admin → Bot Requests**. The update goes to the account that submitted the request, leaves it pending, and is not saved in request history.
 
-Approvals and declines are saved before any DM is attempted. Their DMs contain status only; reasons stay in Manage Apps. A blocked or unconfirmed DM does not undo a decision. Update DMs are best-effort, have no automatic retry, and are not an inbox or an audit trail. Preview can exercise **Send update** without sending any Discord message.
+Approvals and declines are saved before any DM is attempted. The DM shows the original request and the decision reason already visible in Manage Apps. Reviewer and bot names and images use cached Discord profiles when available. A blocked or unconfirmed DM does not undo a decision. Update DMs are best-effort, have no automatic retry, and are not an inbox or an audit trail. Preview can exercise **Send update** without sending any Discord message.
 
 ### Private Docs collections
 

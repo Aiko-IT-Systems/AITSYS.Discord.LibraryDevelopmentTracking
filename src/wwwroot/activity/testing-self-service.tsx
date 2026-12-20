@@ -1569,7 +1569,7 @@ export function TestBotRequestQueue({
 										color="text-subtle"
 									>
 										{review.canSendUpdate
-											? "Approving or declining saves this in request history. Send update DMs this text without closing the request."
+											? "The requester sees this reason in request history and in their DM. Send update DMs this text without closing the request."
 											: "The requester will see this in their request history."}
 									</Text>
 								</>

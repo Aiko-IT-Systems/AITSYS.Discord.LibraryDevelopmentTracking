@@ -469,7 +469,7 @@ internal static class ActivityTestBotSelfService
 				if (current is null || current.Decision is not null)
 					return Error(409, "That request is no longer pending.");
 
-				var notification = await notifications.UpdateAsync(current, reviewReason, logger);
+				var notification = await notifications.UpdateAsync(current, reviewReason, actor, logger);
 				return notification is "sent" or "preview"
 					? Results.Json(new { notification })
 					: Error(502, "The DM could not be confirmed. The request is still pending. Check Discord before retrying.");

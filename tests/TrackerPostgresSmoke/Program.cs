@@ -12,11 +12,14 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Routes;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
 using DisCatSharp.Entities;
+using DisCatSharp.Enums;
 using DisCatSharp.Net.Serialization;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
+
+using Newtonsoft.Json.Linq;
 
 using Npgsql;
 
@@ -25,38 +28,85 @@ using StackExchange.Redis;
 if (args is ["--bot-request-notifications"])
 {
 	var config = new DiscordConfig();
-	var sent = new List<(ulong Id, string Message)>();
+	var sent = new List<(ulong Id, DiscordContainerComponent Card)>();
 	var fail = false;
-	Task Send(ulong id, string message, CancellationToken token)
+	Task Send(ulong id, DiscordContainerComponent card, CancellationToken token)
 	{
 		Expect(token.CanBeCanceled, "each DM attempt has a deadline");
 		if (fail)
 			throw new HttpRequestException("Fixture: DMs are closed.");
-		sent.Add((id, message));
+		sent.Add((id, card));
 		return Task.CompletedTask;
 	}
 
-	var request = new BotRegistrationRequest { GuildId = "111", BotId = "222", RequesterId = "333", Purpose = "private purpose", ReviewReason = "private review reason", Decision = "approved" };
+	var request = new BotRegistrationRequest
+	{
+		GuildId = "111", BotId = "222", RequesterId = "333", ReviewerId = "555", Purpose = "request purpose",
+		ReviewReason = "decision reason", Decision = "approved", CreatedAt = DateTimeOffset.FromUnixTimeSeconds(1760000000)
+	};
 	var logger = NullLogger.Instance;
-	var notifications = new BotRequestNotifications(config, false, Send);
+	BotRequestNotifications.CardProfiles Profiles(BotRegistrationRequest _, string? reviewer)
+		=> new(new("Test **server**", "https://cdn.discordapp.com/icons/111/abc.png"),
+			new("Test bot", "https://cdn.discordapp.com/avatars/222/abc.png"),
+			new(reviewer is "666" ? "Notice reviewer" : "Decision reviewer", "https://cdn.discordapp.com/avatars/555/abc.png"));
+	var notifications = new BotRequestNotifications(config, false, Send, Profiles);
 	Expect(await notifications.NewRequestAsync(false, 1, logger) == "disabled"
 		&& await notifications.DecisionAsync(request, logger) == "disabled" && sent.Count is 0, "opt-in defaults to off");
 	config.BotRequestAdminDmUserId = 444;
 	config.BotRequestRequesterDms = true;
 	var preview = new BotRequestNotifications(config, true, Send);
 	Expect(await preview.NewRequestAsync(true, 2, logger) == "preview"
-		&& await preview.UpdateAsync(request, "Preview only", logger) == "preview" && sent.Count is 0, "preview never touches the transport");
+		&& await preview.UpdateAsync(request, "Preview only", "666", logger) == "preview" && sent.Count is 0, "preview never touches the transport");
 	await notifications.NewRequestAsync(true, 2, logger);
 	await notifications.DecisionAsync(request, logger);
+	request.Kind = BotRegistrationRequest.RemovalKind;
+	request.Decision = "declined";
+	request.ReviewReason = null;
+	await notifications.DecisionAsync(request, logger);
 	request.Decision = null;
-	await notifications.UpdateAsync(request, "Please wait for a slot.", logger);
-	Expect(sent.Select(item => item.Id).SequenceEqual([444UL, 333UL, 333UL]), "only the configured owner and stored requester receive messages");
-	Expect(sent.All(item => !item.Message.Contains("private", StringComparison.Ordinal))
-		&& sent[^1].Message.EndsWith("Please wait for a slot.", StringComparison.Ordinal), "only explicit update text leaves the site");
+	await notifications.UpdateAsync(request, "Please wait for a slot. <@9876>", "666", logger);
+	await new BotRequestNotifications(config, false, Send).UpdateAsync(request, "No cached avatars.", "666", logger);
+	Expect(sent.Select(item => item.Id).SequenceEqual([444UL, 333UL, 333UL, 333UL, 333UL]),
+		"only the configured owner and stored requester receive messages");
+	var owner = JObject.FromObject(sent[0].Card).ToString();
+	Expect(owner.Contains("2 new bot requests", StringComparison.Ordinal)
+		&& !owner.Contains("request purpose", StringComparison.Ordinal) && !owner.Contains("decision reason", StringComparison.Ordinal),
+		"the owner alert summarizes the queue without request or reviewer details");
+
+	JToken Items(int index) => JObject.FromObject(sent[index].Card)["components"]![1]!["items"]!;
+	var approved = Items(1);
+	var denied = Items(2);
+	var notice = Items(3);
+	Expect((string?)approved[0]!["description"] == "Bot addition request"
+		&& (string?)denied[0]!["description"] == "Bot removal request"
+		&& (string?)approved[1]!["description"] == "Approved"
+		&& (string?)denied[1]!["description"] == "Denied"
+		&& (string?)notice[1]!["description"] == "Notice",
+		"request kind and response status are serialized as collapsible descriptions");
+	Expect((bool?)notice[0]!["expanded"] is not true && (bool?)notice[1]!["expanded"] is true,
+		"request details start closed and the response starts open");
+	var header = JObject.FromObject(sent[3].Card)["components"]![0]!;
+	Expect((int?)header["accessory"]!["size"] == (int)ThumbnailSize.MediumResponsive
+		&& header["components"]!.Count() == 2, "server and outcome have separate text displays and a medium-responsive icon");
+	var detailText = (string)approved[0]!["components"]![1]!["content"]!;
+	Expect(detailText.Contains("request purpose", StringComparison.Ordinal) && detailText.Contains("222", StringComparison.Ordinal)
+		&& detailText.Contains("<t:1760000000:f>", StringComparison.Ordinal)
+		&& (string?)approved[0]!["components"]![0]!["accessory"]!["media"]!["url"] == "https://cdn.discordapp.com/avatars/222/abc.png",
+		"the request carries its bot, purpose and Discord timestamp");
+	string Response(JToken items) => (string)items[1]!["components"]![0]!["components"]![0]!["content"]!;
+	Expect(Response(approved).Contains("decision reason", StringComparison.Ordinal)
+		&& Response(denied).Contains("Your request was denied.", StringComparison.Ordinal)
+		&& Response(notice).Contains("Notice reviewer", StringComparison.Ordinal)
+		&& !Response(notice).Contains("<@9876>", StringComparison.Ordinal),
+		"the recipient sees only the right response, with reviewer attribution and neutralized mentions");
+	var fallback = JObject.FromObject(sent[4].Card)["components"]!;
+	Expect((int?)fallback[0]!["type"] == 10 && (int?)fallback[1]!["type"] == 10,
+		"missing icons degrade to text instead of invalid accessory-less sections");
+
 	fail = true;
-	Expect(await notifications.UpdateAsync(request, "Please enable Activities.", logger) == "unconfirmed"
-		&& request.Decision is null && sent.Count is 3, "a blocked DM does not mutate or retry the request");
-	Console.WriteLine("Passed: offline bot request notifications.");
+	Expect(await notifications.UpdateAsync(request, "Please enable Activities.", "666", logger) == "unconfirmed"
+		&& request.Decision is null && sent.Count is 5, "a blocked DM does not mutate or retry the request");
+	Console.WriteLine("Passed: offline bot request notification layout and delivery.");
 	return;
 }
 
