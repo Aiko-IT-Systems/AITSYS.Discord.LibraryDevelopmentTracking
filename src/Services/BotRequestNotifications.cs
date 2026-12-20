@@ -34,7 +34,7 @@ internal sealed partial class BotRequestNotifications(DiscordConfig config, bool
 		}, (request, reviewer) => ResolveProfiles(discord, request, reviewer));
 
 	internal static DiscordMessageBuilder BuildMessage(DiscordContainerComponent card)
-		=> new DiscordMessageBuilder().WithV2Components().WithAllowedMentions(Mentions.None).SuppressEmbeds().AddComponents(card);
+		=> new DiscordMessageBuilder().WithV2Components().WithAllowedMentions(Mentions.None).AddComponents(card);
 
 	internal Task<string> NewRequestAsync(bool removal, int count, ILogger logger)
 		=> config.BotRequestAdminDmUserId is ulong id && id != 0

@@ -68,6 +68,8 @@ if (args is ["--bot-request-notifications"])
 	await new BotRequestNotifications(config, false, Send).UpdateAsync(request, "No cached avatars.", "666", logger);
 	Expect(sent.Select(item => item.Id).SequenceEqual([444UL, 333UL, 333UL, 333UL, 333UL]),
 		"only the configured owner and stored requester receive messages");
+	foreach (var (_, card) in sent)
+		_ = BotRequestNotifications.BuildMessage(card);
 	var owner = JObject.FromObject(sent[0].Card).ToString();
 	Expect(owner.Contains("2 new bot requests", StringComparison.Ordinal)
 		&& !owner.Contains("request purpose", StringComparison.Ordinal) && !owner.Contains("decision reason", StringComparison.Ordinal),
