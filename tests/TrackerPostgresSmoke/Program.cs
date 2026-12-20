@@ -16,10 +16,49 @@ using DisCatSharp.Net.Serialization;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using Npgsql;
 
 using StackExchange.Redis;
+
+if (args is ["--bot-request-notifications"])
+{
+	var config = new DiscordConfig();
+	var sent = new List<(ulong Id, string Message)>();
+	var fail = false;
+	Task Send(ulong id, string message, CancellationToken token)
+	{
+		Expect(token.CanBeCanceled, "each DM attempt has a deadline");
+		if (fail)
+			throw new HttpRequestException("Fixture: DMs are closed.");
+		sent.Add((id, message));
+		return Task.CompletedTask;
+	}
+
+	var request = new BotRegistrationRequest { GuildId = "111", BotId = "222", RequesterId = "333", Purpose = "private purpose", ReviewReason = "private review reason", Decision = "approved" };
+	var logger = NullLogger.Instance;
+	var notifications = new BotRequestNotifications(config, false, Send);
+	Expect(await notifications.NewRequestAsync(false, 1, logger) == "disabled"
+		&& await notifications.DecisionAsync(request, logger) == "disabled" && sent.Count is 0, "opt-in defaults to off");
+	config.BotRequestAdminDmUserId = 444;
+	config.BotRequestRequesterDms = true;
+	var preview = new BotRequestNotifications(config, true, Send);
+	Expect(await preview.NewRequestAsync(true, 2, logger) == "preview"
+		&& await preview.UpdateAsync(request, "Preview only", logger) == "preview" && sent.Count is 0, "preview never touches the transport");
+	await notifications.NewRequestAsync(true, 2, logger);
+	await notifications.DecisionAsync(request, logger);
+	request.Decision = null;
+	await notifications.UpdateAsync(request, "Please wait for a slot.", logger);
+	Expect(sent.Select(item => item.Id).SequenceEqual([444UL, 333UL, 333UL]), "only the configured owner and stored requester receive messages");
+	Expect(sent.All(item => !item.Message.Contains("private", StringComparison.Ordinal))
+		&& sent[^1].Message.EndsWith("Please wait for a slot.", StringComparison.Ordinal), "only explicit update text leaves the site");
+	fail = true;
+	Expect(await notifications.UpdateAsync(request, "Please enable Activities.", logger) == "unconfirmed"
+		&& request.Decision is null && sent.Count is 3, "a blocked DM does not mutate or retry the request");
+	Console.WriteLine("Passed: offline bot request notifications.");
+	return;
+}
 
 if (args is ["--app-channel-diagnostics"])
 {

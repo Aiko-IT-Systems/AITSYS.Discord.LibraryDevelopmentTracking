@@ -82,6 +82,7 @@ internal static class ActivityTestBotSelfService
 	internal static void Map(WebApplication app, DiscordClient discord, DiscordConfig config, bool designPreview,
 		Func<HttpContext, ActivityAuthService, Task<bool>> authorizeAdmin, Func<HttpContext, ActivityAuthService, Task<bool>> authorizeRead)
 	{
+		var notifications = BotRequestNotifications.Create(config, designPreview, discord);
 		var configured = BotRegistryRoutes.GetRegistryGuilds(config);
 		var ids = configured.Select(DiscordSnowflake.Format).ToArray();
 		var members = app.MapGroup(ApiV1.Activity + "/testing/bots");
@@ -286,7 +287,7 @@ internal static class ActivityTestBotSelfService
 			if (context.Items[typeof(ActivitySession)] is not ActivitySession session)
 				return Error(403, "Sign in to Discord in a configured server to use test-bot self-service.");
 			if (input.Action is "request-removal")
-				return await RequestRemovalsAsync(discord, configured, ids, session, input, db, localPreview, token);
+				return await RequestRemovalsAsync(discord, configured, ids, session, input, db, localPreview, notifications, logger, token);
 			if (!DiscordSnowflake.TryParse(input.GuildId, out var guildId) || !configured.Contains(guildId) || !DiscordSnowflake.TryParse(input.BotId, out var botId))
 				return Error(400, "Choose an available server and enter a valid bot ID.");
 
@@ -382,6 +383,7 @@ internal static class ActivityTestBotSelfService
 				});
 				await db.SaveChangesAsync(token);
 				await transaction.CommitAsync(token);
+				await notifications.NewRequestAsync(removal: false, count: 1, logger);
 				if (!designPreview)
 					await BotRegistryRoutes.WarmBotIdentityAsync(discord, new HashSet<ulong> { guildId }, botId, logger, token);
 				return Results.Json(new { claimed = false });
@@ -421,6 +423,7 @@ internal static class ActivityTestBotSelfService
 				row.Kind,
 				row.Purpose,
 				row.CreatedAt,
+				canSendUpdate = notifications.RequesterUpdatesEnabled,
 				botAvatarHash = designPreview ? null : BotAvatarHash(discord, row.GuildId, row.BotId),
 				botName = designPreview ? PreviewBotName(row.BotId) : BotName(discord, row.GuildId, row.BotId),
 				requesterName = MemberName(discord, row.GuildId, row.RequesterId) ?? CachedUser(discord, row.RequesterId)?.Username,
@@ -435,10 +438,10 @@ internal static class ActivityTestBotSelfService
 			var localPreview = designPreview && auth.IsDesignModeActive;
 			var reviewer = context.Items[typeof(ActivitySession)] as ActivitySession;
 			var actor = reviewer?.UserId.ToString(CultureInfo.InvariantCulture);
-			if (!await authorizeAdmin(context, auth) || actor is null)
+			if (!await authorizeAdmin(context, auth) || reviewer is null || actor is null)
 				return Results.StatusCode(403);
-			if (input.Decision is not ("approved" or "declined"))
-				return Error(400, "Approve or decline the request.");
+			if (input.Decision is not ("approved" or "declined" or "update"))
+				return Error(400, "Approve, decline, or send an update.");
 			var reviewReason = input.Reason?.Trim();
 			if (reviewReason is { Length: > 500 } || reviewReason?.Any(char.IsControl) == true)
 				return Error(400, "Keep the review reason to 500 characters, without control characters.");
@@ -450,8 +453,30 @@ internal static class ActivityTestBotSelfService
 			if (pending is null || pending.Decision is not null)
 				return Error(409, "That request is no longer pending.");
 
+			if (input.Decision == "update")
+			{
+				if (!localPreview && (designPreview || !await auth.CanManageTrackersAsync(reviewer, token)))
+					return Results.StatusCode(403);
+				if (!notifications.RequesterUpdatesEnabled)
+					return Error(409, "Requester DMs are disabled.");
+				if (reviewReason is null)
+					return Error(400, "Enter a message for the requester.");
+
+				await using var updateTransaction = await db.Database.BeginTransactionAsync(token);
+				// Order the update against decisions; the bounded DM attempt does not change the row.
+				await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RosterAssignmentLock})", token);
+				var current = await requests.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && ids.Contains(row.GuildId), token);
+				if (current is null || current.Decision is not null)
+					return Error(409, "That request is no longer pending.");
+
+				var notification = await notifications.UpdateAsync(current, reviewReason, logger);
+				return notification is "sent" or "preview"
+					? Results.Json(new { notification })
+					: Error(502, "The DM could not be confirmed. The request is still pending. Check Discord before retrying.");
+			}
+
 			if (input.Decision == "approved" && pending.Kind == BotRegistrationRequest.RemovalKind)
-				return await ApproveRemovalAsync(discord, configured, db, pending.Id, actor, reviewReason, designPreview, localPreview, integrations, logger, token);
+				return await ApproveRemovalAsync(discord, configured, db, pending.Id, actor, reviewReason, designPreview, localPreview, integrations, notifications, logger, token);
 
 			if (input.Decision == "approved" && !localPreview)
 			{
@@ -499,7 +524,8 @@ internal static class ActivityTestBotSelfService
 				else
 					await db.SaveChangesAsync(token);
 				await transaction.CommitAsync(token);
-				return Results.Json(new { decision = input.Decision });
+				var notification = await notifications.DecisionAsync(request, logger);
+				return Results.Json(new { decision = input.Decision, notification });
 			}
 			catch (BotRegistryException ex)
 			{
@@ -520,7 +546,8 @@ internal static class ActivityTestBotSelfService
 	}
 
 	private static async Task<IResult> RequestRemovalsAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
-		string[] managedGuilds, ActivitySession session, BotSubmission input, TrackerDbContext db, bool localPreview, CancellationToken token)
+		string[] managedGuilds, ActivitySession session, BotSubmission input, TrackerDbContext db, bool localPreview,
+		BotRequestNotifications notifications, ILogger<BotRegistryService> logger, CancellationToken token)
 	{
 		var requested = input.GuildIds ?? (input.GuildId is { } single ? [single] : []);
 		if (!DiscordSnowflake.TryParse(input.BotId, out var botId) || requested.Length is 0 or > 10)
@@ -588,6 +615,7 @@ internal static class ActivityTestBotSelfService
 		}));
 		await db.SaveChangesAsync(token);
 		await transaction.CommitAsync(token);
+		await notifications.NewRequestAsync(removal: true, count: servers.Length, logger);
 		return Results.Json(new { claimed = false, requested = servers.Length });
 	}
 
@@ -601,9 +629,10 @@ internal static class ActivityTestBotSelfService
 
 	private static async Task<IResult> ApproveRemovalAsync(DiscordClient discord, IReadOnlySet<ulong> configured,
 		TrackerDbContext db, Guid id, string actor, string? reviewReason, bool designPreview, bool localPreview, GuildAppIntegrations integrations,
-		ILogger<BotRegistryService> logger, CancellationToken token)
+		BotRequestNotifications notifications, ILogger<BotRegistryService> logger, CancellationToken token)
 	{
 		var channelCleanupIncomplete = false;
+		BotRegistrationRequest approved;
 		// Serialize review with registration approvals and keep ownership stable while talking to Discord.
 		await using (var transaction = await db.Database.BeginTransactionAsync(token))
 		{
@@ -692,7 +721,9 @@ internal static class ActivityTestBotSelfService
 			request.ReviewedAt = DateTimeOffset.UtcNow;
 			await db.SaveChangesAsync(CancellationToken.None);
 			await transaction.CommitAsync(CancellationToken.None);
+			approved = request;
 		}
+		var notification = await notifications.DecisionAsync(approved, logger);
 
 		// The Discord action and the queue decision are already complete. Retirement is a separate
 		// reconciliation so an unavailable second guild cannot undo a successful removal.
@@ -710,7 +741,7 @@ internal static class ActivityTestBotSelfService
 			}
 		}
 
-		return Results.Json(new { decision = "approved", channelCleanupIncomplete });
+		return Results.Json(new { decision = "approved", channelCleanupIncomplete, notification });
 	}
 
 	internal static bool CanApproveAdditionalServer(BotRegistryEntry[] otherEntries, string requester)

@@ -13,6 +13,15 @@ A Discord bot and Activity for tracking which libraries support Discord API feat
 
 Licensed under [AGPL-3.0-or-later](LICENSE.md). See the [license notices](LICENSE_NOTICE.md).
 
+### Bot request DMs
+
+Both settings in `discord_config` are off by default. To opt in:
+
+- Set `bot_request_admin_dm_user_id` to **one** consenting administrator’s Discord user ID for new-request notices. This does not notify any roles or other admins.
+- Set `bot_request_requester_dms` to `true` for decision DMs and **Send update** in **Admin → Bot Requests**. The update goes to the account that submitted the request, leaves it pending, and is not saved in request history.
+
+Approvals and declines are saved before any DM is attempted. Their DMs contain status only; reasons stay in Manage Apps. A blocked or unconfirmed DM does not undo a decision. Update DMs are best-effort, have no automatic retry, and are not an inbox or an audit trail. Preview can exercise **Send update** without sending any Discord message.
+
 ### Private Docs collections
 
 With the private Docs service enabled, open **Admin → Docs Collections** to save a ZIP, then choose its collection in **Admin → Servers → Activity → Docs source**. A collection is visible to members with the User role configured for that server. Regular Tracker Docs still require unpublished Tracker access. Collections do not have Git diffs. **Tracker Docs (default)** restores the existing Git-backed view.

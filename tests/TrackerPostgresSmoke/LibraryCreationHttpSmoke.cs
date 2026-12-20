@@ -290,6 +290,15 @@ internal static class LibraryCreationHttpSmoke
 		var pending = await client.GetFromJsonAsync<JsonElement>(reviewPath, token);
 		var strangerRequest = pending.EnumerateArray().Single(row => row.GetProperty("requesterId").GetString() == stranger).GetProperty("id").GetGuid();
 		var ownerRequest = pending.EnumerateArray().Single(row => row.GetProperty("requesterId").GetString() == owner).GetProperty("id").GetGuid();
+		using var deniedUpdate = await SendUpdateAsync(ownerRequest, stranger, "Please wait for a slot.");
+		using var blankUpdate = await SendUpdateAsync(ownerRequest, "987654321098765400", " ");
+		using var previewUpdate = await SendUpdateAsync(ownerRequest, "987654321098765400", "Please wait for a slot.");
+		if (deniedUpdate.StatusCode is not HttpStatusCode.Forbidden || blankUpdate.StatusCode is not HttpStatusCode.BadRequest
+			|| previewUpdate.StatusCode is not HttpStatusCode.OK
+			|| (await previewUpdate.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("notification").GetString() != "preview"
+			|| !await db.Set<BotRegistrationRequest>().AsNoTracking().AnyAsync(row => row.Id == ownerRequest
+				&& row.Decision == null && row.ReviewedAt == null && row.ReviewReason == null, token))
+			throw new InvalidOperationException("Request updates require an authorized actor and leave preview requests pending.");
 		using var blocked = await ApproveAsync(strangerRequest);
 		using var approved = await ApproveAsync(ownerRequest);
 		var entries = await db.Set<BotRegistryEntry>().AsNoTracking().Where(row => row.BotId == bot).ToArrayAsync(token);
@@ -299,7 +308,23 @@ internal static class LibraryCreationHttpSmoke
 			|| entries.Single(row => row.GuildId == secondary).Purpose != "Second server test")
 			throw new InvalidOperationException("Approving another server must require an existing maintainer and leave the original registration intact.");
 
+		using var staleUpdate = await SendUpdateAsync(ownerRequest, "987654321098765400", "Please wait for a slot.");
+		if (staleUpdate.StatusCode is not HttpStatusCode.Conflict)
+			throw new InvalidOperationException("An update cannot be sent once the request is resolved.");
 		Console.WriteLine("Passed: real self-service HTTP can add a second server without changing the existing registration.");
+		Console.WriteLine("Passed: staff-only preview updates leave the request pending and reject resolved requests.");
+
+		async Task<HttpResponseMessage> SendUpdateAsync(Guid requestId, string viewer, string reason)
+		{
+			using var update = new HttpRequestMessage(HttpMethod.Post, reviewPath + requestId)
+			{
+				Content = JsonContent.Create(new { decision = "update", reason, requesterId = stranger })
+			};
+			update.Headers.Add("X-Smoke-User", viewer);
+			if (viewer == stranger)
+				update.Headers.Host = "tracker-viewer.invalid";
+			return await client.SendAsync(update, token);
+		}
 
 		using var signedOutRead = await MarkUpdatesReadAsync(null, [ownerRequest]);
 		using var otherRead = await MarkUpdatesReadAsync(stranger, [ownerRequest]);

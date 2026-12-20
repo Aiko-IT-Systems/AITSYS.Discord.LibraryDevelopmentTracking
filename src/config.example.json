@@ -32,6 +32,8 @@
 			"ALPHA_SERVER_ID"
 		],
 		"showcase_enabled": false,
+		"bot_request_admin_dm_user_id": null,
+		"bot_request_requester_dms": false,
 		"session_ttl_minutes": 480
 	},
 	"tracker_config": {

@@ -112,6 +112,12 @@ public class DiscordConfig
 	[JsonProperty("showcase_enabled")]
 	public bool ShowcaseEnabled { get; set; }
 
+	[JsonProperty("bot_request_admin_dm_user_id")]
+	public ulong? BotRequestAdminDmUserId { get; set; }
+
+	[JsonProperty("bot_request_requester_dms")]
+	public bool BotRequestRequesterDms { get; set; }
+
 	[JsonProperty("session_ttl_minutes")]
 	public int SessionTtlMinutes { get; set; }
 }
