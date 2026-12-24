@@ -7,9 +7,13 @@ using AITSYS.Discord.LibraryDevelopmentTracking.Entities;
 using AITSYS.Discord.LibraryDevelopmentTracking.Helpers;
 using AITSYS.Discord.LibraryDevelopmentTracking.Services;
 
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -121,6 +125,46 @@ internal static class TrackerImplementationWritesSmoke
 		Expect(!implementation.ManualTracking && automatic is { Number: 45, Url: repository + "/pull/45", LastSyncOutcome: GitHubSyncOutcome.TokenMissing },
 			"automatic tracking accepts a plain PR number and stores a full URL");
 		Console.WriteLine("Passed: implementation link shorthand, full URL compatibility, and missing-repository validation.");
+
+		var builder = WebApplication.CreateBuilder();
+		builder.WebHost.UseUrls("http://127.0.0.1:0");
+		builder.Logging.ClearProviders();
+		await using var app = builder.Build();
+		const string mergedPr = repository + "/pull/46";
+		app.MapGet("/api/v3/repos/testorg/implementationshorthand/pulls/46", () => Results.Json(new
+		{
+			title = "Already shipped", state = "closed", draft = false, html_url = mergedPr,
+			merged_at = "2026-01-01T10:00:00Z", closed_at = "2026-01-01T10:00:00Z", merge_commit_sha = fullHash
+		}));
+		app.MapGet("/api/v3/repos/testorg/implementationshorthand/releases", () => Results.Json(new[]
+		{
+			new { tag_name = "v2", html_url = repository + "/releases/tag/v2", draft = false, published_at = "2026-01-01T11:00:00Z" }
+		}));
+		app.MapGet("/api/v3/repos/testorg/implementationshorthand/compare/{comparison}", (string comparison) =>
+			comparison == fullHash + "...v2" ? Results.Json(new { status = "identical" }) : Results.NotFound());
+		await app.StartAsync(token);
+
+		configuration.TrackerConfig = new() { GitHubToken = "tracker-smoke" };
+		var localClient = new GitHubPullRequestClient(new GitHubClient(new ProductHeaderValue("tracker-smoke"), new Uri(app.Urls.Single())),
+			configuration, NullLogger<GitHubPullRequestClient>.Instance);
+		var releaseTracker = new TrackerService(db, localClient, cache, NullLogger<TrackerService>.Instance, configuration, updates, media.Store);
+		var secondId = await db.Implementations.Where(row => row.FeatureId == unpublished.Id).Select(row => row.Id).SingleAsync(token);
+		await releaseTracker.AddPullRequestAsync(implementation.Id, mergedPr, actor, cancellationToken: token);
+		await releaseTracker.UpdateImplementationDetailsAsync(secondId, true, ImplementationStatus.NotStarted,
+			mergedPr, null, null, null, null, actor, "tester", cancellationToken: token);
+
+		var linked = await db.PullRequests.AsNoTracking().Where(row => row.Number == 46).ToListAsync(token);
+		Expect(linked.Count is 2 && linked.All(row => row.State == PullRequestState.Merged && row.NextCheckAt == row.LastCheckedAt && row.NextCheckAt is not null),
+			"newly linked merged PRs are immediately due for release detection");
+		await releaseTracker.PollOpenPullRequestsAsync(TimeSpan.FromHours(1), token);
+		var released = await db.Implementations.AsNoTracking()
+			.Where(row => row.Id == implementation.Id || row.Id == secondId)
+			.Include(row => row.Releases).Include(row => row.PullRequest).ToListAsync(token);
+		Expect(released.Count is 2 && released.All(row => row.Status == ImplementationStatus.Released
+			&& row.Releases.Count(release => release.Version == "v2") is 1
+			&& row.PullRequest is { LastSyncOutcome: GitHubSyncOutcome.ReleaseFound, NextCheckAt: null }),
+			"one poll records the existing release on both implementations");
+		Console.WriteLine("Passed: link an already-released PR from both write paths and record the release on the next poll.");
 	}
 
 	private static void Expect(bool condition, string message)

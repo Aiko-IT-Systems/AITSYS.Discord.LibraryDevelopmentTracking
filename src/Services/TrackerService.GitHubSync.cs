@@ -202,6 +202,8 @@ public sealed partial class TrackerService
 			return false;
 
 		pullRequest.LastSuccessfulCheckAt = result.CheckedAt;
+		// This snapshot checks PR state only; let the worker check an existing release next tick.
+		pullRequest.NextCheckAt = snapshot.State == PullRequestState.Merged ? result.CheckedAt : null;
 
 		pullRequest.Title = snapshot.Title;
 		pullRequest.State = snapshot.State;
